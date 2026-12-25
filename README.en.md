@@ -2,6 +2,14 @@
 
 **Osmanlıca Uzmanı** is an open-source skill and local Model Context Protocol (MCP) toolset that works with **your own AI model** (Antigravity, Codex, Claude Code, or other MCP-compatible clients) to read, transcribe, and historically verify Ottoman Turkish archival documents and printed texts.
 
+> **Best results are achieved with Antigravity:** For the highest reading accuracy and full local verification, **Antigravity** is recommended.
+>
+> **How to get the best result:**
+> 1. **Install for Antigravity:** Run `python3 kurulum.py --client antigravity` or ask Antigravity directly to install the skill from this repository URL.
+> 2. **Use high-resolution local files:** Keep your document (`JPG`/`PNG`/`WEBP`/`PDF`) in an accessible local folder so the `belge_hazirla` and `satir_bol` MCP tools can automatically apply Sauvola background cleanup, curved-line deskewing, and line-by-line zoomed crops.
+> 3. **Choose a strong multimodal (vision) model:** For dense **Rik'a**, **Divanî**, and **Siyâkat** manuscripts in particular, select the strongest vision-capable model available in your client.
+> 4. **Explicitly trigger the skill:** Invoke `/osmanlica-uzmani` or ask to *"read this line by line using the Osmanlıca Uzmanı skill, with date/place-name and rasm verification."*
+
 - **No extra paid API required:** Uses your existing AI client's model.
 - **Offline-first verification:** Downloads and SHA-256-verifies the GitHub Release open-data SQLite database (`osmanlica_public_kb.db.gz`) with **380,637** open dictionary & corpus-attested records (**110,251** unique Arabic-script spellings, **69,174** verified Latin transcriptions, **40,166** direct meanings + **29,892** inflected forms), **38,760** Ottoman phrases, **130,591** historical place names, **164,679** Ottoman bigrams, **1,248,966** Latin bigrams, **1,154,893** Latin trigrams, **97,423** period-normalized word frequencies (`ppm`), **2,036** diplomatic formulas, **101** Siyâkat signs, **79** BOA archive fund codes, **63** morphology rules, and **10 local MCP tools** (including `belge_hazirla` and `satir_bol` with WEBP/JPG/PNG/PDF safe workspace & page-aware line pagination).
 - **Supported scripts:** Rik'a, Divanî, Siyâkat, Ta'lîk, Nesih, Matbu (printed Ottoman), and mixed-script documents.
