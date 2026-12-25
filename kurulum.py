@@ -143,36 +143,25 @@ def _load_release_manifest() -> Dict[str, Any]:
     return {}
 
 
-def _parse_and_validate_toml(text: str) -> None:
-    """TOML yapılandırmasını gerçek ayrıştırıcıyla (tomllib/tomli veya katı doğrulayıcı) doğrular."""
-    parser_mod = None
+def _parse_and_validate_toml(text: str) -> Dict[str, Any]:
+    """Parse TOML with a conforming parser; multiline values are valid TOML."""
     try:
-        import tomllib as parser_mod  # type: ignore
+        import tomllib as parser_mod
     except ImportError:
         try:
-            import tomli as parser_mod  # type: ignore
-        except ImportError:
-            parser_mod = None
+            import tomli as parser_mod
+        except ImportError as exc:
+            raise RuntimeError(
+                "Codex TOML doğrulaması için Python 3.11+ veya tomli gerekir. "
+                "Python 3.9/3.10 kullanıyorsanız izole bir Python ortamında tomli kurun."
+            ) from exc
+    return parser_mod.loads(text)
 
-    if parser_mod is not None:
-        parser_mod.loads(text)
 
-    # Ek olarak tüm Python sürümlerinde yinelenen bölüm başlıklarını ve temel sözdizimini katı denetle
-    seen_sections = set()
-    for lineno, raw_ln in enumerate(text.splitlines(), start=1):
-        ln = raw_ln.strip()
-        if not ln or ln.startswith("#"):
-            continue
-        if ln.startswith("["):
-            if not ln.endswith("]"):
-                raise ValueError(f"Geçersiz TOML bölüm başlığı (satır {lineno}): {ln}")
-            if not ln.startswith("[["):
-                sec_key = re.sub(r"\s+", "", ln[1:-1]).replace("'", '"')
-                if sec_key in seen_sections:
-                    raise ValueError(f"Yinelenen TOML bölüm başlığı (satır {lineno}): {ln}")
-                seen_sections.add(sec_key)
-        elif "=" not in ln:
-            raise ValueError(f"Geçersiz TOML satırı (satır {lineno}): {ln}")
+def _has_codex_mcp_entry(text: str) -> bool:
+    data = _parse_and_validate_toml(text)
+    servers = data.get("mcp_servers", {})
+    return isinstance(servers, dict) and MCP_SERVER_NAME in servers
 
 
 def _verify_source_manifest() -> Dict[str, Any]:
@@ -298,7 +287,7 @@ def _guard_existing_private_installation(
                 raw,
                 flags=re.S,
             )
-            if _CODEX_SECTION_RE.search(without_managed):
+            if _has_codex_mcp_entry(without_managed):
                 raise PermissionError(
                     f"Codex config.toml içinde mevcut özel [{MCP_SERVER_NAME}] MCP kaydı tespit edildi ({mcp_config_path}). "
                     f"Özel kurulumun üzerine yazılmaz ve yinelenen başlık oluşturulmaz; zorlamak için --force verin."
@@ -482,7 +471,7 @@ def _update_codex_toml_config(
         existing,
         flags=re.S,
     )
-    if _CODEX_SECTION_RE.search(cleaned):
+    if _has_codex_mcp_entry(cleaned):
         if not force:
             raise PermissionError(
                 f"Codex config.toml içinde mevcut özel [{MCP_SERVER_NAME}] kaydı korunuyor: {toml_path}"
@@ -493,6 +482,8 @@ def _update_codex_toml_config(
             "",
             cleaned,
         )
+        if _has_codex_mcp_entry(cleaned):
+            raise PermissionError("Mevcut Codex kaydı güvenli biçimde ayrılamadı; yapılandırma değiştirilmedi.")
     cleaned = cleaned.rstrip()
     py_esc = str(python_bin).replace("\\", "\\\\")
     srv_esc = str(mcp_server_py).replace("\\", "\\\\")
