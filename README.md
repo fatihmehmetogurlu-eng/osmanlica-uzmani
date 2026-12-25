@@ -1,4 +1,4 @@
-# Osmanlıca Uzmanı (v2.4.2.4)
+# Osmanlıca Uzmanı (v2.5.2.3)
 
 **Osmanlıca Uzmanı**, kendi yapay zekâ modelinizle (Antigravity, Codex, Claude Code veya MCP destekli diğer istemcilerle) Osmanlı Türkçesi arşiv belgelerini, matbu metinleri ve el yazmalarını yüksek disiplinle okumanızı, transkribe etmenizi ve tarihsel olarak doğrulamanızı sağlayan açık kaynaklı bir uzmanlık becerisi ve yerel araç setidir.
 
@@ -56,16 +56,16 @@ ChatGPT'de yerel dosya sistemi üzerinden otomatik GitHub skill kurulumu her hes
 
 ## Kullanıcı Kendi Yapay Zekâ Modelini Nasıl Kullanır?
 
-Osmanlıca Uzmanı ayrı bir yapay zekâ API anahtarı istemez. Kendi kullandığınız yapay zekâ (Gemini, Claude, GPT/Codex vb.) görseli okur; bu paketteki `SKILL.md` 11 aşamalı okuma metodolojisini uygular ve **8 yerel MCP aracını** (`bilgi_bankasi_ara`, `yer_adi_ara`, `rasm_ara`, `ibare_ara`, `olcu_sikke_fon_ara`, `siyakat_coz`, `ebced_hesapla`, `takvim_cevir`) çağırarak okumayı doğrular.
+Osmanlıca Uzmanı ayrı bir yapay zekâ API anahtarı istemez. Kendi kullandığınız yapay zekâ (Gemini, Claude, GPT/Codex vb.) görseli okur; bu paketteki `SKILL.md` 11 aşamalı okuma metodolojisini uygular ve **10 yerel MCP aracını** (`belge_hazirla`, `satir_bol`, `rasm_ara`, `bilgi_bankasi_ara`, `yer_adi_ara`, `ibare_ara`, `olcu_sikke_fon_ara`, `siyakat_coz`, `ebced_hesapla`, `takvim_cevir`) çağırarak okumayı doğrular.
 
 ## İnternet Olmadan Hangi Özellikler Çalışır?
 
-- **90.456** doğrulanmış açık sözlük (38.361 anlamlı) ve açık derlemde tanıklanmış Osmanlıca kelime kaydı
-- **8.320** Osmanlıca ibare ve kalıp
-- **127.019** tarihî Osmanlı yer adı
-- **158.293** Osmanlıca bigram + **58.582** kelime frekansı + **51.396** Latin bigram *(tamamı doğrulanmış açık lisanslı ve 19. yy kamu malı derlemlerden sıfırdan üretilmiştir)*
+- **380.637** açık sözlük ve açık derlemde tanıklanmış kelime kaydı (**110.251** benzersiz Arap harfli yazılış, **69.174** doğrulanmış Latin transkripsiyon, **40.166** doğrudan sözlük anlamı + **29.892** çekim formu)
+- **38.760** Osmanlıca ibare ve kalıp
+- **130.591** tarihî Osmanlı yer adı
+- **164.679** Osmanlıca bigram + **1.248.966** Latin bigram + **1.154.893** Latin trigram + **97.423** dönemsel kelime frekansı (`ppm`) *(tamamı doğrulanmış açık lisanslı ve 19. yy kamu malı derlemlerden sıfırdan üretilmiştir)*
 - **2.036** diplomatik kalıp, **101** siyâkat işareti, **79** BOA fon kodu, **63** morfoloji ek kuralı, ölçü/sikke/ricâl tabloları
-- Tüm görsel iyileştirme, satır bölme, rasm, morfoloji, tarihsel tutarlılık, siyâkat, ebced ve takvim araçları
+- Tüm görsel iyileştirme (`WEBP`, `JPG`, `PNG`, `PDF`), satır bölme/sayfalama, güvenli çalışma alanı kısıtlaması, hat türüne duyarlı `v2.5.2` rasm, morfoloji, tarihsel tutarlılık, siyâkat, ebced ve takvim araçları
 
 *(Yalnızca geniş ansiklopedik sözlük açıklaması için sunulan isteğe bağlı `https://lugatim.com/s/<kelime>` bağlantısı tarayıcınızda internet gerektirir.)*
 
@@ -73,7 +73,7 @@ Osmanlıca Uzmanı ayrı bir yapay zekâ API anahtarı istemez. Kendi kullandı�
 
 ## Görsel veya PDF Nasıl Okutulur?
 
-Belge görselinizi (JPG/PNG) veya PDF dosyanızı yapay zekâ sohbetinize yükleyip şunu yazın:
+Belge görselinizi (`WEBP`, `JPG`, `PNG`) veya `PDF` dosyanızı yapay zekâ sohbetinize yükleyip şunu yazın:
 > `Bu Osmanlıca belgeyi Osmanlıca Uzmanı becerisiyle satır satır oku, transkripsiyonunu, günümüz Türkçesine sadeleştirmesini ve diplomatik notlarını ver.`
 
 Daha fazla örnek için: [docs/ORNEK_KULLANIM.md](docs/ORNEK_KULLANIM.md)

@@ -1,9 +1,9 @@
-# Osmanlıca Uzmanı (v2.4.2.4) — Ottoman Turkish Archival Reading Skill & Local MCP Suite
+# Osmanlıca Uzmanı (v2.5.2.3) — Ottoman Turkish Archival Reading Skill & Local MCP Suite
 
 **Osmanlıca Uzmanı** is an open-source skill and local Model Context Protocol (MCP) toolset that works with **your own AI model** (Antigravity, Codex, Claude Code, or other MCP-compatible clients) to read, transcribe, and historically verify Ottoman Turkish archival documents and printed texts.
 
 - **No extra paid API required:** Uses your existing AI client's model.
-- **Offline-first verification:** Downloads and SHA-256-verifies the GitHub Release open-data SQLite database (`osmanlica_public_kb.db.gz`) with **90,456** open dictionary & corpus-attested forms, **8,320** Ottoman phrases, **127,019** historical place names, **158,293** Ottoman bigrams, **58,582** word frequencies, **51,396** Latin bigrams (rebuilt strictly from verified open-license and 19th-century public-domain corpora), **2,036** diplomatic formulas, **101** Siyâkat signs, **63** morphology rules, and **8 local MCP tools**.
+- **Offline-first verification:** Downloads and SHA-256-verifies the GitHub Release open-data SQLite database (`osmanlica_public_kb.db.gz`) with **380,637** open dictionary & corpus-attested records (**110,251** unique Arabic-script spellings, **69,174** verified Latin transcriptions, **40,166** direct meanings + **29,892** inflected forms), **38,760** Ottoman phrases, **130,591** historical place names, **164,679** Ottoman bigrams, **1,248,966** Latin bigrams, **1,154,893** Latin trigrams, **97,423** period-normalized word frequencies (`ppm`), **2,036** diplomatic formulas, **101** Siyâkat signs, **79** BOA archive fund codes, **63** morphology rules, and **10 local MCP tools** (including `belge_hazirla` and `satir_bol` with WEBP/JPG/PNG/PDF safe workspace & page-aware line pagination).
 - **Supported scripts:** Rik'a, Divanî, Siyâkat, Ta'lîk, Nesih, Matbu (printed Ottoman), and mixed-script documents.
 - **Academic honesty:** Marks unreadable words as `[okunamadı]`, provides alternative readings, separates Transcription / Modern Turkish / Historical Notes, and links optional extended dictionary lookups to the official free Kubbealtı Lugatı (`https://lugatim.com/s/<word>`) without scraping.
 - **Licensing:** Software code is MIT-licensed ([LICENSE](LICENSE)). The Release database is governed by its component open-data licenses, including **CC BY-NC 4.0 (Non-Commercial)** for Ottoman Gazetteer and BUCOLIN HisTR place/entity entries — see [LICENSE_NOTICES.md](LICENSE_NOTICES.md).
@@ -17,7 +17,7 @@ python3 kurulum.py --client antigravity   # or --client codex / --client claude 
 - Creates an isolated `.venv` under `~/.osmanlica-uzmani/.venv` (never modifies system Python, no admin/sudo required).
 - Verifies database SHA-256 and SQLite integrity (`PRAGMA quick_check`).
 - Preserves all existing skills and MCP servers; automatically rolls back on failure.
-- Runs a post-install smoke test across all 8 MCP tools.
+- Runs a post-install smoke test across all 10 MCP tools and verifies the v2.5.2 rasm scorer.
 
 ### Update & Uninstall
 ```bash
