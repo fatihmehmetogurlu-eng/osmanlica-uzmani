@@ -1,0 +1,657 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Osmanlıca Paleografik "Rasm" (Noktasız Harf İskeleti), Paleografik İkiz & Diş (Dendâne) Çözücü,
+Özel Harf Grubu Jokeri ([درو]), Morfolojik Kök ve Bağlamsal Bigram Sıralama Aracı (rasm_ara.py v3)
+
+Özellikler:
+1. Noktasız Harf İskeleti (Rasm): ب/پ/ت/ث/ن/ی, ج/چ/ح/خ, د/ذ, ر/ز/ژ, س/ش, ص/ض, ط/ظ, ع/غ, ف/ق
+2. Paleografik İkiz & Diş (Dendâne) Esnek Modu (--paleografik-esnek)
+3. Özel Harf Grubu Jokeri: '[درو]' veya 'م[بن]اشرت'
+4. Türkçe Çekim/Yapım Eki Soyucu (--ek-coz)
+5. Bağlamsal Bigram & Frekans Sıralayıcı (--onceki, --sonraki):
+   Gerçek Osmanlıca arşiv külliyatından elde edilen kelime frekansı ve ikili bağlam (bigram)
+   istatistiklerine göre en olası adayları üste sıralar.
+
+Kullanım:
+  python3 rasm_ara.py "مناشرتله"
+  python3 rasm_ara.py "مسسطق" --paleografik-esnek
+  python3 rasm_ara.py "فرمان" --sonraki "عاليسنده"
+  python3 rasm_ara.py "طورعودلى" --yer --paleografik-esnek
+"""
+
+import argparse
+import json
+import math
+import os
+import re
+import sqlite3
+
+def _load_osmanlica_core():
+    import json as _json
+    import os as _os
+    import sys as _sys
+    from pathlib import Path as _Path
+    _here = _Path(__file__).resolve().parent
+    _search_roots = []
+    _env_home = _os.environ.get("OSMANLICA_HOME", "").strip()
+    if _env_home:
+        _search_roots.append(_Path(_env_home).expanduser().resolve())
+    _cur = _here
+    for _ in range(5):
+        _marker = _cur / ".osmanlica_public_managed.json"
+        if _marker.is_file():
+            try:
+                _mdata = _json.loads(_marker.read_text(encoding="utf-8"))
+                _ih = _mdata.get("install_home")
+                if isinstance(_ih, str) and _ih.strip():
+                    _search_roots.append(_Path(_ih).expanduser().resolve())
+            except Exception:
+                pass
+        _search_roots.append(_cur)
+        if _cur.parent == _cur:
+            break
+        _cur = _cur.parent
+    _search_roots.append((_Path.home() / ".osmanlica-uzmani").resolve())
+    for _r in _search_roots:
+        if (_r / "osmanlica_core.py").is_file():
+            _rs = str(_r)
+            if _rs not in _sys.path:
+                _sys.path.insert(0, _rs)
+            break
+    import osmanlica_core as _core
+    return _core
+
+
+def _public_resolve_db_path() -> str:
+    from pathlib import Path as _Path
+    _core = _load_osmanlica_core()
+    return str(_core.resolve_kb_path(profile="public_local", base_dir=_Path(__file__).resolve().parent))
+
+
+def _public_open_kb_readonly(db_path: str = None):
+    from pathlib import Path as _Path
+    _core = _load_osmanlica_core()
+    return _core.open_kb_readonly(
+        profile="public_local",
+        base_dir=_Path(__file__).resolve().parent,
+        env_db_path=db_path or None,
+    )
+
+import sys
+
+DEFAULT_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "data", "osmanlica_public_kb.db")
+
+RASM_MAP = {
+    "ا": "A", "آ": "A", "أ": "A", "إ": "A", "ء": "A", "ٱ": "A",
+    "ب": "B", "پ": "B", "ت": "B", "ث": "B", "ن": "B",
+    "ی": "B", "ي": "B", "ئ": "B", "ى": "B", "ے": "B",
+    "ج": "H", "چ": "H", "ح": "H", "خ": "H",
+    "د": "D", "ذ": "D",
+    "ر": "R", "ز": "R", "ژ": "R",
+    "س": "S", "ش": "S",
+    "ص": "P", "ض": "P",
+    "ط": "T", "ظ": "T",
+    "ع": "G", "غ": "G",
+    "ف": "F", "ق": "F",
+    "ك": "K", "ک": "K", "گ": "K", "ڭ": "K",
+    "ل": "L",
+    "م": "M",
+    "و": "V", "ؤ": "V",
+    "ه": "E", "ة": "E", "ۀ": "E", "ھ": "E",
+    "?": "?", "؟": "?", "*": "*", ".": "?"
+}
+
+PALEO_TWIN_MAP = {
+    "ا": "L", "آ": "L", "أ": "L", "إ": "L", "ء": "L", "ٱ": "L",
+    "ل": "L", "ك": "L", "ک": "L", "گ": "L", "ڭ": "L",
+    "ب": "B", "پ": "B", "ت": "B", "ث": "B", "ن": "B",
+    "ی": "B", "ي": "B", "ئ": "B", "ى": "B", "ے": "B",
+    "ج": "H", "چ": "H", "ح": "H", "خ": "H",
+    "د": "R", "ذ": "R", "ر": "R", "ز": "R", "ژ": "R", "و": "R", "ؤ": "R",
+    "س": "S", "ش": "S",
+    "ص": "P", "ض": "P", "ط": "P", "ظ": "P",
+    "ع": "F", "غ": "F", "ف": "F", "ق": "F",
+    "م": "M",
+    "ه": "E", "ة": "E", "ۀ": "E", "ھ": "E",
+    "?": "?", "؟": "?", "*": "*", ".": "?"
+}
+
+OSMANLICA_EKLER = [
+    ("لرينك", "-lerinin/-larının (Çoğul + İyelik + Tamlayan)"),
+    ("لرندن", "-lerinden/-larından (Çoğul + İyelik + Ayrılma)"),
+    ("لرنده", "-lerinde/-larında (Çoğul + İyelik + Bulunma)"),
+    ("لرينه", "-lerine/-larına (Çoğul + İyelik + Yönelme)"),
+    ("لريله", "-leriyle/-larıyla (Çoğul + İyelik + Vasıta)"),
+    ("سندن", "-sından/-sinden (3. Tekil İyelik + Ayrılma)"),
+    ("سنده", "-sında/-sinde (3. Tekil İyelik + Bulunma)"),
+    ("سنه", "-sına/-sine (3. Tekil İyelik + Yönelme)"),
+    ("سيله", "-sıyla/-siyle (3. Tekil İyelik + Vasıta)"),
+    ("لرى", "-leri/-ları (Çoğul / 3. Çoğul İyelik)"),
+    ("لر", "-ler/-lar (Çoğul Eki)"),
+    ("ندن", "-ından/-inden (İyelik + Ayrılma)"),
+    ("نده", "-ında/-inde (İyelik + Bulunma)"),
+    ("نك", "-nın/-nin (Tamlayan / İlgi Eki)"),
+    ("ڭ", "-ın/-in/-nın/-nin (Sağır Kef Tamlayan Eki)"),
+    ("دن", "-dan/-den (Ayrılma Hal Eki)"),
+    ("ده", "-da/-de (Bulunma Hal Eki)"),
+    ("يه", "-ya/-ye (Yönelme Hal Eki)"),
+    ("يله", "-yla/-yle (Vasıta / İle Eki)"),
+    ("له", "-la/-le (Vasıta / İle Eki)"),
+    ("در", "-dır/-dir/-dur/-dür (Bildirme Eki)"),
+    ("دى", "-dı/-di/-du/-dü (Görülen Geçmiş Zaman)"),
+    ("مش", "-mış/-miş/-muş/-müş (Öğrenilen Geçmiş Zaman)"),
+    ("يور", "-ıyor/-iyor (Şimdiki Zaman)"),
+    ("يوب", "-yıp/-yip/-yup/-yüp (Zarf-Fiil / Ulaç)"),
+    ("وب", "-ıp/-ip/-up/-üp (Zarf-Fiil / Ulaç)"),
+    ("مق", "-mak (Kalın Mastar Eki)"),
+    ("مك", "-mek (İnce Mastar Eki)"),
+    ("سى", "-sı/-si/-su/-sü (3. Tekil İyelik)"),
+    ("جى", "-cı/-ci/-cu/-cü (Meslek/Yapım Eki)"),
+    ("لك", "-lik/-lük (İnce İsim Yapım Eki)"),
+    ("لق", "-lık/-luk (Kalın İsim Yapım Eki)"),
+    ("لى", "-lı/-li/-lu/-lü (Nispet/Sıfat Eki)"),
+    ("لو", "-lu/-lü/-lı/-li (Klasik İmlâ Sıfat Eki)"),
+    ("سز", "-sız/-siz/-suz/-süz (Yokluk Eki)"),
+    ("جه", "-ca/-ce (Görelik/Zarf Eki)"),
+]
+
+
+def to_rasm(text: str, loose: bool = False) -> str:
+    if not text:
+        return ""
+    cleaned = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", text.strip())
+    if loose:
+        return to_paleo_twin(cleaned)
+    return "".join(RASM_MAP.get(ch, "") for ch in cleaned)
+
+
+def to_paleo_twin(text: str) -> str:
+    if not text:
+        return ""
+    cleaned = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", text.strip())
+    raw = "".join(PALEO_TWIN_MAP.get(ch, "") for ch in cleaned)
+    return raw.replace("BBB", "S")
+
+
+def expand_dendane_rasm_variants(rasm_q: str):
+    variants = []
+    seen_v = {rasm_q}
+
+    for m in re.finditer(r"S", rasm_q):
+        idx = m.start()
+        for repl, label in [("BBB", "3 Diş (ب/ت/ن/ی)"), ("BB", "2 Diş (ب/ت/ن/ی)")]:
+            cand = rasm_q[:idx] + repl + rasm_q[idx + 1 :]
+            if cand not in seen_v:
+                seen_v.add(cand)
+                variants.append((cand, f"Diş (Dendâne) Çözümlemesi: س/ش -> {label}"))
+
+    for pat, label in [(r"BBB", "3 Diş -> س/ش"), (r"BB", "2 Diş -> س/ش")]:
+        for m in re.finditer(pat, rasm_q):
+            cand = rasm_q[: m.start()] + "S" + rasm_q[m.end() :]
+            if cand not in seen_v:
+                seen_v.add(cand)
+                variants.append((cand, f"Diş (Dendâne) Kaynaşması: {label}"))
+
+    return variants
+
+
+def build_bracket_rasm_glob(query_str: str) -> str:
+    cleaned = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", query_str.strip())
+    out = []
+    in_bracket = False
+    bracket_chars = []
+    for ch in cleaned:
+        if ch == "[":
+            in_bracket = True
+            bracket_chars = []
+        elif ch == "]":
+            in_bracket = False
+            mapped = "".join(sorted(set(RASM_MAP.get(c, c) for c in bracket_chars if RASM_MAP.get(c, c))))
+            if mapped:
+                out.append(f"[{mapped}]")
+        elif in_bracket:
+            bracket_chars.append(ch)
+        else:
+            if ch in ("?", "؟", "."):
+                out.append("?")
+            elif ch == "*":
+                out.append("*")
+            elif ch in RASM_MAP:
+                out.append(RASM_MAP[ch])
+    return "".join(out)
+
+
+def normalize_tr(text: str) -> str:
+    if not text:
+        return ""
+    text = text.strip().lower().replace("\u0331", "").replace("\u0323", "")
+    tr_map = str.maketrans({
+        "â": "a", "î": "i", "û": "u", "ê": "e", "ô": "o",
+        "Â": "a", "Î": "i", "Û": "u", "İ": "i", "I": "ı",
+        "‘": "", "’": "", "'": "", "ʻ": "", "ʼ": "", "`": "",
+        "ḥ": "h", "ḫ": "h", "ġ": "g", "ḳ": "k", "ṣ": "s",
+        "ḍ": "d", "ż": "z", "ṭ": "t", "ẓ": "z", "ẕ": "z",
+        "ñ": "n"
+    })
+    return text.translate(tr_map)
+
+
+def find_db() -> str:
+    return _public_resolve_db_path()
+
+
+def strip_ottoman_suffixes(word: str):
+    candidates = [(word, None)]
+    cleaned = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", word.strip())
+    for ek_arap, ek_aciklama in OSMANLICA_EKLER:
+        if cleaned.endswith(ek_arap) and len(cleaned) - len(ek_arap) >= 2:
+            kok = cleaned[: -len(ek_arap)]
+            candidates.append((kok, f"{ek_arap} -> {ek_aciklama}"))
+    return candidates
+
+
+def _norm_arap_token(w: str) -> str:
+    if not w:
+        return ""
+    w = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", w.strip())
+    return w.replace("ي", "ی").replace("ك", "ک").replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+
+
+def _score_candidates(conn, results, prev_word=None, next_word=None):
+    """Adayları kaynak otoritesi, külliyat frekansı ve ikili bağlama (bigram) göre sıralar."""
+    if not results:
+        return results
+
+    c = conn.cursor()
+    existing_tables = {
+        r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+    }
+    has_kf = "kelime_frekans" in existing_tables
+    has_bg = "kelime_bigram" in existing_tables
+    has_ib = "osmanlica_ibareler" in existing_tables
+
+    prev_clean = _norm_arap_token(prev_word) if prev_word else None
+    next_clean = _norm_arap_token(next_word) if next_word else None
+
+    kat_base = {
+        "Tam İskelet (Rasm)": 40.0,
+        "Terkip & Kalıp İbare": 35.0,
+        "Özel Harf Grubu Eşleşmesi": 32.0,
+        "Tam / Jokerli Eşleşme": 30.0,
+        "Kök + Türkçe Ek": 26.0,
+        "Diş (Dendâne) & Paleografik İkiz": 15.0,
+    }
+
+    scored = []
+    for item in results:
+        score = kat_base.get(item.get("kategori", ""), 20.0)
+        kaynak = item.get("kaynak") or ""
+        if any(auth in kaynak for auth in ("Osmanlıca Sözlük", "Kâmûs", "Tarih Terimleri Sözlüğü", "Arşiv", "BUCOLIN")):
+            score += 8.0
+
+        cand_arap = (item.get("kelime_arap") or "").strip()
+        cand_norm = _norm_arap_token(cand_arap)
+
+        if has_kf and cand_arap:
+            row = c.execute(
+                "SELECT frekans FROM kelime_frekans WHERE osmanlica_yazilis = ? OR osmanlica_yazilis = ? LIMIT 1",
+                (cand_arap, cand_norm),
+            ).fetchone()
+            if row and row[0]:
+                score += 4.0 * math.log1p(row[0])
+
+        ctx_matched = False
+        if has_bg and cand_norm:
+            if prev_clean:
+                bg = c.execute(
+                    "SELECT SUM(frekans) FROM kelime_bigram WHERE onceki_osm IN (?, ?) AND sonraki_osm IN (?, ?)",
+                    (prev_word.strip(), prev_clean, cand_arap, cand_norm),
+                ).fetchone()
+                if bg and bg[0]:
+                    score += 50.0 * math.log1p(bg[0])
+                    ctx_matched = True
+            if next_clean:
+                bg = c.execute(
+                    "SELECT SUM(frekans) FROM kelime_bigram WHERE onceki_osm IN (?, ?) AND sonraki_osm IN (?, ?)",
+                    (cand_arap, cand_norm, next_word.strip(), next_clean),
+                ).fetchone()
+                if bg and bg[0]:
+                    score += 50.0 * math.log1p(bg[0])
+                    ctx_matched = True
+
+        if has_ib and cand_arap and (prev_word or next_word):
+            if prev_word:
+                ib = c.execute(
+                    "SELECT 1 FROM osmanlica_ibareler WHERE osmanlica_ibare LIKE ? LIMIT 1",
+                    (f"%{prev_word.strip()} {cand_arap}%",),
+                ).fetchone()
+                if ib:
+                    score += 35.0
+                    ctx_matched = True
+            if next_word:
+                ib = c.execute(
+                    "SELECT 1 FROM osmanlica_ibareler WHERE osmanlica_ibare LIKE ? LIMIT 1",
+                    (f"%{cand_arap} {next_word.strip()}%",),
+                ).fetchone()
+                if ib:
+                    score += 35.0
+                    ctx_matched = True
+
+        if ctx_matched and "[Bağlam/Bigram Doğrulamalı]" not in item.get("eslesme_tipi", ""):
+            item["eslesme_tipi"] = f"{item.get('eslesme_tipi', '')} [Bağlam/Bigram Doğrulamalı]".strip()
+        item["skor"] = round(score, 2)
+        scored.append(item)
+
+    scored.sort(key=lambda x: x.get("skor", 0.0), reverse=True)
+    return scored
+
+
+def search_rasm(
+    query: str,
+    search_places: bool = False,
+    search_latin: bool = False,
+    strip_suffix: bool = True,
+    paleo_flexible: bool = False,
+    limit: int = 20,
+    prev_word: str = None,
+    next_word: str = None,
+):
+    db_path = find_db()
+    if not os.path.exists(db_path):
+        return {"error": f"Veritabanı bulunamadı: {db_path}", "sonuclar": [], "kategoriler": {}}
+
+    conn = _public_open_kb_readonly(db_path)
+    conn.row_factory = sqlite3.Row
+    c = conn.cursor()
+
+    cols = [r[1] for r in c.execute("PRAGMA table_info(sozluk)").fetchall()]
+    has_rasm_col = "rasm_iskelet" in cols
+    has_paleo_col = "paleo_iskelet" in cols
+
+    fetch_cap = max(limit * 4, 80)
+    results = []
+    seen = set()
+
+    def _add_hit(kel_lat, kel_arap, iskelet, anlam, kaynak, tip, kategori, ek=None):
+        key = (kel_lat or "", kel_arap or "")
+        if key not in seen and len(results) < fetch_cap:
+            seen.add(key)
+            results.append({
+                "kelime_latin": kel_lat,
+                "kelime_arap": kel_arap,
+                "rasm_iskelet": iskelet,
+                "anlam": anlam,
+                "kaynak": kaynak,
+                "eslesme_tipi": tip,
+                "kategori": kategori,
+                "ek_bilgisi": ek,
+            })
+
+    # 1. Latin harfli jokerli arama
+    is_arabic = bool(re.search(r"[\u0600-\u06FF]", query))
+    if search_latin or not is_arabic:
+        norm_q = normalize_tr(query)
+        sql_like = norm_q.replace("*", "%").replace("?", "_")
+        if "%" not in sql_like and "_" not in sql_like:
+            sql_like = f"{sql_like}%"
+        rows = c.execute(
+            "SELECT kelime, osmanlica_yazilis, anlam, kaynak FROM sozluk WHERE norm_kelime LIKE ? LIMIT ?",
+            (sql_like, fetch_cap),
+        ).fetchall()
+        for r in rows:
+            _add_hit(
+                r["kelime"],
+                r["osmanlica_yazilis"],
+                to_rasm(r["osmanlica_yazilis"]),
+                r["anlam"],
+                r["kaynak"],
+                "Latin Jokerli Eşleşme",
+                "Tam / Jokerli Eşleşme",
+            )
+        ranked = _score_candidates(conn, results, prev_word=prev_word, next_word=next_word)[:limit]
+        conn.close()
+        return {
+            "sorgu": query,
+            "sorgu_iskeleti": sql_like,
+            "paleo_iskeleti": sql_like,
+            "toplam": len(ranked),
+            "sonuclar": ranked,
+        }
+
+    has_brackets = ("[" in query and "]" in query)
+    variants = strip_ottoman_suffixes(query) if strip_suffix else [(query, None)]
+
+    # 2. AŞAMA A: Standart Rasm veya Köşeli Parantez ([درو]) Araması
+    for kok_adayi, ek_bilgisi in variants:
+        if has_brackets:
+            glob_q = build_bracket_rasm_glob(kok_adayi)
+            if not glob_q:
+                continue
+            if search_places:
+                rows = c.execute(
+                    "SELECT transkripsiyon AS kelime, osmanlica_yazilis, ust_birim, idari_birim, kaynak, rasm_iskelet "
+                    "FROM yer_adlari WHERE rasm_iskelet GLOB ? LIMIT ?",
+                    (glob_q, fetch_cap),
+                ).fetchall()
+                for r in rows:
+                    _add_hit(
+                        r["kelime"], r["osmanlica_yazilis"], r["rasm_iskelet"],
+                        f"İdari Birim: {r['idari_birim'] or '-'} | Üst Birim: {r['ust_birim'] or '-'}",
+                        r["kaynak"],
+                        f"Harf Grubu Jokeri ({glob_q})",
+                        "Özel Harf Grubu Eşleşmesi",
+                        ek_bilgisi,
+                    )
+            else:
+                rows = c.execute(
+                    "SELECT kelime, osmanlica_yazilis, anlam, kaynak, rasm_iskelet "
+                    "FROM sozluk WHERE rasm_iskelet GLOB ? LIMIT ?",
+                    (glob_q, fetch_cap),
+                ).fetchall()
+                for r in rows:
+                    _add_hit(
+                        r["kelime"], r["osmanlica_yazilis"], r["rasm_iskelet"],
+                        r["anlam"], r["kaynak"],
+                        f"Harf Grubu Jokeri ({glob_q})" if not ek_bilgisi else f"Harf Grubu + Ek ({ek_bilgisi})",
+                        "Özel Harf Grubu Eşleşmesi",
+                        ek_bilgisi,
+                    )
+            continue
+
+        rasm_q = to_rasm(kok_adayi)
+        if not rasm_q:
+            continue
+        sql_like = rasm_q.replace("*", "%").replace("?", "_")
+        is_wildcard = ("%" in sql_like or "_" in sql_like)
+        op = "LIKE" if is_wildcard else "="
+
+        if search_places:
+            rows = c.execute(
+                f"SELECT transkripsiyon AS kelime, osmanlica_yazilis, ust_birim, idari_birim, kaynak, rasm_iskelet "
+                f"FROM yer_adlari WHERE rasm_iskelet {op} ? LIMIT ?",
+                (sql_like, fetch_cap),
+            ).fetchall()
+            for r in rows:
+                _add_hit(
+                    r["kelime"], r["osmanlica_yazilis"], r["rasm_iskelet"] or rasm_q,
+                    f"İdari Birim: {r['idari_birim'] or '-'} | Üst Birim/Modern: {r['ust_birim'] or '-'}",
+                    r["kaynak"],
+                    "Yer Adı İskelet Eşleşmesi" if not ek_bilgisi else f"Yer Adı Kökü ({ek_bilgisi})",
+                    "Tam İskelet (Rasm)" if not ek_bilgisi else "Kök + Türkçe Ek",
+                    ek_bilgisi,
+                )
+        elif has_rasm_col:
+            rows = c.execute(
+                f"SELECT kelime, osmanlica_yazilis, anlam, kaynak, rasm_iskelet "
+                f"FROM sozluk WHERE rasm_iskelet {op} ? LIMIT ?",
+                (sql_like, fetch_cap),
+            ).fetchall()
+            for r in rows:
+                _add_hit(
+                    r["kelime"], r["osmanlica_yazilis"], r["rasm_iskelet"],
+                    r["anlam"], r["kaynak"],
+                    "Tam İskelet (Rasm) Eşleşmesi" if not ek_bilgisi else f"Kök + Ek Çözümlemesi ({ek_bilgisi})",
+                    "Tam İskelet (Rasm)" if not ek_bilgisi else "Kök + Türkçe Ek",
+                    ek_bilgisi,
+                )
+
+    # 3. AŞAMA B: Diş (Dendâne) & Paleografik İkiz Çözücü
+    if (paleo_flexible or len(results) == 0) and len(results) < fetch_cap and not has_brackets:
+        for kok_adayi, ek_bilgisi in variants:
+            rasm_q = to_rasm(kok_adayi)
+            for dend_rasm, dend_aciklama in expand_dendane_rasm_variants(rasm_q):
+                d_like = dend_rasm.replace("*", "%").replace("?", "_")
+                d_op = "LIKE" if ("%" in d_like or "_" in d_like) else "="
+                if not search_places and has_rasm_col:
+                    rows = c.execute(
+                        f"SELECT kelime, osmanlica_yazilis, anlam, kaynak, rasm_iskelet "
+                        f"FROM sozluk WHERE rasm_iskelet {d_op} ? LIMIT ?",
+                        (d_like, fetch_cap - len(results)),
+                    ).fetchall()
+                    for r in rows:
+                        _add_hit(
+                            r["kelime"], r["osmanlica_yazilis"], r["rasm_iskelet"],
+                            r["anlam"], r["kaynak"],
+                            dend_aciklama if not ek_bilgisi else f"{dend_aciklama} + Ek ({ek_bilgisi})",
+                            "Diş (Dendâne) & Paleografik İkiz",
+                            ek_bilgisi,
+                        )
+
+            paleo_q = to_paleo_twin(kok_adayi)
+            if not paleo_q or len(results) >= fetch_cap:
+                continue
+            p_like = paleo_q.replace("*", "%").replace("?", "_")
+            p_op = "LIKE" if ("%" in p_like or "_" in p_like) else "="
+
+            if search_places:
+                p_cols = [r[1] for r in c.execute("PRAGMA table_info(yer_adlari)").fetchall()]
+                if "paleo_iskelet" in p_cols:
+                    rows = c.execute(
+                        f"SELECT transkripsiyon AS kelime, osmanlica_yazilis, ust_birim, idari_birim, kaynak, rasm_iskelet "
+                        f"FROM yer_adlari WHERE paleo_iskelet {p_op} ? LIMIT ?",
+                        (p_like, fetch_cap - len(results)),
+                    ).fetchall()
+                    for r in rows:
+                        _add_hit(
+                            r["kelime"], r["osmanlica_yazilis"], r["rasm_iskelet"],
+                            f"İdari Birim: {r['idari_birim'] or '-'} | Üst Birim/Modern: {r['ust_birim'] or '-'}",
+                            r["kaynak"],
+                            f"Paleografik İkiz Yer Eşleşmesi (İkiz Kod: {paleo_q})",
+                            "Diş (Dendâne) & Paleografik İkiz",
+                            ek_bilgisi,
+                        )
+            elif has_paleo_col:
+                rows = c.execute(
+                    f"SELECT kelime, osmanlica_yazilis, anlam, kaynak, rasm_iskelet "
+                    f"FROM sozluk WHERE paleo_iskelet {p_op} ? LIMIT ?",
+                    (p_like, fetch_cap - len(results)),
+                ).fetchall()
+                for r in rows:
+                    _add_hit(
+                        r["kelime"], r["osmanlica_yazilis"], r["rasm_iskelet"],
+                        r["anlam"], r["kaynak"],
+                        f"Paleografik İkiz / Diş Eşleşmesi (د/ر/و, ا/ل/ك, س/3-diş -> {paleo_q})",
+                        "Diş (Dendâne) & Paleografik İkiz",
+                        ek_bilgisi,
+                    )
+
+    # 4. AŞAMA C: Terkip ve İbareler Tablosunda (osmanlica_ibareler) Eşleşme Kontrolü
+    if not search_places and len(results) < fetch_cap:
+        try:
+            rasm_full = to_rasm(query)
+            if rasm_full and len(rasm_full) >= 3:
+                like_ib = f"%{rasm_full.replace('*', '%').replace('?', '_')}%"
+                ib_rows = c.execute(
+                    "SELECT transkripsiyon, osmanlica_ibare, anlam_aciklama, kaynak, rasm_iskelet "
+                    "FROM osmanlica_ibareler WHERE rasm_iskelet LIKE ? LIMIT 8",
+                    (like_ib,),
+                ).fetchall()
+                for r in ib_rows:
+                    _add_hit(
+                        r["transkripsiyon"], r["osmanlica_ibare"], r["rasm_iskelet"],
+                        r["anlam_aciklama"], r["kaynak"],
+                        "Terkip / Bürokratik İbare Eşleşmesi",
+                        "Terkip & Kalıp İbare",
+                    )
+        except Exception:
+            pass
+
+    ranked = _score_candidates(conn, results, prev_word=prev_word, next_word=next_word)[:limit]
+    conn.close()
+    return {
+        "sorgu": query,
+        "sorgu_iskeleti": to_rasm(query),
+        "paleo_iskeleti": to_paleo_twin(query),
+        "paleo_esnek_aktif": paleo_flexible,
+        "onceki_kelime": prev_word,
+        "sonraki_kelime": next_word,
+        "toplam": len(ranked),
+        "sonuclar": ranked,
+    }
+
+
+def print_report(data):
+    print("=" * 76)
+    print("🔎  PALEOGRAFİK RASM (NOKTASIZ İSKELET) & BAĞLAMSAL ÇÖZÜCÜ (v3)")
+    print(f"Aranan İbare    : {data.get('sorgu')}")
+    print(f"Gövde İskeleti  : {data.get('sorgu_iskeleti')}  (B=ب/پ/ت/ث/ن/ی, H=ج/چ/ح/خ, D=د/ذ, R=ر/ز/ژ, S=س/ش, F=ف/ق)")
+    print(f"Paleografik İkiz: {data.get('paleo_iskeleti')}  (R=د/ذ/ر/ز/و, L=ا/ل/ك, F=ع/غ/ف/ق, S=س/ش/3-diş)")
+    if data.get("onceki_kelime") or data.get("sonraki_kelime"):
+        print(f"Bağlam Penceresi: Önceki='{data.get('onceki_kelime') or '-'}' | Sonraki='{data.get('sonraki_kelime') or '-'}'")
+    print(f"Bulunan Aday    : {data.get('toplam')} kayıt")
+    print("=" * 76)
+
+    sonuclar = data.get("sonuclar", [])
+    if not sonuclar:
+        print("  Bu harf iskeletine uyan kayıt bulunamadı.")
+        print("  İpucu: '--paleografik-esnek' bayrağını, '?' jokerini veya '[درو]' harf grubunu deneyin.")
+        return
+
+    for idx, r in enumerate(sonuclar, start=1):
+        ek_not = f"  [Ek: {r['ek_bilgisi']}]" if r.get("ek_bilgisi") else ""
+        kat_not = f" [{r.get('kategori', '')}]" if r.get('kategori') else ""
+        skor_not = f" (Skor: {r.get('skor')})" if r.get("skor") is not None else ""
+        print(f"\n[{idx}] {r['kelime_latin']}  |  {r['kelime_arap']}  (İskelet: {r['rasm_iskelet']}){kat_not}{ek_not}{skor_not}")
+        print(f"    Anlam   : {(r['anlam'] or '-')[:180]}")
+        print(f"    Kaynak  : {r['kaynak']} ({r['eslesme_tipi']})")
+    print("\n" + "=" * 76)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Osmanlıca Paleografik Rasm, Diş/İkiz Harf ve Bağlamsal Bigram Çözücü (v3)")
+    parser.add_argument("sorgu", help="Aranacak Osmanlıca kelime (noktasız, '?' jokerli veya '[درو]' harf gruplu olabilir)")
+    parser.add_argument("--yer", "-y", action="store_true", help="Tarihî yer adları (28.679+ kayıt) içinde iskelet ara")
+    parser.add_argument("--latin", "-L", action="store_true", help="Latin harfli jokerli arama yap (örn: 'mü?aşeret')")
+    parser.add_argument("--ek-coz", "-e", action="store_true", default=True, help="Türkçe ekleri (-de, -den, -lar, -le, -وب) soyarak kök ara")
+    parser.add_argument("--paleografik-esnek", "-p", action="store_true", help="Rik'a/Divânî ikiz harfleri (د/ر/و, ا/ل/ك, ع/ف/ق) ve diş kaynaşmasını (س <-> 3 diş) çöz")
+    parser.add_argument("--onceki", help="Bağlamsal Bigram sıralaması için önceki Osmanlıca kelime")
+    parser.add_argument("--sonraki", help="Bağlamsal Bigram sıralaması için sonraki Osmanlıca kelime")
+    parser.add_argument("--limit", "-l", type=int, default=15, help="Maksimum sonuç sayısı")
+    parser.add_argument("--json", action="store_true", help="JSON formatında çıktı ver")
+
+    args = parser.parse_args()
+    res = search_rasm(
+        args.sorgu,
+        search_places=args.yer,
+        search_latin=args.latin,
+        strip_suffix=args.ek_coz,
+        paleo_flexible=args.paleografik_esnek,
+        limit=args.limit,
+        prev_word=args.onceki,
+        next_word=args.sonraki,
+    )
+
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        if isinstance(res, dict) and res.get("error"):
+            sys.exit(1)
+    else:
+        if isinstance(res, dict) and res.get("error"):
+            print(f"HATA: {res['error']}", file=sys.stderr)
+            sys.exit(1)
+        print_report(res)
+
+
+if __name__ == "__main__":
+    main()

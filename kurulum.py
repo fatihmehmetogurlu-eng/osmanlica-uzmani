@@ -1,0 +1,932 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Osmanlıca Uzmanı v2.4.2.1 — Tek Komutla Çok Platformlu Kurulum, Güncelleme ve
+Kaldırma Aracı (kurulum.py)
+
+Desteklenen ortamlar: macOS (ARM64/x86_64), Linux (x86_64/ARM64), Raspberry Pi OS, Windows.
+Desteklenen istemciler: Antigravity (--client antigravity), Codex (--client codex),
+Claude Code (--client claude) veya hepsi (--client all).
+
+Güvenlik ve Bütünlük Garantileri:
+- Sistem Python'ına dokunmadan izole .venv oluşturur ve görüntü/PDF bağımlılıklarını
+  (Pillow, NumPy, OpenCV, PyMuPDF) yalnızca .venv içine kurar (sudo gerektirmez).
+- Kaynak kodu manifestini (manifest_public.sha256), sıkıştırılmış DB (.db.gz) SHA-256'sını,
+  açılan SQLite DB SHA-256'sını, PRAGMA quick_check'i ve public DB politikasını zorunlu doğrular.
+- Mevcut özel/manuel Osmanlıca Uzmanı kurulumlarının veya diğer MCP sunucularının üzerine
+  sessizce yazmaz; kurulum ve kaldırma yalnızca sahiplik işaretli (.osmanlica_public_managed.json)
+  dosyaları yönetir.
+- Herhangi bir adımda (yarım/bozuk indirme dahil) otomatik rollback ile önceki duruma döner.
+- Kurulum sonrası MCP + kurulu skill dizininden CLI (rasm_ara, siyakat, takvim_cevir,
+  ebced_hesapla, belge_hazirla) + görüntü/PDF kütüphane smoke testini çalıştırır.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+REPO_ROOT = Path(__file__).resolve().parent
+MCP_SERVER_NAME = "osmanlica-uzmani"
+MANAGED_MARKER_FILENAME = ".osmanlica_public_managed.json"
+MANAGED_BY_ID = "osmanlica-uzmani-public-installer"
+CODEX_BEGIN_MARKER = "# BEGIN OSMANLICA-UZMANI-PUBLIC-MANAGED"
+CODEX_END_MARKER = "# END OSMANLICA-UZMANI-PUBLIC-MANAGED"
+DEFAULT_RELEASE_URL_TEMPLATE = (
+    "https://github.com/fatihmehmetogurlu-eng/osmanlica-uzmani/releases/download/v{version}/osmanlica_public_kb.db.gz"
+)
+_SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+_CODEX_SECTION_RE = re.compile(
+    r"^\s*\[\s*mcp_servers\.(?:\"osmanlica-uzmani\"|'osmanlica-uzmani'|osmanlica-uzmani)\s*\]\s*$",
+    flags=re.M,
+)
+REQUIRED_MANIFEST_FILES = (
+    "LICENSE",
+    "LICENSE_NOTICES.md",
+    "README.en.md",
+    "README.md",
+    "VERSION",
+    "db_release_manifest.json",
+    "docs/KURULUM_CHATGPT.md",
+    "docs/ORNEK_KULLANIM.md",
+    "kurulum.py",
+    "osmanlica_core.py",
+    "osmanlica_mcp_server.py",
+    "osmanlica_sorgula.py",
+    "requirements.txt",
+    "skills/osmanlica-uzmani/SKILL.md",
+    "skills/osmanlica-uzmani/references/1_Diplomatik_ve_Paleografya_El_Kitabi.md",
+    "skills/osmanlica-uzmani/references/SISTEM_TALIMATI_PROMPT.md",
+    "skills/osmanlica-uzmani/references/siyakat/algoritma.md",
+    "skills/osmanlica-uzmani/references/siyakat/bitisik-yazim.md",
+    "skills/osmanlica-uzmani/references/siyakat/isaret-katalogu.md",
+    "skills/osmanlica-uzmani/references/siyakat/okuma-proseduru.md",
+    "skills/osmanlica-uzmani/references/transkripsiyon_ve_paleografya_kilavuzu.md",
+    "skills/osmanlica-uzmani/scripts/belge_hazirla.py",
+    "skills/osmanlica-uzmani/scripts/ebced_hesapla.py",
+    "skills/osmanlica-uzmani/scripts/eval_metrics.py",
+    "skills/osmanlica-uzmani/scripts/ibare_ara.py",
+    "skills/osmanlica-uzmani/scripts/olcu_sikke_fon.py",
+    "skills/osmanlica-uzmani/scripts/otonom_latinize.py",
+    "skills/osmanlica-uzmani/scripts/post_ocr_dogrula.py",
+    "skills/osmanlica-uzmani/scripts/rasm_ara.py",
+    "skills/osmanlica-uzmani/scripts/satir_bol.py",
+    "skills/osmanlica-uzmani/scripts/siyakat.py",
+    "skills/osmanlica-uzmani/scripts/takvim_cevir.py",
+    "skills/osmanlica-uzmani/scripts/yer_adi_ara.py",
+)
+OPTIONAL_LOCAL_BUNDLE_FILES = (
+    "data/osmanlica_public_kb.db",
+    "data/osmanlica_public_kb.db.gz",
+)
+
+
+def _read_version() -> str:
+    vp = REPO_ROOT / "VERSION"
+    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "2.4.2.3"
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while True:
+            chunk = f.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _venv_python(venv_dir: Path) -> Path:
+    if platform.system().lower() == "windows":
+        return venv_dir / "Scripts" / "python.exe"
+    return venv_dir / "bin" / "python"
+
+
+def _default_install_home() -> Path:
+    return Path.home() / ".osmanlica-uzmani"
+
+
+def _default_skills_dir(client: str = "antigravity") -> Path:
+    if client == "codex":
+        return Path.home() / ".codex" / "skills" / "osmanlica-uzmani"
+    if client == "claude":
+        return Path.home() / ".claude" / "skills" / "osmanlica-uzmani"
+    return Path.home() / ".gemini" / "config" / "skills" / "osmanlica-uzmani"
+
+
+def _default_mcp_config(client: str = "antigravity") -> Path:
+    if client == "codex":
+        return Path.home() / ".codex" / "config.toml"
+    if client == "claude":
+        return Path.home() / ".claude.json"
+    return Path.home() / ".gemini" / "config" / "mcp_config.json"
+
+
+def _load_release_manifest() -> Dict[str, Any]:
+    mp = REPO_ROOT / "db_release_manifest.json"
+    if mp.is_file():
+        return json.loads(mp.read_text(encoding="utf-8"))
+    return {}
+
+
+def _parse_and_validate_toml(text: str) -> None:
+    """TOML yapılandırmasını gerçek ayrıştırıcıyla (tomllib/tomli veya katı doğrulayıcı) doğrular."""
+    parser_mod = None
+    try:
+        import tomllib as parser_mod  # type: ignore
+    except ImportError:
+        try:
+            import tomli as parser_mod  # type: ignore
+        except ImportError:
+            parser_mod = None
+
+    if parser_mod is not None:
+        parser_mod.loads(text)
+
+    # Ek olarak tüm Python sürümlerinde yinelenen bölüm başlıklarını ve temel sözdizimini katı denetle
+    seen_sections = set()
+    for lineno, raw_ln in enumerate(text.splitlines(), start=1):
+        ln = raw_ln.strip()
+        if not ln or ln.startswith("#"):
+            continue
+        if ln.startswith("["):
+            if not ln.endswith("]"):
+                raise ValueError(f"Geçersiz TOML bölüm başlığı (satır {lineno}): {ln}")
+            if not ln.startswith("[["):
+                sec_key = re.sub(r"\s+", "", ln[1:-1]).replace("'", '"')
+                if sec_key in seen_sections:
+                    raise ValueError(f"Yinelenen TOML bölüm başlığı (satır {lineno}): {ln}")
+                seen_sections.add(sec_key)
+        elif "=" not in ln:
+            raise ValueError(f"Geçersiz TOML satırı (satır {lineno}): {ln}")
+
+
+def _verify_source_manifest() -> Dict[str, Any]:
+    """
+    Kurulum öncesi kaynak paketin manifest_public.sha256 bütünlüğünü ZORUNLU doğrular.
+    Eksik, boş, eksik kapsamlı, tekrarlanan kayıtlı, dizin dışına çıkan veya geçersiz
+    SHA-256 değerine sahip manifest kesinlikle reddedilir.
+    """
+    mp = REPO_ROOT / "manifest_public.sha256"
+    if not mp.is_file():
+        raise FileNotFoundError(
+            f"Zorunlu kaynak manifest dosyası eksik: {mp.name}. Doğrulanmamış paket kurulamaz."
+        )
+    raw_lines = [ln.strip() for ln in mp.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    if not raw_lines:
+        raise ValueError("manifest_public.sha256 boş olamaz; kurulum reddedildi.")
+
+    repo_root_resolved = REPO_ROOT.resolve()
+    seen_rels = set()
+    checked = 0
+    for line in raw_lines:
+        parts = line.split("  ", 1)
+        if len(parts) != 2:
+            raise ValueError(f"Geçersiz manifest satırı: {line}")
+        exp_sha, rel = parts[0].strip(), parts[1].strip()
+        if not _SHA256_HEX_RE.fullmatch(exp_sha):
+            raise ValueError(f"Geçersiz SHA-256 biçimi ({rel}): {exp_sha}")
+        if not rel or rel.startswith("/") or rel.startswith("\\") or ".." in Path(rel).parts or ":" in rel:
+            raise ValueError(f"Güvensiz veya dizin dışına çıkan manifest yolu reddedildi: {rel}")
+        if rel in seen_rels:
+            raise ValueError(f"Tekrarlanan manifest kaydı reddedildi: {rel}")
+        seen_rels.add(rel)
+
+        # Pre-resolve symlink kontrolü: yolun kendisi ve tüm ara dizin bileşenleri symlink olamaz!
+        raw_fp = REPO_ROOT / rel
+        walk_p = REPO_ROOT
+        for part in Path(rel).parts:
+            walk_p = walk_p / part
+            if walk_p.is_symlink():
+                raise ValueError(f"Symlink içeren manifest yolu reddedildi: {rel}")
+
+        fp = raw_fp.resolve()
+        try:
+            fp.relative_to(repo_root_resolved)
+        except ValueError as exc:
+            raise ValueError(f"Manifest yolu kaynak dizin dışına çıkıyor: {rel}") from exc
+        if raw_fp.is_symlink() or fp.is_symlink() or not fp.is_file():
+            raise FileNotFoundError(f"Manifest dosyası eksik veya geçersiz: {rel}")
+        actual = _sha256_file(fp)
+        if actual.lower() != exp_sha.lower():
+            raise ValueError(f"Kaynak dosya SHA-256 uyuşmazlığı ({rel}): {actual} != {exp_sha}")
+        checked += 1
+
+    required_set = set(REQUIRED_MANIFEST_FILES)
+    allowed_set = required_set | set(OPTIONAL_LOCAL_BUNDLE_FILES)
+    missing_required = sorted(required_set - seen_rels)
+    if missing_required:
+        raise ValueError(f"Eksik kapsamlı manifest reddedildi; eksik zorunlu dosyalar ({len(missing_required)}): {missing_required[:5]}")
+    unexpected_entries = sorted(seen_rels - allowed_set)
+    if unexpected_entries:
+        raise ValueError(f"Beklenmeyen manifest kaydı reddedildi: {unexpected_entries[:5]}")
+
+    return {"verified": True, "checked_files": checked}
+
+
+def _read_managed_marker(path: Path) -> Optional[Dict[str, Any]]:
+    marker = path / MANAGED_MARKER_FILENAME
+    if not marker.is_file():
+        return None
+    try:
+        data = json.loads(marker.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("managed_by") == MANAGED_BY_ID:
+            return data
+    except Exception:
+        pass
+    return None
+
+
+def _is_managed_dir(path: Path) -> bool:
+    return _read_managed_marker(path) is not None
+
+
+def _guard_existing_private_installation(
+    install_home: Path,
+    skill_dir: Path,
+    mcp_config_path: Path,
+    client: str,
+    force: bool = False,
+) -> None:
+    """Mevcut özel/manuel kurulumların üzerine sessizce yazılmasını engeller (Antigravity, Codex, Claude)."""
+    if force:
+        return
+    if install_home.exists() and any(install_home.iterdir()) and not _is_managed_dir(install_home):
+        raise PermissionError(
+            f"Mevcut yönetilmeyen kurulum dizini tespit edildi ({install_home}). "
+            f"Özel kurulumun üzerine sessizce yazılmaz; devam etmek için --force verin."
+        )
+    if skill_dir.exists() and any(skill_dir.iterdir()) and not _is_managed_dir(skill_dir):
+        raise PermissionError(
+            f"Mevcut özel/manuel skill dizini tespit edildi ({skill_dir}). "
+            f"Üzerine sessizce yazılmaz; korumak için başka hedef seçin veya --force verin."
+        )
+    if client in ("antigravity", "claude") and mcp_config_path.is_file():
+        raw = mcp_config_path.read_text(encoding="utf-8").strip()
+        if raw:
+            data = json.loads(raw)
+            existing = (data.get("mcpServers") or {}).get(MCP_SERVER_NAME)
+            if isinstance(existing, dict):
+                env_map = existing.get("env") or {}
+                if str(env_map.get("OSMANLICA_PUBLIC_ONLY", "")).strip() != "1":
+                    raise PermissionError(
+                        f"Mevcut özel MCP kaydı ({MCP_SERVER_NAME}) tespit edildi ({mcp_config_path}). "
+                        f"Özel kurulum korunuyor; üzerine yazmak için --force verin."
+                    )
+    elif client == "codex" and mcp_config_path.is_file():
+        raw = mcp_config_path.read_text(encoding="utf-8")
+        if raw.strip():
+            _parse_and_validate_toml(raw)
+            # Yönetilen bloğu geçici çıkarıp hâlâ özel [mcp_servers.osmanlica-uzmani] var mı bak
+            without_managed = re.sub(
+                rf"\n?{re.escape(CODEX_BEGIN_MARKER)}.*?{re.escape(CODEX_END_MARKER)}\n?",
+                "\n",
+                raw,
+                flags=re.S,
+            )
+            if _CODEX_SECTION_RE.search(without_managed):
+                raise PermissionError(
+                    f"Codex config.toml içinde mevcut özel [{MCP_SERVER_NAME}] MCP kaydı tespit edildi ({mcp_config_path}). "
+                    f"Özel kurulumun üzerine yazılmaz ve yinelenen başlık oluşturulmaz; zorlamak için --force verin."
+                )
+
+
+def _write_managed_marker(
+    target_dir: Path,
+    install_home: Path,
+    db_path: Path,
+    db_sha256: str,
+    client: str,
+    skill_dir: Optional[Path] = None,
+    mcp_config_path: Optional[Path] = None,
+) -> None:
+    prev = _read_managed_marker(target_dir) or {}
+    installed_clients = dict(prev.get("installed_clients") or {})
+    if target_dir.resolve() == install_home.resolve():
+        installed_clients[client] = {
+            "skill_dir": str(skill_dir.resolve()) if skill_dir else "",
+            "mcp_config": str(mcp_config_path.resolve()) if mcp_config_path else "",
+        }
+    marker = {
+        "managed_by": MANAGED_BY_ID,
+        "version": _read_version(),
+        "client": client,
+        "install_home": str(install_home.resolve()),
+        "db_path": str(db_path.resolve()),
+        "db_sha256": db_sha256,
+        "installed_clients": installed_clients,
+    }
+    (target_dir / MANAGED_MARKER_FILENAME).write_text(
+        json.dumps(marker, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def _verify_sqlite_db(db_path: Path, install_home: Path, expected_db_sha256: Optional[str] = None) -> str:
+    actual_sha = _sha256_file(db_path)
+    if expected_db_sha256 and actual_sha.lower() != expected_db_sha256.strip().lower():
+        raise ValueError(f"Açılmış DB SHA-256 uyuşmazlığı: {actual_sha} != {expected_db_sha256}")
+
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        qc = conn.execute("PRAGMA quick_check").fetchone()[0]
+        if qc != "ok":
+            raise RuntimeError(f"SQLite quick_check başarısız: {qc}")
+        soz = conn.execute("SELECT COUNT(*) FROM sozluk").fetchone()[0]
+        if soz <= 0:
+            raise RuntimeError("Public veritabanında sozluk tablosu boş.")
+        # osmanlica_core public DB güvenlik politikası doğrulaması
+        core_dir = str(install_home.resolve())
+        if core_dir not in sys.path:
+            sys.path.insert(0, core_dir)
+        import osmanlica_core
+        osmanlica_core.verify_db_allowed_for_profile(
+            conn, "public_local", db_path=db_path, expected_sha256=expected_db_sha256
+        )
+    finally:
+        conn.close()
+    return actual_sha
+
+
+def _install_database(
+    install_home: Path,
+    db_source: Optional[Path] = None,
+    db_url: Optional[str] = None,
+    release_base_url: Optional[str] = None,
+    expected_gz_sha256: Optional[str] = None,
+    expected_db_sha256: Optional[str] = None,
+    require_sha256: bool = True,
+) -> Tuple[Path, str]:
+    target_db = install_home / "data" / "osmanlica_public_kb.db"
+    target_db.parent.mkdir(parents=True, exist_ok=True)
+    rel_manifest = _load_release_manifest()
+    version = _read_version()
+
+    exp_gz_sha = expected_gz_sha256 or rel_manifest.get("gz_sha256")
+    exp_db_sha = expected_db_sha256 or rel_manifest.get("db_sha256")
+
+    # 1. Yerel kaynak varsa doğrudan veya .gz açarak kopyala
+    src_local = db_source
+    if src_local is None and not db_url and not release_base_url:
+        cand_db = REPO_ROOT / "data" / "osmanlica_public_kb.db"
+        cand_gz = REPO_ROOT / "data" / "osmanlica_public_kb.db.gz"
+        if cand_db.is_file():
+            src_local = cand_db
+        elif cand_gz.is_file():
+            src_local = cand_gz
+
+    resolved_url = db_url
+    if src_local is None and not resolved_url:
+        if release_base_url:
+            resolved_url = release_base_url.rstrip("/") + "/osmanlica_public_kb.db.gz"
+        elif rel_manifest.get("release_url"):
+            resolved_url = str(rel_manifest["release_url"])
+        else:
+            resolved_url = DEFAULT_RELEASE_URL_TEMPLATE.format(version=version)
+
+    tmp_db = target_db.parent / f".osmanlica_public_kb.db.tmp_{os.getpid()}"
+    try:
+        if src_local is not None:
+            if not src_local.is_file():
+                raise FileNotFoundError(f"Veritabanı kaynağı bulunamadı: {src_local}")
+            if src_local.suffix == ".gz":
+                if require_sha256 and not exp_gz_sha:
+                    raise ValueError("Varsayılan kurulumda .db.gz için SHA-256 zorunludur.")
+                if exp_gz_sha:
+                    actual_gz_sha = _sha256_file(src_local)
+                    if actual_gz_sha.lower() != str(exp_gz_sha).strip().lower():
+                        raise ValueError(f"DB .gz SHA-256 uyuşmazlığı: {actual_gz_sha} != {exp_gz_sha}")
+                with gzip.open(src_local, "rb") as f_in, tmp_db.open("wb") as f_out:
+                    shutil.copyfileobj(f_in, f_out, length=1024 * 1024)
+            else:
+                if require_sha256 and not exp_db_sha:
+                    # Yerel ham DB manifestten doğrulanmışsa veya açıkça verildiyse geçer
+                    pass
+                shutil.copy2(src_local, tmp_db)
+        elif resolved_url:
+            if require_sha256 and not exp_gz_sha:
+                raise ValueError("Uzak Release indirmesinde .db.gz SHA-256 doğrulaması zorunludur.")
+            tmp_gz = target_db.parent / f".download_{os.getpid()}.db.gz"
+            try:
+                req = urllib.request.Request(resolved_url, headers={"User-Agent": f"osmanlica-uzmani-installer/{version}"})
+                with urllib.request.urlopen(req, timeout=120) as resp, tmp_gz.open("wb") as out_f:
+                    shutil.copyfileobj(resp, out_f, length=1024 * 1024)
+                if exp_gz_sha:
+                    actual_sha = _sha256_file(tmp_gz)
+                    if actual_sha.lower() != str(exp_gz_sha).strip().lower():
+                        raise ValueError(f"İndirilen DB .gz SHA-256 uyuşmazlığı: {actual_sha} != {exp_gz_sha}")
+                with gzip.open(tmp_gz, "rb") as f_in, tmp_db.open("wb") as f_out:
+                    shutil.copyfileobj(f_in, f_out, length=1024 * 1024)
+            finally:
+                tmp_gz.unlink(missing_ok=True)
+        else:
+            raise FileNotFoundError("Ne yerel public DB ne de Release adresi bulunamadı.")
+
+        actual_db_sha = _verify_sqlite_db(tmp_db, install_home, expected_db_sha256=exp_db_sha)
+        tmp_db.replace(target_db)
+    except Exception:
+        tmp_db.unlink(missing_ok=True)
+        raise
+
+    return target_db, actual_db_sha
+
+
+def _update_json_mcp_config(mcp_config_path: Path, python_bin: Path, mcp_server_py: Path, install_home: Path) -> None:
+    mcp_config_path.parent.mkdir(parents=True, exist_ok=True)
+    data: Dict[str, Any] = {}
+    if mcp_config_path.is_file():
+        raw = mcp_config_path.read_text(encoding="utf-8").strip()
+        if raw:
+            data = json.loads(raw)
+    if "mcpServers" not in data or not isinstance(data["mcpServers"], dict):
+        data["mcpServers"] = {}
+    data["mcpServers"][MCP_SERVER_NAME] = {
+        "command": str(python_bin),
+        "args": [str(mcp_server_py)],
+        "env": {
+            "OSMANLICA_HOME": str(install_home.resolve()),
+            "OSMANLICA_PROFILE": "public_local",
+            "OSMANLICA_PUBLIC_ONLY": "1",
+        },
+    }
+    mcp_config_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _update_codex_toml_config(
+    toml_path: Path,
+    python_bin: Path,
+    mcp_server_py: Path,
+    install_home: Path,
+    force: bool = False,
+) -> None:
+    toml_path.parent.mkdir(parents=True, exist_ok=True)
+    existing = toml_path.read_text(encoding="utf-8") if toml_path.is_file() else ""
+    if existing.strip():
+        _parse_and_validate_toml(existing)
+    cleaned = re.sub(
+        rf"\n?{re.escape(CODEX_BEGIN_MARKER)}.*?{re.escape(CODEX_END_MARKER)}\n?",
+        "\n",
+        existing,
+        flags=re.S,
+    )
+    if _CODEX_SECTION_RE.search(cleaned):
+        if not force:
+            raise PermissionError(
+                f"Codex config.toml içinde mevcut özel [{MCP_SERVER_NAME}] kaydı korunuyor: {toml_path}"
+            )
+        # --force verildiğinde yinelenen başlık oluşturmamak için eski bölümü temizle
+        cleaned = re.sub(
+            r"(?ms)^\s*\[\s*mcp_servers\.(?:\"osmanlica-uzmani\"|'osmanlica-uzmani'|osmanlica-uzmani)\s*\].*?(?=^\s*\[|\Z)",
+            "",
+            cleaned,
+        )
+    cleaned = cleaned.rstrip()
+    py_esc = str(python_bin).replace("\\", "\\\\")
+    srv_esc = str(mcp_server_py).replace("\\", "\\\\")
+    home_esc = str(install_home.resolve()).replace("\\", "\\\\")
+    block = (
+        f"\n\n{CODEX_BEGIN_MARKER}\n"
+        f"[mcp_servers.{MCP_SERVER_NAME}]\n"
+        f'command = "{py_esc}"\n'
+        f'args = ["{srv_esc}"]\n'
+        f'env = {{ OSMANLICA_HOME = "{home_esc}", OSMANLICA_PROFILE = "public_local", OSMANLICA_PUBLIC_ONLY = "1" }}\n'
+        f"{CODEX_END_MARKER}\n"
+    )
+    final_toml = (cleaned + block).lstrip("\n")
+    _parse_and_validate_toml(final_toml)
+    toml_path.write_text(final_toml, encoding="utf-8")
+
+
+def _remove_from_mcp_config(mcp_config_path: Path, client: str = "antigravity") -> bool:
+    if not mcp_config_path.is_file():
+        return False
+    if client == "codex":
+        raw = mcp_config_path.read_text(encoding="utf-8")
+        if CODEX_BEGIN_MARKER not in raw:
+            return False
+        cleaned = re.sub(
+            rf"\n?{re.escape(CODEX_BEGIN_MARKER)}.*?{re.escape(CODEX_END_MARKER)}\n?",
+            "\n",
+            raw,
+            flags=re.S,
+        ).strip()
+        mcp_config_path.write_text((cleaned + "\n") if cleaned else "", encoding="utf-8")
+        return True
+
+    raw = mcp_config_path.read_text(encoding="utf-8").strip()
+    if not raw:
+        return False
+    data = json.loads(raw)
+    servers = data.get("mcpServers")
+    if isinstance(servers, dict) and MCP_SERVER_NAME in servers:
+        # Yalnızca public kurulumun oluşturduğu kaydı sil; özel MCP kaydına dokunma!
+        env_map = (servers[MCP_SERVER_NAME] or {}).get("env") or {}
+        if str(env_map.get("OSMANLICA_PUBLIC_ONLY", "")).strip() != "1":
+            return False
+        del servers[MCP_SERVER_NAME]
+        mcp_config_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return True
+    return False
+
+
+def _configure_venv_pth(py_bin: Path, install_home: Path) -> None:
+    """İzole .venv'in site-packages dizinine install_home yolunu ekler."""
+    proc = subprocess.run(
+        [str(py_bin), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    purelib = Path(proc.stdout.strip())
+    if purelib.is_dir():
+        (purelib / "osmanlica_public.pth").write_text(str(install_home.resolve()) + "\n", encoding="utf-8")
+
+
+def _run_smoke_test(
+    python_bin: Path,
+    install_home: Path,
+    skill_dir: Path,
+    check_imaging_deps: bool = True,
+) -> Dict[str, Any]:
+    mcp_py = install_home / "osmanlica_mcp_server.py"
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(Path.home()),
+        "OSMANLICA_HOME": str(install_home.resolve()),
+        "OSMANLICA_PROFILE": "public_local",
+        "OSMANLICA_PUBLIC_ONLY": "1",
+    }
+    # 1. MCP smoke: initialize + tools/list (8) + bilgi_bankasi_ara + rasm_ara + siyakat_coz
+    reqs = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "kurulum-smoke", "version": "1.0"}}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "bilgi_bankasi_ara", "arguments": {"sorgu": "ferman", "limit": 3}}},
+        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "rasm_ara", "arguments": {"query": "دولت", "limit": 3}}},
+        {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "siyakat_coz", "arguments": {"dizi": "5+20"}}},
+    ]
+    payload = "\n".join(json.dumps(r, ensure_ascii=False) for r in reqs) + "\n"
+    proc = subprocess.run([str(python_bin), str(mcp_py)], input=payload, env=env, capture_output=True, text=True, timeout=40)
+    if proc.returncode != 0:
+        raise RuntimeError(f"MCP smoke testi başarısız: {proc.stderr}")
+    resps = [json.loads(ln) for ln in proc.stdout.splitlines() if ln.strip()]
+    if len(resps) != 5:
+        raise RuntimeError(f"Beklenen 5 MCP yanıtı, alınan: {len(resps)}")
+    tools = resps[1].get("result", {}).get("tools", [])
+    if len(tools) != 8:
+        raise RuntimeError(f"Beklenen 8 MCP aracı, bulunan: {len(tools)}")
+    call_obj = json.loads(resps[2].get("result", {}).get("content", [{}])[0].get("text", "{}"))
+    if "error" in call_obj or not call_obj.get("sozluk"):
+        raise RuntimeError(f"bilgi_bankasi_ara smoke sonucu hatalı: {call_obj}")
+
+    # 2. Kurulu skill dizininden doğrudan CLI araçları smoke testi (OSMANLICA_HOME vermeden de çalışmalı!)
+    cli_env = {"PATH": os.environ.get("PATH", ""), "HOME": str(Path.home())}
+    scripts_dir = skill_dir / "scripts"
+    cli_checks: Dict[str, bool] = {}
+
+    rasm_p = subprocess.run(
+        [str(python_bin), str(scripts_dir / "rasm_ara.py"), "دولت", "--limit", "3"],
+        env=cli_env,
+        capture_output=True,
+        text=True,
+        timeout=25,
+    )
+    if rasm_p.returncode != 0 or not rasm_p.stdout.strip() or "bulunamadı" in rasm_p.stderr.lower():
+        raise RuntimeError(f"Kurulu skill rasm_ara.py başarısız: rc={rasm_p.returncode} err={rasm_p.stderr[:200]}")
+    cli_checks["rasm_ara"] = True
+
+    siy_p = subprocess.run(
+        [str(python_bin), str(scripts_dir / "siyakat.py"), "coz", "5", "20"],
+        env=cli_env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    if siy_p.returncode != 0 or "25" not in siy_p.stdout:
+        raise RuntimeError(f"Kurulu skill siyakat.py başarısız: {siy_p.stderr[:200]}")
+    cli_checks["siyakat"] = True
+
+    tak_p = subprocess.run(
+        [str(python_bin), str(scripts_dir / "takvim_cevir.py"), "--hicri", "1314-1-1"],
+        env=cli_env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    if tak_p.returncode != 0 or not tak_p.stdout.strip():
+        raise RuntimeError(f"Kurulu skill takvim_cevir.py başarısız: {tak_p.stderr[:200]}")
+    cli_checks["takvim_cevir"] = True
+
+    ebc_p = subprocess.run(
+        [str(python_bin), str(scripts_dir / "ebced_hesapla.py"), "دولت"],
+        env=cli_env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    if ebc_p.returncode != 0 or not ebc_p.stdout.strip():
+        raise RuntimeError(f"Kurulu skill ebced_hesapla.py başarısız: {ebc_p.stderr[:200]}")
+    cli_checks["ebced_hesapla"] = True
+
+    belge_p = subprocess.run(
+        [str(python_bin), str(scripts_dir / "belge_hazirla.py"), "--help"],
+        env=cli_env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    if belge_p.returncode != 0:
+        raise RuntimeError(f"Kurulu skill belge_hazirla.py --help başarısız: {belge_p.stderr[:200]}")
+    cli_checks["belge_hazirla_help"] = True
+
+    # 3. Görüntü işleme ve PDF bağımlılıkları (Pillow, NumPy, OpenCV, PyMuPDF)
+    imaging_ok = False
+    if check_imaging_deps:
+        dep_p = subprocess.run(
+            [str(python_bin), "-c", "import PIL, numpy, cv2, fitz; print('IMAGING_OK')"],
+            env=cli_env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        if dep_p.returncode != 0 or "IMAGING_OK" not in dep_p.stdout:
+            raise RuntimeError(f"Görüntü/PDF bağımlılıkları eksik (Pillow/NumPy/OpenCV/PyMuPDF): {dep_p.stderr[:250]}")
+        imaging_ok = True
+
+    return {
+        "tools_count": len(tools),
+        "sample_hits": len(call_obj.get("sozluk", [])),
+        "cli_checks": cli_checks,
+        "imaging_deps_ok": imaging_ok,
+        "ok": True,
+    }
+
+
+def install_or_update(
+    install_home: Path,
+    skill_dir: Path,
+    mcp_config_path: Path,
+    client: str = "antigravity",
+    db_source: Optional[Path] = None,
+    db_url: Optional[str] = None,
+    release_base_url: Optional[str] = None,
+    expected_sha256: Optional[str] = None,
+    expected_db_sha256: Optional[str] = None,
+    create_venv: bool = True,
+    install_pip_deps: bool = True,
+    pip_find_links: Optional[Path] = None,
+    force: bool = False,
+) -> Dict[str, Any]:
+    if sys.version_info < (3, 9):
+        raise RuntimeError(f"Python 3.9+ gerekli, mevcut: {sys.version}")
+
+    # 0. Mevcut özel kurulumu koru ve kaynak manifestini doğrula
+    _guard_existing_private_installation(install_home, skill_dir, mcp_config_path, client=client, force=force)
+    manifest_info = _verify_source_manifest()
+
+    rollback_dir = Path(tempfile.mkdtemp(prefix="osmanlica_rollback_"))
+    had_install_home = install_home.exists()
+    had_skill_dir = skill_dir.exists()
+    had_mcp_cfg = mcp_config_path.is_file()
+
+    try:
+        if had_install_home:
+            shutil.copytree(install_home, rollback_dir / "install_home")
+        if had_skill_dir:
+            shutil.copytree(skill_dir, rollback_dir / "skill_dir")
+        if had_mcp_cfg:
+            shutil.copy2(mcp_config_path, rollback_dir / "mcp_config_backup")
+
+        # 1. Çekirdek ve skill dosyalarını kopyala
+        install_home.mkdir(parents=True, exist_ok=True)
+        for rel in (
+            "VERSION",
+            "LICENSE",
+            "LICENSE_NOTICES.md",
+            "requirements.txt",
+            "db_release_manifest.json",
+            "osmanlica_core.py",
+            "osmanlica_sorgula.py",
+            "osmanlica_mcp_server.py",
+        ):
+            src = REPO_ROOT / rel
+            if src.is_file():
+                shutil.copy2(src, install_home / rel)
+
+        src_skill = REPO_ROOT / "skills" / "osmanlica-uzmani"
+        if not src_skill.is_dir():
+            raise FileNotFoundError(f"Skill klasörü bulunamadı: {src_skill}")
+
+        for dst_s in (install_home / "skills" / "osmanlica-uzmani", skill_dir):
+            if dst_s.exists():
+                shutil.rmtree(dst_s)
+            dst_s.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(src_skill, dst_s)
+
+        # 2. İzole .venv oluştur ve bağımlılıkları kur (sistem Python'ına dokunma!)
+        venv_dir = install_home / ".venv"
+        if create_venv:
+            if not venv_dir.is_dir():
+                subprocess.run([sys.executable, "-m", "venv", str(venv_dir)], check=True, capture_output=True)
+            py_bin = _venv_python(venv_dir)
+            _configure_venv_pth(py_bin, install_home)
+            if install_pip_deps:
+                req_file = install_home / "requirements.txt"
+                pip_cmd = [str(py_bin), "-m", "pip", "install", "--quiet"]
+                if pip_find_links is not None:
+                    pip_cmd.extend(["--no-index", "--find-links", str(pip_find_links)])
+                if req_file.is_file():
+                    pip_cmd.extend(["-r", str(req_file)])
+                else:
+                    pip_cmd.extend(["pillow", "numpy", "opencv-python-headless", "pymupdf"])
+                subprocess.run(pip_cmd, check=True, capture_output=True, text=True)
+        else:
+            py_bin = Path(sys.executable)
+
+        # 3. Veritabanını kur ve SHA-256 + quick_check + public politika doğrula
+        db_path, actual_db_sha = _install_database(
+            install_home,
+            db_source=db_source,
+            db_url=db_url,
+            release_base_url=release_base_url,
+            expected_gz_sha256=expected_sha256,
+            expected_db_sha256=expected_db_sha256,
+            require_sha256=True,
+        )
+
+        # 4. Sahiplik işaretçilerini yaz (kurulu skill CLI betikleri ve çoklu istemci referans sayımı için)
+        _write_managed_marker(
+            install_home,
+            install_home,
+            db_path,
+            actual_db_sha,
+            client,
+            skill_dir=skill_dir,
+            mcp_config_path=mcp_config_path,
+        )
+        _write_managed_marker(
+            skill_dir,
+            install_home,
+            db_path,
+            actual_db_sha,
+            client,
+            skill_dir=skill_dir,
+            mcp_config_path=mcp_config_path,
+        )
+
+        # 5. İstemciye özgü MCP yapılandırmasını diğer sunucuları koruyarak güncelle
+        if client == "codex":
+            _update_codex_toml_config(
+                mcp_config_path, py_bin, install_home / "osmanlica_mcp_server.py", install_home, force=force
+            )
+        else:
+            _update_json_mcp_config(mcp_config_path, py_bin, install_home / "osmanlica_mcp_server.py", install_home)
+
+        # 6. Kurulum sonrası kapsamlı MCP + CLI + Görüntü/PDF smoke testi
+        smoke = _run_smoke_test(py_bin, install_home, skill_dir, check_imaging_deps=(create_venv and install_pip_deps))
+
+        return {
+            "status": "OK",
+            "version": _read_version(),
+            "client": client,
+            "platform": f"{platform.system()} {platform.machine()}",
+            "install_home": str(install_home),
+            "skill_dir": str(skill_dir),
+            "mcp_config": str(mcp_config_path),
+            "python_bin": str(py_bin),
+            "db_path": str(db_path),
+            "db_sha256": actual_db_sha,
+            "source_manifest": manifest_info,
+            "smoke_test": smoke,
+        }
+    except Exception:
+        if install_home.exists():
+            shutil.rmtree(install_home)
+        if had_install_home and (rollback_dir / "install_home").exists():
+            shutil.copytree(rollback_dir / "install_home", install_home)
+
+        if skill_dir.exists():
+            shutil.rmtree(skill_dir)
+        if had_skill_dir and (rollback_dir / "skill_dir").exists():
+            shutil.copytree(rollback_dir / "skill_dir", skill_dir)
+
+        if had_mcp_cfg and (rollback_dir / "mcp_config_backup").is_file():
+            mcp_config_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(rollback_dir / "mcp_config_backup", mcp_config_path)
+        elif not had_mcp_cfg and mcp_config_path.is_file():
+            mcp_config_path.unlink(missing_ok=True)
+        raise
+    finally:
+        shutil.rmtree(rollback_dir, ignore_errors=True)
+
+
+def uninstall(
+    install_home: Path,
+    skill_dir: Path,
+    mcp_config_path: Path,
+    client: str = "antigravity",
+    force: bool = False,
+) -> Dict[str, Any]:
+    removed_home = False
+    removed_skill = False
+    remaining_clients: List[str] = []
+
+    if skill_dir.exists():
+        if _is_managed_dir(skill_dir) or force:
+            shutil.rmtree(skill_dir)
+            removed_skill = True
+        else:
+            raise PermissionError(f"Yönetilmeyen skill dizini silinmedi: {skill_dir}")
+
+    removed_mcp = _remove_from_mcp_config(mcp_config_path, client=client)
+
+    if install_home.exists():
+        marker = _read_managed_marker(install_home)
+        if marker is None and not force:
+            raise PermissionError(f"Yönetilmeyen kurulum dizini silinmedi: {install_home}")
+        installed_clients = dict((marker or {}).get("installed_clients") or {})
+        installed_clients.pop(client, None)
+        remaining_clients = sorted(installed_clients.keys())
+        if remaining_clients and not force:
+            # Başka aktif yönetilen istemciler hâlâ ortak veritabanı ve .venv kullanıyor -> KORU!
+            marker["installed_clients"] = installed_clients
+            (install_home / MANAGED_MARKER_FILENAME).write_text(
+                json.dumps(marker, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            removed_home = False
+        else:
+            shutil.rmtree(install_home)
+            removed_home = True
+
+    return {
+        "status": "UNINSTALLED",
+        "client": client,
+        "removed_install_home": removed_home,
+        "removed_skill_dir": removed_skill,
+        "removed_mcp_entry": removed_mcp,
+        "remaining_clients": remaining_clients,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Osmanlıca Uzmanı tek komutlu kurulum, güncelleme ve kaldırma (v2.4.2.1)")
+    parser.add_argument("--client", choices=("antigravity", "codex", "claude", "all"), default="antigravity")
+    parser.add_argument("--update", action="store_true", help="Mevcut kurulumu güncelle")
+    parser.add_argument("--uninstall", action="store_true", help="Mevcut yönetilen kurulumu kaldır")
+    parser.add_argument("--install-home", type=Path, default=_default_install_home())
+    parser.add_argument("--skill-dir", type=Path, default=None)
+    parser.add_argument("--mcp-config", type=Path, default=None)
+    parser.add_argument("--db-source", type=Path, default=None, help="Yerel çevrimdışı .db veya .db.gz dosyası")
+    parser.add_argument("--db-url", type=str, default=None, help="Özel .db.gz indirme URL'si")
+    parser.add_argument("--release-base-url", type=str, default=None, help="Release taban URL'si")
+    parser.add_argument("--expected-sha256", type=str, default=None, help="Beklenen .db.gz SHA-256")
+    parser.add_argument("--expected-db-sha256", type=str, default=None, help="Beklenen açılmış .db SHA-256")
+    parser.add_argument("--no-venv", action="store_true", help="İzole .venv oluşturma")
+    parser.add_argument("--skip-pip", action="store_true", help="Görüntü/PDF pip bağımlılıklarını atla")
+    parser.add_argument("--pip-find-links", type=Path, default=None, help="Yerel wheel dizini (çevrimdışı pip)")
+    parser.add_argument("--force", action="store_true", help="Mevcut özel kurulumun üzerine yazmaya zorla")
+    args = parser.parse_args()
+
+    clients: List[str] = ["antigravity", "codex", "claude"] if args.client == "all" else [args.client]
+    results = []
+    for cl in clients:
+        s_dir = args.skill_dir if (args.skill_dir and len(clients) == 1) else _default_skills_dir(cl)
+        m_cfg = args.mcp_config if (args.mcp_config and len(clients) == 1) else _default_mcp_config(cl)
+        if args.uninstall:
+            res = uninstall(args.install_home, s_dir, m_cfg, client=cl, force=args.force)
+        else:
+            res = install_or_update(
+                install_home=args.install_home,
+                skill_dir=s_dir,
+                mcp_config_path=m_cfg,
+                client=cl,
+                db_source=args.db_source,
+                db_url=args.db_url,
+                release_base_url=args.release_base_url,
+                expected_sha256=args.expected_sha256,
+                expected_db_sha256=args.expected_db_sha256,
+                create_venv=not args.no_venv,
+                install_pip_deps=not args.skip_pip,
+                pip_find_links=args.pip_find_links,
+                force=args.force,
+            )
+        results.append(res)
+
+    print(json.dumps(results[0] if len(results) == 1 else {"clients": results}, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

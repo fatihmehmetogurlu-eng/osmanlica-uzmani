@@ -1,0 +1,466 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Osmanlı Arşiv Belgesi Ön-İşleme, Sauvola Kağıt Temizleme ve Paleografik Kesit Aracı (belge_hazirla.py v2)
+Arşiv belgeleri, fermanlar, beratlar ve kitabeleri:
+- Eğim düzeltme (Deskew)
+- CLAHE adaptif kontrast
+- Sauvola Adaptif İkilileştirme (Sararmış, lekeli ve mürekkebi arkaya geçmiş kağıtları temizler)
+- Otomatik Eğri/Düz Satır Numaralandırma Kılavuzu (S.1, S.2...)
+- 3x bindirmeli şerit kırpma ve ±55° derkenar döndürmeleri ile paleografik analize hazırlar.
+
+Kullanım:
+  python3 belge_hazirla.py belge.jpg --outdir ./ciktilar/parcalar
+  python3 belge_hazirla.py belge.jpg --sauvola --outdir ./ciktilar/temiz
+  python3 belge_hazirla.py kitabe.png --clahe --rotate 55 --outdir ./ciktilar/kitabe
+  python3 belge_hazirla.py belge.pdf --sayfa 1 --outdir ./ciktilar/sayfa1
+"""
+
+import argparse
+import json
+import os
+import sys
+
+try:
+    from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+except ImportError:
+    print("Hata: Pillow (PIL) kütüphanesi gerekli. 'pip install pillow' çalıştırın.", file=sys.stderr)
+    sys.exit(1)
+
+try:
+    import cv2
+    import numpy as np
+    HAS_CV2 = True
+except ImportError:
+    HAS_CV2 = False
+
+
+def load_image(input_path, page_num=0):
+    ext = os.path.splitext(input_path)[1].lower()
+    if ext == ".pdf":
+        try:
+            import fitz
+            doc = fitz.open(input_path)
+            if page_num >= len(doc):
+                page_num = 0
+            page = doc[page_num]
+            pix = page.get_pixmap(dpi=220)
+            img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+            doc.close()
+            return img
+        except ImportError:
+            print("PDF okumak için PyMuPDF (fitz) gerekli.", file=sys.stderr)
+            sys.exit(1)
+    else:
+        img = Image.open(input_path)
+        return ImageOps.exif_transpose(img).convert("RGB")
+
+
+def detect_and_deskew(img):
+    """OpenCV ile metin satırlarının eğim açısını tespit eder ve düzeltir."""
+    if not HAS_CV2:
+        return img, 0.0
+
+    cv_img = np.array(img)
+    gray = cv2.cvtColor(cv_img, cv2.COLOR_RGB2GRAY)
+    blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+    thresh = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (30, 3))
+    dilate = cv2.dilate(thresh, kernel, iterations=2)
+
+    contours, _ = cv2.findContours(dilate, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    angles = []
+    for c in contours:
+        area = cv2.contourArea(c)
+        if area > 1000:
+            rect = cv2.minAreaRect(c)
+            angle = rect[-1]
+            if angle < -45:
+                angle = -(90 + angle)
+            else:
+                angle = -angle
+            if abs(angle) < 25:
+                angles.append(angle)
+
+    if angles:
+        median_angle = float(np.median(angles))
+        if abs(median_angle) > 0.4:
+            rotated = img.rotate(median_angle, expand=True, resample=Image.BICUBIC, fillcolor=(245, 242, 235))
+            return rotated, median_angle
+
+    return img, 0.0
+
+
+def apply_clahe(img):
+    """Arşiv mürekkebini ve soluk yazıları netleştiren CLAHE (Adaptif Kontrast) uygular."""
+    if HAS_CV2:
+        cv_img = np.array(img)
+        lab = cv2.cvtColor(cv_img, cv2.COLOR_RGB2LAB)
+        l, a, b = cv2.split(lab)
+        clahe = cv2.createCLAHE(clipLimit=2.8, tileGridSize=(8, 8))
+        cl = clahe.apply(l)
+        limg = cv2.merge((cl, a, b))
+        enhanced_bgr = cv2.cvtColor(limg, cv2.COLOR_LAB2RGB)
+        return Image.fromarray(enhanced_bgr)
+    else:
+        enhanced = ImageEnhance.Contrast(img).enhance(1.6)
+        return ImageEnhance.Sharpness(enhanced).enhance(1.4)
+
+
+def apply_sauvola(img, window_size=29, k=0.18, r=128.0):
+    """
+    Akademik HTR (eScriptorium / Kraken) standardı Sauvola Adaptif İkilileştirme (Binarization).
+    Sararmış, lekeli, mürekkebi arkaya geçmiş (bleed-through) kağıtların arka planını temizlerken
+    ince Osmanlıca noktaları (diyakritik) ve harf kuyruklarını korur.
+    Formül: T(x,y) = m(x,y) * [1 + k * (s(x,y) / R - 1)]
+    """
+    if not HAS_CV2:
+        gray = ImageOps.grayscale(img)
+        return ImageEnhance.Contrast(gray).enhance(2.2).convert("RGB")
+
+    cv_img = np.array(img.convert("RGB"))
+    gray = cv2.cvtColor(cv_img, cv2.COLOR_RGB2GRAY).astype(np.float64)
+
+    # Hafif gürültü sönümleme (noktaları kaybetmeden kağıt dokusunu yumuşatır)
+    gray_smooth = cv2.GaussianBlur(gray, (3, 3), 0)
+
+    win = max(15, int(window_size) | 1)
+    mean = cv2.boxFilter(gray_smooth, cv2.CV_64F, (win, win), normalize=True)
+    sqmean = cv2.boxFilter(gray_smooth * gray_smooth, cv2.CV_64F, (win, win), normalize=True)
+    variance = np.maximum(sqmean - mean * mean, 0.0)
+    std = np.sqrt(variance)
+
+    thresh = mean * (1.0 + k * ((std / r) - 1.0))
+    # Mürekkep yoğunluğunu koruyan yumuşak geçişli temiz kağıt (parşömen tonlu)
+    ink_mask = (gray_smooth < thresh).astype(np.uint8)
+
+    # Çok küçük 1-piksellik tuz-biber gürültüsünü temizle ama noktaları (>=3 px) koru
+    num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(ink_mask, connectivity=8)
+    for lbl in range(1, num_labels):
+        if stats[lbl, cv2.CC_STAT_AREA] <= 2:
+            ink_mask[labels == lbl] = 0
+
+    # Göz yormayan yüksek kontrastlı arşiv parşömeni (Arka plan: #FAF6EE, Mürekkep: koyu ton)
+    out = np.zeros((gray.shape[0], gray.shape[1], 3), dtype=np.uint8)
+    out[:, :] = (250, 246, 238)
+    # Mürekkep piksellerinde orijinal koyuluk derecesini koruyarak doğal hat görünümü ver
+    ink_darkness = np.clip((gray[ink_mask == 1] / np.maximum(thresh[ink_mask == 1], 1.0)) * 55.0, 12, 65).astype(np.uint8)
+    out[ink_mask == 1, 0] = ink_darkness
+    out[ink_mask == 1, 1] = np.clip(ink_darkness - 4, 8, 60)
+    out[ink_mask == 1, 2] = np.clip(ink_darkness - 8, 5, 55)
+
+    return Image.fromarray(out)
+
+
+def has_diagonal_margin_text(img) -> bool:
+    """
+    OpenCV ile belge kenarlarında 30°-75° eğimli belirgin mürekkep bileşeni (çapraz derkenar/hülâsa)
+    bulunup bulunmadığını güvenli biçimde kontrol eder. Hata durumunda True döner (kesit atılmaz).
+    """
+    if not HAS_CV2:
+        return True
+    try:
+        cv_img = np.array(img.convert("RGB"))
+        gray = cv2.cvtColor(cv_img, cv2.COLOR_RGB2GRAY)
+        h, w = gray.shape
+        # Yüksek boyutlu görselleri hız için küçült
+        scale = 1.0
+        if max(h, w) > 1000:
+            scale = 1000.0 / float(max(h, w))
+            gray = cv2.resize(gray, (int(w * scale), int(h * scale)))
+            h, w = gray.shape
+
+        thresh = cv2.adaptiveThreshold(
+            gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 25, 14
+        )
+        # Kenar bölgelerine odaklan (üst %35, sol %28, sağ %28, alt %28)
+        mask = np.zeros_like(thresh)
+        mask[: int(h * 0.35), :] = 255
+        mask[int(h * 0.72) :, :] = 255
+        mask[:, : int(w * 0.28)] = 255
+        mask[:, int(w * 0.72) :] = 255
+        edge_bin = cv2.bitwise_and(thresh, mask)
+
+        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
+        dil = cv2.dilate(edge_bin, kernel, iterations=2)
+        contours, _ = cv2.findContours(dil, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+        diag_hits = 0
+        for cnt in contours:
+            area = cv2.contourArea(cnt)
+            if area < 350 or area > (h * w * 0.18):
+                continue
+            rect = cv2.minAreaRect(cnt)
+            rw, rh = rect[1]
+            if min(rw, rh) < 6:
+                continue
+            aspect = max(rw, rh) / max(1.0, min(rw, rh))
+            if aspect < 2.2:
+                continue
+            angle = rect[-1]
+            if rw < rh:
+                angle += 90.0
+            abs_a = abs(angle) % 90.0
+            if 28.0 <= abs_a <= 72.0:
+                diag_hits += 1
+        return diag_hits >= 2
+    except Exception:
+        return True
+
+
+def extract_seal_crop(img):
+    """
+    Belgenin alt/alt-kenar bölgesindeki mühür, pençe veya imza yoğunluğunu tespit edip
+    3x–4x büyütülmüş yüksek kontrastlı mikro-kesit döndürür. Bulamazsa None döner.
+    """
+    if not HAS_CV2:
+        return None
+    try:
+        rgb = img.convert("RGB")
+        w, h = rgb.size
+        y_start = int(h * 0.62)
+        roi_pil = rgb.crop((0, y_start, w, h))
+        cv_roi = np.array(roi_pil)
+        gray = cv2.cvtColor(cv_roi, cv2.COLOR_RGB2GRAY)
+        thresh = cv2.adaptiveThreshold(
+            gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 25, 16
+        )
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+        closed = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel)
+        contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+        best = None
+        best_score = 0.0
+        rh, rw = gray.shape
+        for cnt in contours:
+            x, y, cw, ch = cv2.boundingRect(cnt)
+            area = cw * ch
+            if area < (rw * rh * 0.004) or area > (rw * rh * 0.18):
+                continue
+            aspect = max(cw, ch) / max(1.0, min(cw, ch))
+            if aspect > 2.8:
+                continue
+            fill_ratio = float(cv2.countNonZero(thresh[y : y + ch, x : x + cw])) / max(1.0, float(area))
+            if fill_ratio < 0.08:
+                continue
+            score = area * fill_ratio
+            if score > best_score:
+                best_score = score
+                best = (x, y, cw, ch)
+
+        if not best:
+            return None
+        x, y, cw, ch = best
+        pad = max(16, int(max(cw, ch) * 0.25))
+        crop_box = (
+            max(0, x - pad),
+            max(0, y - pad),
+            min(rw, x + cw + pad),
+            min(rh, y + ch + pad),
+        )
+        seal_pil = roi_pil.crop(crop_box)
+        scale = min(4.0, 900.0 / max(1, max(seal_pil.width, seal_pil.height)))
+        if scale > 1.05:
+            seal_pil = seal_pil.resize(
+                (int(seal_pil.width * scale), int(seal_pil.height * scale)), Image.LANCZOS
+            )
+        seal_pil = apply_clahe(seal_pil)
+        seal_pil = ImageEnhance.Sharpness(seal_pil).enhance(1.45)
+        return seal_pil
+    except Exception:
+        return None
+
+
+def create_paleographic_crops(img, deskew_angle=0.0):
+    """
+    Belgeyi paleografik analiz için parçalara ayırır:
+    1. Tam görünüm
+    1b. Otomatik Eğri/Düz Satır Numaralandırma Kılavuzu (S.1, S.2...)
+    1c. Sauvola Adaptif İkilileştirme (Leke ve Arka Plan Temizlenmiş Kopya)
+    2. Üst Antet / Serlevha - 2x Yüksek Kontrast
+    3. Ana Metin ve Alt Derkenar - 1.5x
+    4. 3 Şerit (%20 bindirmeli: Üst, Orta, Alt)
+    5. Çapraz Derkenar (+55°)
+    6. Ters Çapraz Derkenar (-55°)
+    """
+    w, h = img.size
+    crops = []
+
+    orig_copy = img.copy()
+    if max(w, h) > 2600:
+        orig_copy.thumbnail((2600, 2600), Image.LANCZOS)
+    crops.append({
+        "id": "01_tam_belge",
+        "title": "1. Tam Belge Görünümü (Genel Düzen)",
+        "desc": f"{orig_copy.width}x{orig_copy.height} px orijinal sayfa mizanpajı",
+        "image": orig_copy
+    })
+
+    # 1b. Numaralı Satır Kılavuzu (Eğri/Düz Satır Takibi)
+    try:
+        from satir_bol import create_numbered_lines_image
+        numbered_img, detected_lines = create_numbered_lines_image(orig_copy)
+        crops.append({
+            "id": "01b_numarali_satir_kilavuzu",
+            "title": f"1b. Otomatik Satır Numaralandırma Kılavuzu ({len(detected_lines)} Satır)",
+            "desc": "Sağ ve sol kenarda S.1, S.2... rozetleri ve eğri satır (sefine) takibiyle hizalı görünüm",
+            "image": numbered_img
+        })
+    except Exception:
+        pass
+
+    # 1c. Sauvola Adaptif İkilileştirme (Leke & Bleed-Through Temizlenmiş Kopya)
+    try:
+        sauvola_img = apply_sauvola(orig_copy)
+        crops.append({
+            "id": "01c_sauvola_temiz_kagit",
+            "title": "1c. Sauvola Kağıt Temizleme (Leke & Arka Plan Arındırılmış)",
+            "desc": "Sararmış/lekeli kağıt dokusunu temizleyip harf gövdelerini ve noktaları öne çıkaran görünüm",
+            "image": sauvola_img
+        })
+    except Exception:
+        pass
+
+    # 2. Üst Antet / Serlevha (0 - %38)
+    top_box = (0, 0, w, int(h * 0.38))
+    top_crop = img.crop(top_box)
+    top_up = top_crop.resize((top_crop.width * 2, top_crop.height * 2), Image.LANCZOS)
+    top_up = apply_clahe(top_up)
+    top_up = ImageEnhance.Sharpness(top_up).enhance(1.4)
+    crops.append({
+        "id": "02_ust_antet_serlevha",
+        "title": "2. Üst Antet, Kalem Kayıtları ve Hülâsa (2x Keskinleştirilmiş)",
+        "desc": "Sadaret/Evrak Odası anteti, numara, tarih ve hülâsa kutusu için büyütülmüş görünüm",
+        "image": top_up
+    })
+
+    # 3. Ana Metin ve Alt Bölge (%25 - %100)
+    body_box = (0, int(h * 0.25), w, h)
+    body_crop = img.crop(body_box)
+    body_up = body_crop.resize((int(body_crop.width * 1.5), int(body_crop.height * 1.5)), Image.LANCZOS)
+    body_up = apply_clahe(body_up)
+    crops.append({
+        "id": "03_ana_metin_ve_derkenar",
+        "title": "3. Ana Metin ve Alt Derkenar Kayıtları",
+        "desc": "Rika/Divânî gövde satırları, imza, mühür ve alt havale notları",
+        "image": body_up
+    })
+
+    # 4. 3x Dikey Şerit (%20 Bindirmeli)
+    s1 = img.crop((0, 0, w, int(h * 0.42)))
+    crops.append({
+        "id": "04_serit_1_ust",
+        "title": "4. Şerit 1 (Üst Dilim, %20 Bindirmeli)",
+        "desc": "Satırların bölünmemesi için üstten %42'lik kesit",
+        "image": apply_clahe(s1)
+    })
+
+    s2 = img.crop((0, int(h * 0.32), w, int(h * 0.72)))
+    crops.append({
+        "id": "05_serit_2_orta",
+        "title": "5. Şerit 2 (Orta Dilim, %20 Bindirmeli)",
+        "desc": "Merkezi metin satırları",
+        "image": apply_clahe(s2)
+    })
+
+    s3 = img.crop((0, int(h * 0.62), w, h))
+    crops.append({
+        "id": "06_serit_3_alt",
+        "title": "6. Şerit 3 (Alt Dilim: Tarih, Mühür, İmza)",
+        "desc": "Tarih-i tahrir, kâtip imzaları ve pençeler",
+        "image": apply_clahe(s3)
+    })
+
+    # 5. Çapraz Derkenar Döndürmesi (+55°)
+    rot_p55 = img.rotate(55, expand=True, resample=Image.BICUBIC, fillcolor=(245, 242, 235))
+    rot_p55 = ImageEnhance.Contrast(rot_p55).enhance(1.45)
+    crops.append({
+        "id": "07_capraz_derkenar_arti55",
+        "title": "7. Çapraz Hülâsa / Derkenar Okuma (+55° Döndürülmüş)",
+        "desc": "Sağ-alttan sol-üste eğimli satırları yataylaştırır",
+        "image": rot_p55
+    })
+
+    # 6. Ters Çapraz Döndürme (-55°)
+    rot_m55 = img.rotate(-55, expand=True, resample=Image.BICUBIC, fillcolor=(245, 242, 235))
+    rot_m55 = ImageEnhance.Contrast(rot_m55).enhance(1.45)
+    crops.append({
+        "id": "08_ters_capraz_eksi55",
+        "title": "8. Ters Çapraz Notlar (-55° Döndürülmüş)",
+        "desc": "Sol-alttan sağ-üste eğimli derkenar ve kenar havaleleri",
+        "image": rot_m55
+    })
+
+    return crops
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Osmanlı Belgesi Ön-İşleme, Sauvola Temizleme ve Paleografik Kesit Aracı")
+    parser.add_argument("girdi", help="Girdi belge görseli (JPG, PNG, TIFF veya PDF)")
+    parser.add_argument("--outdir", "-o", default="./ciktilar/parcalar", help="Kesitlerin kaydedileceği klasör")
+    parser.add_argument("--sayfa", type=int, default=0, help="PDF ise sayfa numarası (0-indeksli)")
+    parser.add_argument("--clahe", action="store_true", help="Ekstra CLAHE kontrast uygula")
+    parser.add_argument("--sauvola", action="store_true", help="Ana görüntüye Sauvola kağıt temizleme uygula")
+    parser.add_argument("--rotate", type=float, default=None, help="Özel döndürme açısı (örn: 55, -45)")
+
+    args = parser.parse_args()
+
+    if not os.path.exists(args.girdi):
+        print(f"Hata: Girdi dosyası bulunamadı: {args.girdi}", file=sys.stderr)
+        sys.exit(1)
+
+    os.makedirs(args.outdir, exist_ok=True)
+
+    print("=" * 68)
+    print(f"🖼️  OSMANLI BELGESİ ÖN-İŞLEME, SAUVOLA VE KESİT HAZIRLAMA (v2)")
+    print(f"Girdi Dosyası : {args.girdi}")
+    print(f"Çıktı Klasörü : {os.path.abspath(args.outdir)}")
+    print("=" * 68)
+
+    raw_img = load_image(args.girdi, page_num=args.sayfa)
+    print(f"1. Belge yüklendi: {raw_img.width}x{raw_img.height} px")
+
+    deskewed, angle = detect_and_deskew(raw_img)
+    if abs(angle) > 0.4:
+        print(f"2. Eğim açısı tespit edildi ve düzeltildi: {angle:.2f}°")
+    else:
+        print("2. Eğim açısı kontrol edildi (belge düzgün).")
+
+    if args.rotate is not None:
+        deskewed = deskewed.rotate(args.rotate, expand=True, resample=Image.BICUBIC, fillcolor=(245, 242, 235))
+        print(f"   -> Kullanıcı isteğiyle {args.rotate}° döndürüldü.")
+
+    crops = create_paleographic_crops(deskewed, deskew_angle=angle)
+    manifest = {
+        "orijinal_dosya": os.path.abspath(args.girdi),
+        "orijinal_boyut": [raw_img.width, raw_img.height],
+        "egim_acisi": round(angle, 2),
+        "kesitler": []
+    }
+
+    print(f"\n3. {len(crops)} paleografik kesit üretiliyor ve kaydediliyor:")
+    for c in crops:
+        out_filename = f"{c['id']}.jpg"
+        out_filepath = os.path.join(args.outdir, out_filename)
+        c["image"].save(out_filepath, "JPEG", quality=88)
+        print(f"   [+] {c['title']} -> {out_filename} ({c['image'].width}x{c['image'].height} px)")
+        manifest["kesitler"].append({
+            "id": c["id"],
+            "dosya": out_filename,
+            "tam_yol": os.path.abspath(out_filepath),
+            "baslik": c["title"],
+            "aciklama": c["desc"],
+            "boyut": [c["image"].width, c["image"].height]
+        })
+
+    manifest_path = os.path.join(args.outdir, "manifest.json")
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+
+    print(f"\n✅ Tüm kesitler hazırlandı. Kesit bilgi dosyası: {manifest_path}")
+    print("=" * 68)
+
+
+if __name__ == "__main__":
+    main()
