@@ -3,7 +3,7 @@
 **Osmanlıca Uzmanı** yazılım kaynak kodu, betikleri ve kurulum araçları **MIT Lisansı** (`LICENSE`) ile dağıtılır.  
 GitHub Release paketi olarak dağıtılan yerel açık bilgi bankası (`osmanlica_public_kb.db.gz`) ise **kod lisansından ayrı olarak** aşağıdaki doğrulanmış açık lisanslı veri setlerini, açık tarihî derlem istatistiklerini ve olgusal referans tablolarını içerir.
 
-> **Önemli Ticari Kullanım Notu:** Bilgi bankasındaki `yer_adlari` (`Ottoman-Gazetteer` ve `BUCOLIN/HisTR`) kayıtları **CC BY-NC 4.0** (Ticari Olmayan — NonCommercial) lisansı altındadır. Bu nedenle `osmanlica_public_kb.db` veritabanının **bütünü yalnızca ticari olmayan akademik, eğitim ve kişisel araştırma amaçlı kullanım ve yeniden dağıtım için** sunulmaktadır. Yazılım kodunun kendisi (veritabanı hariç) MIT Lisansı kapsamındadır.
+> **Lisans ve Kullanım Notu (v2.5.2.1):** Bilgi bankası (`osmanlica_public_kb.db.gz`) ücretsiz, ticari olmayan akademik, eğitim ve kişisel araştırma kullanımı için **tek ve en kapsamlı açık sürüm** olarak sunulmaktadır. Yazılım kodunun kendisi (veritabanı hariç) MIT Lisansı kapsamındadır. Veritabanında yer alan `CC BY-NC 4.0` kaynakları (`OTC-Corpus`, `Ottoman-Gazetteer`, `HisTR`, `ota-bible-parallel`) nedeniyle veritabanının bütünü yalnızca **ticari olmayan (NonCommercial)** kullanım içindir; `CC BY-SA 4.0` kaynaklarının atıf ve aynı lisansla paylaşım yükümlülükleri korunur.
 
 ---
 
@@ -44,12 +44,42 @@ GitHub Release paketi olarak dağıtılan yerel açık bilgi bankası (`osmanlic
    - **Kullanım:** Tarihî Osmanlı yerleşim yer adları (`yer_adlari`, 126.789 kayıt).
    - **Koşullar:** Atıf zorunludur; **ticari kullanım yasaktır (NonCommercial)**.
 
-6. **BUCOLIN — `HisTR` (17.–19. yy Tarihsel Türkçe NER Derlemi)**
+6. **BUCOLIN — `HisTR` (17.–19. yy Tarihsel Türkçe NER Derlemi — Yalnızca Academic)**
    - **Lisans:** Creative Commons Attribution-NonCommercial 4.0 International (**CC BY-NC 4.0**)
    - **Kaynak Bağlantısı:** https://huggingface.co/datasets/BUCOLIN/HisTR
-   - **Sürüm / Commit:** `a389dee38bba0cd9f02f5705aa530cf39e13b880` (Boğaziçi Üniversitesi BUCOLIN)
+   - **Sürüm / Commit:** `a389dee38bba0cd9f02f5705aa530cf39e13b880` (`train` bölümü; `in/out test` held-out hariç)
    - **Kullanım:** Tarihî yer adları (`yer_adlari`) ve tarihsel kurum/ibare kayıtları (`osmanlica_ibareler`).
    - **Koşullar:** Atıf zorunludur; **ticari kullanım yasaktır (NonCommercial)**.
+
+7. **Universal Dependencies — `UD_Ottoman_Turkish-DUDU` (Academic & Commercial)**
+   - **Lisans:** Creative Commons Attribution-ShareAlike 4.0 International (**CC BY-SA 4.0**)
+   - **Kaynak Bağlantısı:** https://github.com/UniversalDependencies/UD_Ottoman_Turkish-DUDU
+   - **Sürüm / Commit:** `395f5bb2f1cd` (`train+dev` bölümleri; `test` held-out hariç)
+   - **Kullanım:** Akademik transkripsiyon Latin bigram/trigram ve kelime tanıklıkları.
+
+8. **BUCOLIN — `RuznamceNER` (Academic & Commercial)**
+   - **Lisans:** **Apache License 2.0**
+   - **Kaynak Bağlantısı:** https://huggingface.co/datasets/BUCOLIN/RuznamceNER
+   - **Sürüm / Commit:** `accbd3530a61` (`train+dev` bölümleri; `test` held-out hariç)
+   - **Kullanım:** Arşiv belge dil istatistikleri (`latin_bigram`, `latin_trigram`, `donem_kelime_frekans`) ve tarihî yer adları (`yer_adlari`).
+
+9. **OpenITI — `MAKHZAN-Ottoman-Lines` (Academic & Commercial)**
+   - **Lisans:** Creative Commons Attribution 4.0 International (**CC BY 4.0**)
+   - **Kaynak Bağlantısı:** https://huggingface.co/datasets/OttomanNLP/OpenITI-MAKHZAN-Ottoman-Lines
+   - **Sürüm / Referans:** `train` bölümü (`test` held-out hariç)
+   - **Kullanım:** Arap harfli el yazması/matbu satır kelime frekansları, bigram/trigram ve tanıklanmış Osmanlıca yazılışlar.
+
+10. **Wikidata — Tarihî Osmanlı İdari Birimleri (Academic & Commercial)**
+    - **Lisans:** **CC0 1.0 Universal (Public Domain Dedication)**
+    - **Kaynak Bağlantısı:** https://www.wikidata.org/ (`Q12560` Osmanlı Devleti vilayet/sancak/kaza/eyalet sorgusu, 2026-12-26)
+    - **Kullanım:** Doğrulanmış tarihî Osmanlı idari birimleri (`yer_adlari`, modern rastgele kayıtlar hariç).
+
+11. **BUCOLIN — `OTC-Corpus` (Yalnızca Academic)**
+    - **Lisans:** Creative Commons Attribution-NonCommercial 4.0 International (**CC BY-NC 4.0**)
+    - **Kaynak Bağlantısı:** https://huggingface.co/datasets/BUCOLIN/OTC-Corpus
+    - **Sürüm / Commit:** `c8a8e82c6fc4` (61 benzersiz eğitim eseri; `whole_corpus.txt`, 1 yakın mükerrer ve 5 held-out test eseri hariç)
+    - **Kullanım:** Tarihî Latin bigram, trigram, dönemsel kelime frekansı (`ppm_frekans`) ve tanıklanmış/nadir kelime biçimleri.
+    - **Koşullar:** Atıf zorunludur; **ticari kullanım yasaktır (NonCommercial)**; Commercial profilde **0** kayıt.
 
 ---
 
@@ -64,7 +94,21 @@ GitHub Release paketi olarak dağıtılan yerel açık bilgi bankası (`osmanlic
   6. `Wiktionary Ottoman Turkish (Kaikki.org)` — **CC BY-SA 4.0** (`https://kaikki.org/dictionary/Ottoman%20Turkish/`)
   7. **19. Yüzyıl Kamu Malı (Public Domain) Metinler:** *1876 Kanûn-ı Esâsî* (`tillgrallert/kanun-i-esasi` TEI XML), Ahmed Vefik Paşa *Lehçe-i Osmânî* (1876, yazar ö. 1891) ve Muallim Nâcî *Lügat-ı Nâcî* (1893, yazar ö. 1893).
   - Bu tablolardan türetilen tanıklanmış kelime ve ibare biçimleri (`Open Historical Corpora`) **sözlük anlamı içermez** (`anlam = ""`).
-- **Olgusal Tarihî ve Paleografik Referans Tabloları (`diplomatik_kaliplar`, `siyakat_isaretleri`, `siyakat_ve_rumuzat`, `siyakat_tahrir_sozlugu`, `boa_fon_kodlari`, `osmanlica_ekler_morfoloji`, `rical_kronoloji`, `elkab_resmiyye`, `olcu_sikke_birimleri`):** Proje ekibi tarafından kamuya açık tarihsel/gramatikal olgulardan derlenmiştir (MIT).
+### 2b. Dokuz Olgusal Referans Tablosunun Tablo Bazında Köken ve Lisans Dökümü
+
+Aşağıdaki 9 tablo özel kitaplardan doğrudan sayfa/alıntı içermez; kamuya açık tarihsel, bürokratik, gramatikal ve matematiksel olgulardan proje ekibi tarafından derlenmiş olup **MIT Lisansı** altında yazılım paketiyle birlikte sunulur:
+
+1. **`diplomatik_kaliplar` (2.036 kayıt):** Standart Osmanlı bürokratik inşa kalıpları (davet, elkâb, dua, tekit, tarih formülleri); anonim tarihî formüller, özel kitap metni içermez.
+2. **`boa_fon_kodlari` (79 kayıt):** Cumhurbaşkanlığı Devlet Arşivleri Başkanlığı kamuya açık resmî fon kodları ve dönem/hat özetleri.
+3. **`olcu_sikke_birimleri` (26 kayıt):** Standart Osmanlı ağırlık, uzunluk, hacim ve para birimlerinin metrik dönüşüm katsayıları.
+4. **`rical_kronoloji` (37 kayıt):** Padişah ve devlet ricalinin kamuya açık Hicrî/Milâdî saltanat ve görev tarih aralıkları.
+5. **`elkab_resmiyye` (26 kayıt):** Resmî Osmanlı hitap ve unvan (elkâb) sınıflandırmaları.
+6. **`osmanlica_ekler_morfoloji` (63 kayıt):** Standart Osmanlı Türkçesi çekim ve yapım eki kuralları (Arap harfli ve Latin biçimleriyle).
+7. **`siyakat_isaretleri` (101 kayıt):** Siyâkat rakam işaretlerinin sayısal değer, sınıf ve bileşim tablosu (matematiksel çözümleme kataloğu).
+8. **`siyakat_ve_rumuzat` (270 kayıt):** Maliye ve tahrir defterlerinde kullanılan yaygın siyâkat rumuz ve kısaltmalarının olgusal listesi.
+9. **`siyakat_tahrir_sozlugu` (45 kayıt):** Temel tahrir/maliye terimleri (hâne, mücerred, bâd-ı hevâ vb.) kısa karşılık tablosu.
+
+> **Şeffaflık Notu:** Bu 9 olgusal tablo için keyfi `CC0 1.0` iddiası yapılmamaktadır; derleme/şema emeği proje tarafından **MIT** kapsamında yayımlanır ve özel kaynak atfı/alıntısı içermez.
 
 ---
 

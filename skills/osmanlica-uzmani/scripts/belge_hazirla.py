@@ -20,12 +20,16 @@ import argparse
 import json
 import os
 import sys
+import unicodedata
+from pathlib import Path
 
 try:
     from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+    Image.MAX_IMAGE_PIXELS = 120_000_000  # Büyük arşiv taramalarını güvenli sınırla destekle
+    HAS_PIL = True
 except ImportError:
-    print("Hata: Pillow (PIL) kütüphanesi gerekli. 'pip install pillow' çalıştırın.", file=sys.stderr)
-    sys.exit(1)
+    Image = ImageEnhance = ImageFilter = ImageOps = None  # type: ignore[assignment]
+    HAS_PIL = False
 
 try:
     import cv2
@@ -35,13 +39,35 @@ except ImportError:
     HAS_CV2 = False
 
 
+def _resolve_unicode_path(input_path: str) -> str:
+    """macOS NFD / Linux NFC Türkçe karakterli dosya adlarını güvenle çözer."""
+    if os.path.exists(input_path):
+        return input_path
+    for form in ("NFC", "NFD"):
+        cand = unicodedata.normalize(form, input_path)
+        if os.path.exists(cand):
+            return cand
+    return input_path
+
+
 def load_image(input_path, page_num=0):
-    ext = os.path.splitext(input_path)[1].lower()
+    if not HAS_PIL:
+        raise RuntimeError(
+            "Pillow (PIL) kütüphanesi bu Python ortamında kurulu değil. "
+            "Doğru .venv Python yorumlayıcısını kullanın veya 'pip install pillow' çalıştırın."
+        )
+    resolved = _resolve_unicode_path(str(input_path))
+    if not os.path.isfile(resolved):
+        raise FileNotFoundError(f"Girdi belge dosyası bulunamadı veya erişilemiyor: {input_path}")
+    ext = os.path.splitext(resolved)[1].lower()
     if ext == ".pdf":
         try:
             import fitz
-            doc = fitz.open(input_path)
-            if page_num >= len(doc):
+            doc = fitz.open(resolved)
+            if len(doc) == 0:
+                doc.close()
+                raise ValueError(f"PDF belgesi boş (0 sayfa): {resolved}")
+            if page_num < 0 or page_num >= len(doc):
                 page_num = 0
             page = doc[page_num]
             pix = page.get_pixmap(dpi=220)
@@ -49,11 +75,117 @@ def load_image(input_path, page_num=0):
             doc.close()
             return img
         except ImportError:
-            print("PDF okumak için PyMuPDF (fitz) gerekli.", file=sys.stderr)
-            sys.exit(1)
+            raise RuntimeError("PDF okumak için PyMuPDF (fitz) gerekli; .venv içinde pymupdf kurulu olmalıdır.")
     else:
-        img = Image.open(input_path)
-        return ImageOps.exif_transpose(img).convert("RGB")
+        with Image.open(resolved) as raw:
+            raw.load()
+            img = ImageOps.exif_transpose(raw).convert("RGB")
+        return img
+
+
+def prepare_document_bundle(input_path: str, outdir: str, page_num: int = 0, rotate: float = None):
+    """
+    Programatik belge ön-işleme API'si (CLI ve MCP `belge_hazirla` tarafından ortak kullanılır).
+    WEBP, JPEG, PNG, TIFF, PDF, büyük görüntüler ve Türkçe karakterli dosya adlarını destekler.
+    Orijinal görüntüyü korur, kesitlerin diske yazılıp okunabilir olduğunu doğrular.
+    """
+    resolved = _resolve_unicode_path(str(input_path))
+    raw_img = load_image(resolved, page_num=page_num)
+    os.makedirs(outdir, exist_ok=True)
+
+    deskewed, angle = detect_and_deskew(raw_img)
+    if rotate is not None:
+        deskewed = deskewed.rotate(rotate, expand=True, resample=Image.BICUBIC, fillcolor=(245, 242, 235))
+
+    crops = create_paleographic_crops(deskewed, deskew_angle=angle)
+    manifest = {
+        "orijinal_dosya": os.path.abspath(resolved),
+        "orijinal_korundu": True,
+        "orijinal_boyut": [raw_img.width, raw_img.height],
+        "egim_acisi": round(angle, 2),
+        "kesit_sayisi": len(crops),
+        "kesitler": [],
+    }
+    for c in crops:
+        out_filename = f"{c['id']}.jpg"
+        out_filepath = os.path.join(outdir, out_filename)
+        c["image"].save(out_filepath, "JPEG", quality=88)
+        # Diske yazılan görüntünün gerçekten açılabildiğini doğrula
+        with Image.open(out_filepath) as chk:
+            chk.verify()
+        manifest["kesitler"].append({
+            "id": c["id"],
+            "dosya": out_filename,
+            "tam_yol": os.path.abspath(out_filepath),
+            "baslik": c["title"],
+            "aciklama": c["desc"],
+            "boyut": [c["image"].width, c["image"].height],
+            "dogrulandi": True,
+        })
+
+    manifest_path = os.path.join(outdir, "manifest.json")
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+    manifest["manifest_yolu"] = os.path.abspath(manifest_path)
+    return manifest
+
+
+def segment_document_lines(input_path: str, outdir: str, page_num: int = 0, cut_lines: bool = True, straighten_curved: bool = True):
+    """
+    Programatik satır numaralandırma ve tekil satır bölütleme API'si (MCP `satir_bol` için).
+    """
+    resolved = _resolve_unicode_path(str(input_path))
+    img = load_image(resolved, page_num=page_num)
+    os.makedirs(outdir, exist_ok=True)
+
+    from satir_bol import create_numbered_lines_image, detect_curved_text_lines, extract_curved_line_crop
+
+    curved_meta = detect_curved_text_lines(img)
+    lines = [(m["y_top"], m["y_merkez"], m["y_bot"]) for m in curved_meta]
+    annotated, _ = create_numbered_lines_image(img, lines)
+
+    guide_path = os.path.join(outdir, "00_numarali_satir_kilavuzu.jpg")
+    annotated.save(guide_path, "JPEG", quality=92)
+    with Image.open(guide_path) as chk:
+        chk.verify()
+
+    genel_egim = curved_meta[0].get("genel_egim_derece", 0.0) if curved_meta else 0.0
+    satir_dosyalari = []
+    if cut_lines:
+        for idx, cmeta in enumerate(curved_meta, start=1):
+            if straighten_curved:
+                line_crop = extract_curved_line_crop(img, cmeta, pad=8)
+            else:
+                w, h = img.size
+                pad_top = max(0, cmeta["y_top"] - 8)
+                pad_bot = min(h, cmeta["y_bot"] + 8)
+                line_crop = ImageEnhance.Contrast(img.crop((0, pad_top, w, pad_bot))).enhance(1.5)
+            fname = f"satir_{idx:02d}.jpg"
+            fpath = os.path.join(outdir, fname)
+            line_crop.save(fpath, "JPEG", quality=90)
+            with Image.open(fpath) as chk:
+                chk.verify()
+            row = dict(cmeta)
+            row["satir_no"] = idx
+            row["dosya"] = fname
+            row["tam_yol"] = os.path.abspath(fpath)
+            row["boyut"] = [line_crop.width, line_crop.height]
+            row["dogrulandi"] = True
+            satir_dosyalari.append(row)
+
+    result = {
+        "girdi": os.path.abspath(resolved),
+        "orijinal_boyut": [img.width, img.height],
+        "genel_egim_derece": genel_egim,
+        "satir_sayisi": len(lines),
+        "kilavuz_gorsel": os.path.abspath(guide_path),
+        "satirlar": satir_dosyalari if cut_lines else curved_meta,
+    }
+    manifest_path = os.path.join(outdir, "satirlar_manifest.json")
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+    result["manifest_yolu"] = os.path.abspath(manifest_path)
+    return result
 
 
 def detect_and_deskew(img):

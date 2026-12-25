@@ -5,11 +5,16 @@ Osmanlıca Uzmanı — Sıfır Bağımlılıklı Stdio MCP Sunucusu (JSON-RPC 2.
 Gemini CLI, Claude Desktop ve diğer MCP istemcileri için 8 yerel Osmanlıca aracı sunar.
 Yalnızca Python 3 standart kütüphanesi kullanır.
 """
+import base64
 import dataclasses
+import hashlib
+import io
 import json
 import os
 import sqlite3
 import sys
+import tempfile
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -89,10 +94,312 @@ def tool_rasm_ara(args: Dict[str, Any]) -> Any:
         limit=int(args.get("limit", 20)),
         prev_word=args.get("prev_word") or None,
         next_word=args.get("next_word") or None,
+        script_type=str(args.get("hat_turu") or args.get("script_type") or "genel"),
+        century=int(args["yuzyil"]) if args.get("yuzyil") else None,
+        prev_latin=args.get("prev_latin") or None,
+        prev2_latin=args.get("prev2_latin") or None,
+        next_latin=args.get("next_latin") or None,
+        next2_latin=args.get("next2_latin") or None,
     )
     if isinstance(_res, dict):
         _res.setdefault("cevrimici_lugat_url", lugatim_url(query))
     return _res
+
+
+_ALLOWED_IMAGE_EXTS = {".webp", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".pdf"}
+_FORBIDDEN_PATH_PREFIXES = ("/etc", "/private/etc", "/System", "/usr", "/bin", "/sbin")
+# Oturum içi eksiksiz sayfalama takibi (dosya yolu + SHA-256 + sayfa + işleme parametreleri)
+_SESSION_SEEN_LINES: Dict[tuple, set] = {}
+_SESSION_SEEN_CROPS: Dict[tuple, set] = {}
+
+
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for ch in iter(lambda: f.read(1 << 20), b""):
+            h.update(ch)
+    return h.hexdigest()
+
+
+def _get_allowed_image_roots() -> List[Path]:
+    """
+    İzinli görüntü okuma/yazma çalışma alanlarını döndürür.
+    OSMANLICA_ALLOWED_IMAGE_ROOTS tanımlı değilse SINIRSIZ erişime ASLA izin vermez;
+    yalnızca varsayılan güvenli kullanıcı ve çalışma dizinleriyle sınırlar.
+    """
+    allowed_env = os.environ.get("OSMANLICA_ALLOWED_IMAGE_ROOTS", "").strip()
+    if allowed_env:
+        roots = [Path(r).expanduser().resolve() for r in allowed_env.split(os.pathsep) if r.strip()]
+        return [r for r in roots if str(r) != "/"]
+    candidates = [
+        (SCRIPT_DIR / "work").resolve(),
+        Path.cwd().resolve(),
+        (Path.home() / "Desktop").resolve(),
+        (Path.home() / "Documents").resolve(),
+        (Path.home() / "Downloads").resolve(),
+        Path(tempfile.gettempdir()).resolve(),
+    ]
+    safe_roots: List[Path] = []
+    for r in candidates:
+        rs = str(r)
+        if rs == "/" or r == Path.home().resolve():
+            continue
+        if any(rs == p or rs.startswith(p + "/") for p in _FORBIDDEN_PATH_PREFIXES):
+            continue
+        if r not in safe_roots:
+            safe_roots.append(r)
+    return safe_roots
+
+
+def _validate_safe_image_path(raw_path: str) -> Path:
+    """Güvenli çalışma alanı kısıtlaması + Türkçe NFC/NFD dosya adı çözümü."""
+    if not raw_path or not str(raw_path).strip():
+        raise ValueError("dosya_yolu parametresi gerekli.")
+    s = str(raw_path).strip()
+    if ".." in Path(s).parts:
+        raise PermissionError("Güvenlik ihlali: '..' içeren dosya yollarına izin verilmez.")
+    cand = Path(s).expanduser()
+    if not cand.exists():
+        for form in ("NFC", "NFD"):
+            alt = Path(unicodedata.normalize(form, s)).expanduser()
+            if alt.exists():
+                cand = alt
+                break
+    resolved = cand.resolve()
+    res_str = str(resolved)
+    for pref in _FORBIDDEN_PATH_PREFIXES:
+        if res_str == pref or res_str.startswith(pref + "/"):
+            raise PermissionError(f"Güvenlik ihlali: sistem dizinine erişim yasaktır ({pref}).")
+    for sensitive in (".ssh", ".aws", ".gnupg", ".gemini"):
+        if sensitive in resolved.parts:
+            raise PermissionError(f"Güvenlik ihlali: hassas dizine erişim yasaktır ({sensitive}).")
+    allowed_roots = _get_allowed_image_roots()
+    if not allowed_roots or not any(resolved == r or r in resolved.parents for r in allowed_roots):
+        raise PermissionError(
+            "Güvenlik ihlali: dosya izinli çalışma alanları dışında. "
+            "Belgeyi Desktop/Documents/Downloads/work klasörüne taşıyın veya OSMANLICA_ALLOWED_IMAGE_ROOTS tanımlayın."
+        )
+    if not resolved.is_file():
+        raise FileNotFoundError(
+            f"Belge dosyası bulunamadı veya erişilemiyor: {raw_path}. "
+            "Dosya aktarımı başarısızsa kesin okuma yapmayın; geçerli yerel dosya yolunu isteyin."
+        )
+    if resolved.suffix.lower() not in _ALLOWED_IMAGE_EXTS:
+        raise ValueError(f"Desteklenmeyen dosya uzantısı: {resolved.suffix}. İzinli: {sorted(_ALLOWED_IMAGE_EXTS)}")
+    return resolved
+
+
+def _encode_image_for_mcp(img_path: Path, max_edge: int = 1200, quality: int = 82) -> Dict[str, Any]:
+    """Görüntüyü yapay zekânın doğrudan görebileceği MCP image content bloğuna dönüştürür."""
+    from PIL import Image
+
+    with Image.open(img_path) as im:
+        im = im.convert("RGB")
+        if max(im.width, im.height) > max_edge:
+            im.thumbnail((max_edge, max_edge), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=quality)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        return {
+            "type": "image",
+            "data": b64,
+            "mimeType": "image/jpeg",
+            "_meta": {"dosya": img_path.name, "boyut": [im.width, im.height]},
+        }
+
+
+def _validate_safe_output_dir(out_arg: str, prefix: str) -> Path:
+    """İzinli çalışma alanı dışında yazmayı ve mevcut kullanıcı dosyalarının üzerine yazmayı engeller."""
+    import time as _time
+
+    if not out_arg or not out_arg.strip():
+        return Path(tempfile.mkdtemp(prefix=prefix))
+    s = out_arg.strip()
+    if ".." in Path(s).parts:
+        raise PermissionError("Güvenlik ihlali: outdir içinde '..' yasaktır.")
+    resolved = Path(s).expanduser().resolve()
+    res_str = str(resolved)
+    for pref in _FORBIDDEN_PATH_PREFIXES:
+        if res_str == pref or res_str.startswith(pref + "/"):
+            raise PermissionError(f"Güvenlik ihlali: sistem dizinine yazılamaz ({pref}).")
+    for sensitive in (".ssh", ".aws", ".gnupg", ".gemini"):
+        if sensitive in resolved.parts:
+            raise PermissionError(f"Güvenlik ihlali: hassas dizine yazılamaz ({sensitive}).")
+    allowed_roots = _get_allowed_image_roots()
+    if not allowed_roots or not any(resolved == r or r in resolved.parents for r in allowed_roots):
+        raise PermissionError(
+            "Güvenlik ihlali: outdir izinli çalışma alanları dışında. "
+            "OSMANLICA_ALLOWED_IMAGE_ROOTS veya varsayılan güvenli dizinler (work/Desktop/Documents/Downloads/tmp) kullanılmalıdır."
+        )
+    # Mevcut kullanıcı dosyalarının üzerine yazmayı engelle: klasör doluysa yeni alt klasör aç
+    if resolved.exists() and resolved.is_dir() and any(resolved.iterdir()):
+        resolved = resolved / f"run_{int(_time.time() * 1000)}"
+    resolved.mkdir(parents=True, exist_ok=True)
+    return resolved
+
+
+def tool_belge_hazirla(args: Dict[str, Any]) -> Any:
+    import belge_hazirla
+
+    src_path = _validate_safe_image_path(str(args.get("dosya_yolu", "")))
+    sayfa = int(args.get("sayfa", 0))
+    rotate = float(args["dondur"]) if args.get("dondur") is not None else None
+    max_inline = max(0, min(6, int(args.get("max_inline_images", 4))))
+    kesit_ids = args.get("kesit_ids")
+
+    outdir = _validate_safe_output_dir(str(args.get("outdir", "")), prefix="osmanlica_belge_")
+
+    manifest = belge_hazirla.prepare_document_bundle(
+        str(src_path), str(outdir), page_num=sayfa, rotate=rotate
+    )
+    all_ids = [k["id"] for k in manifest.get("kesitler", [])]
+    if isinstance(kesit_ids, list) and kesit_ids:
+        selected_ids = [str(cid) for cid in kesit_ids if str(cid) in all_ids]
+    else:
+        priority_ids = [
+            "01_tam_belge",
+            "01b_numarali_satir_kilavuzu",
+            "01c_sauvola_temiz_kagit",
+            "02_ust_antet_serlevha",
+            "03_ana_metin_ve_derkenar",
+            "04_serit_1_ust",
+        ]
+        selected_ids = [cid for cid in priority_ids if cid in all_ids]
+
+    by_id = {k["id"]: k for k in manifest.get("kesitler", [])}
+    mcp_images = []
+    shown_ids = []
+    for cid in selected_ids:
+        if len(mcp_images) >= max_inline:
+            break
+        if cid in by_id:
+            mcp_images.append(_encode_image_for_mcp(Path(by_id[cid]["tam_yol"])))
+            shown_ids.append(cid)
+
+    src_sha = _file_sha256(src_path)
+    crop_key = (str(src_path), src_sha, sayfa, rotate)
+    seen_crops = _SESSION_SEEN_CROPS.setdefault(crop_key, set())
+    seen_crops.update(shown_ids)
+    unshown_ids = [cid for cid in all_ids if cid not in seen_crops]
+    all_crops_sent = len(unshown_ids) == 0
+    return {
+        "durum": "HAZIR",
+        "sayfa": sayfa,
+        "dosya_sha256": src_sha,
+        "orijinal_korundu": True,
+        "orijinal_boyut": manifest["orijinal_boyut"],
+        "egim_acisi": manifest["egim_acisi"],
+        "kesit_sayisi": manifest["kesit_sayisi"],
+        "inline_gorsel_sayisi": len(mcp_images),
+        "gosterilen_kesit_ids": shown_ids,
+        "oturumda_gonderilen_kesit_ids": [cid for cid in all_ids if cid in seen_crops],
+        "oturumda_gorulen_kesit_ids": [cid for cid in all_ids if cid in seen_crops],
+        "gosterilmeyen_kesit_ids": unshown_ids,
+        "tum_kesitler_gonderildi": all_crops_sent,
+        "tum_kesitler_goruldu": all_crops_sent,
+        "sonraki_cagri_onerisi": (
+            {"arac": "belge_hazirla", "kesit_ids": unshown_ids[:max(1, max_inline)]}
+            if unshown_ids
+            else None
+        ),
+        "kesitler": [
+            {"id": k["id"], "dosya": k["dosya"], "baslik": k["baslik"], "boyut": k["boyut"], "dogrulandi": k["dogrulandi"]}
+            for k in manifest["kesitler"]
+        ],
+        "manifest_dosyasi": Path(manifest["manifest_yolu"]).name,
+        "cikti_klasoru": str(outdir),
+        "uyari": (
+            "Görüntü bloklarının gönderilmiş olması modelin bunları incelediğini tek başına garanti etmez; "
+            "her kesiti bizzat inceleyin ve tüm kesitler gönderilmeden eksiksiz okuma iddia etmeyin."
+        ),
+        "_mcp_images": mcp_images,
+    }
+
+
+def tool_satir_bol(args: Dict[str, Any]) -> Any:
+    import belge_hazirla
+
+    src_path = _validate_safe_image_path(str(args.get("dosya_yolu", "")))
+    sayfa = int(args.get("sayfa", 0))
+    kes = bool(args.get("kes", True))
+    egri_duzlestir = bool(args.get("egri_duzlestir", True))
+    max_inline = max(0, min(6, int(args.get("max_inline_images", 4))))
+    satir_bas = max(1, int(args.get("satir_baslangic", 1)))
+    satir_bit = int(args["satir_bitis"]) if args.get("satir_bitis") is not None else None
+
+    outdir = _validate_safe_output_dir(str(args.get("outdir", "")), prefix="osmanlica_satir_")
+
+    res = belge_hazirla.segment_document_lines(
+        str(src_path), str(outdir), page_num=sayfa, cut_lines=kes, straighten_curved=egri_duzlestir
+    )
+    all_lines = res.get("satirlar", [])
+    total_lines = len(all_lines)
+    eff_end = min(total_lines, satir_bit) if satir_bit is not None else total_lines
+
+    mcp_images = []
+    shown_line_nos = []
+    if max_inline >= 1 and satir_bas == 1 and res.get("kilavuz_gorsel"):
+        mcp_images.append(_encode_image_for_mcp(Path(res["kilavuz_gorsel"])))
+
+    for s in all_lines:
+        sno = int(s.get("satir_no", 0))
+        if sno < satir_bas or sno > eff_end:
+            continue
+        if len(mcp_images) >= max_inline:
+            break
+        if s.get("tam_yol"):
+            mcp_images.append(_encode_image_for_mcp(Path(s["tam_yol"]), max_edge=1000))
+            shown_line_nos.append(sno)
+
+    src_sha = _file_sha256(src_path)
+    line_key = (str(src_path), src_sha, sayfa, kes, egri_duzlestir)
+    seen_lines = _SESSION_SEEN_LINES.setdefault(line_key, set())
+    seen_lines.update(shown_line_nos)
+    expected_set = set(range(1, total_lines + 1))
+    missing_lines = sorted(expected_set - seen_lines)
+    all_seen = total_lines > 0 and len(missing_lines) == 0
+    return {
+        "durum": "HAZIR",
+        "sayfa": sayfa,
+        "dosya_sha256": src_sha,
+        "orijinal_boyut": res["orijinal_boyut"],
+        "genel_egim_derece": res["genel_egim_derece"],
+        "satir_sayisi": total_lines,
+        "inline_gorsel_sayisi": len(mcp_images),
+        "gosterilen_satirlar": shown_line_nos,
+        "oturumda_gonderilen_satirlar": sorted(seen_lines),
+        "oturumda_gorulen_satirlar": sorted(seen_lines),
+        "eksik_satirlar": missing_lines,
+        "tum_satirlar_gonderildi": all_seen,
+        "tum_satirlar_goruldu": all_seen,
+        "kalan_satir_araligi": [missing_lines[0], missing_lines[-1]] if missing_lines else None,
+        "sonraki_cagri_onerisi": (
+            {
+                "arac": "satir_bol",
+                "satir_baslangic": missing_lines[0],
+                "satir_bitis": min(total_lines, missing_lines[0] + max(1, max_inline) - 1),
+            }
+            if missing_lines
+            else None
+        ),
+        "satirlar": [
+            {
+                "satir_no": s.get("satir_no"),
+                "dosya": s.get("dosya"),
+                "y_top": s.get("y_top"),
+                "y_bot": s.get("y_bot"),
+                "boyut": s.get("boyut"),
+                "dogrulandi": s.get("dogrulandi", True),
+            }
+            for s in all_lines
+        ],
+        "cikti_klasoru": str(outdir),
+        "uyari": (
+            "Görüntü bloklarının gönderilmiş olması modelin bunları incelediğini tek başına garanti etmez; "
+            "her satır görüntüsünü bizzat inceleyin ve tum_satirlar_goruldu=false iken tam okuma iddia etmeyin."
+        ),
+        "_mcp_images": mcp_images,
+    }
 
 
 def tool_takvim_cevir(args: Dict[str, Any]) -> Any:
@@ -283,6 +590,15 @@ TOOLS: List[Dict[str, Any]] = [
                 "limit": {"type": "integer", "default": 20},
                 "prev_word": {"type": "string", "description": "Bigram bağlamı için önceki kelime"},
                 "next_word": {"type": "string", "description": "Bigram bağlamı için sonraki kelime"},
+                "hat_turu": {
+                    "type": "string",
+                    "enum": ["genel", "rika", "divani", "talik", "nesih", "siyakat", "matbu"],
+                    "default": "genel",
+                    "description": "Hat türüne özel paleografik karışıklık matrisi",
+                },
+                "yuzyil": {"type": "integer", "description": "Dönemsel kelime frekansı için yüzyıl (ör. 16, 18, 19)"},
+                "prev_latin": {"type": "string", "description": "Latin bigram/trigram bağlamı için önceki kelime"},
+                "next_latin": {"type": "string", "description": "Latin bigram/trigram bağlamı için sonraki kelime"},
             },
             "required": ["query"],
         },
@@ -384,6 +700,40 @@ TOOLS: List[Dict[str, Any]] = [
             "required": ["sorgu"],
         },
     },
+    {
+        "name": "belge_hazirla",
+        "description": "Osmanlıca belge görüntüsünü (WEBP, JPEG, PNG, PDF) güvenli çalışma alanında ön-işler (eğim düzeltme, CLAHE, Sauvola, satır numaralandırma, bindirmeli kesitler) ve yapay zekânın doğrudan görebileceği MCP görüntü blokları döndürür.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dosya_yolu": {"type": "string", "description": "Yerel belge dosyasının erişilebilir yolu"},
+                "sayfa": {"type": "integer", "default": 0, "description": "PDF ise 0-indeksli sayfa numarası"},
+                "dondur": {"type": "number", "description": "İsteğe bağlı ek döndürme açısı (derece)"},
+                "outdir": {"type": "string", "description": "İsteğe bağlı güvenli çıktı klasörü"},
+                "kesit_ids": {"type": "array", "items": {"type": "string"}, "description": "Görüntülenecek belirli kesit kimlikleri"},
+                "max_inline_images": {"type": "integer", "default": 4, "description": "MCP yanıtına eklenecek en fazla görsel bloğu (0..6)"},
+            },
+            "required": ["dosya_yolu"],
+        },
+    },
+    {
+        "name": "satir_bol",
+        "description": "Osmanlıca belgedeki düz veya eğri (sefine) satırları otomatik numaralandırır, tekil satır kesitleri üretir ve sayfalama destekli MCP görüntü blokları döndürür.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dosya_yolu": {"type": "string", "description": "Yerel belge dosyasının erişilebilir yolu"},
+                "sayfa": {"type": "integer", "default": 0},
+                "kes": {"type": "boolean", "default": True},
+                "egri_duzlestir": {"type": "boolean", "default": True},
+                "satir_baslangic": {"type": "integer", "default": 1, "description": "1-indeksli başlangıç satır numarası"},
+                "satir_bitis": {"type": "integer", "description": "1-indeksli bitiş satır numarası"},
+                "outdir": {"type": "string"},
+                "max_inline_images": {"type": "integer", "default": 4},
+            },
+            "required": ["dosya_yolu"],
+        },
+    },
 ]
 
 TOOL_HANDLERS = {
@@ -395,6 +745,8 @@ TOOL_HANDLERS = {
     "ebced_hesapla": tool_ebced_hesapla,
     "olcu_sikke_fon_ara": tool_olcu_sikke_fon_ara,
     "bilgi_bankasi_ara": tool_bilgi_bankasi_ara,
+    "belge_hazirla": tool_belge_hazirla,
+    "satir_bol": tool_satir_bol,
 }
 
 
@@ -444,17 +796,31 @@ def _handle_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 "error": {"code": -32602, "message": f"Bilinmeyen araç: {name}"},
             }
         try:
-            payload = _to_jsonable(handler(arguments))
+            raw_payload = handler(arguments)
+            mcp_images: List[Dict[str, Any]] = []
+            if isinstance(raw_payload, dict) and "_mcp_images" in raw_payload:
+                mcp_images = list(raw_payload.pop("_mcp_images") or [])
+            payload = _to_jsonable(raw_payload)
+            content_blocks: List[Dict[str, Any]] = [
+                {
+                    "type": "text",
+                    "text": json.dumps(payload, ensure_ascii=False, indent=2),
+                }
+            ]
+            for img_blk in mcp_images:
+                if isinstance(img_blk, dict) and img_blk.get("type") == "image" and img_blk.get("data"):
+                    content_blocks.append(
+                        {
+                            "type": "image",
+                            "data": img_blk["data"],
+                            "mimeType": img_blk.get("mimeType", "image/jpeg"),
+                        }
+                    )
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
                 "result": {
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": json.dumps(payload, ensure_ascii=False, indent=2),
-                        }
-                    ],
+                    "content": content_blocks,
                     "isError": False,
                 },
             }
@@ -467,7 +833,10 @@ def _handle_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                         {
                             "type": "text",
                             "text": json.dumps(
-                                {"error": f"{type(exc).__name__}: {exc}"},
+                                {
+                                    "error": f"{type(exc).__name__}: {exc}",
+                                    "kesin_okuma_yapma": True,
+                                },
                                 ensure_ascii=False,
                             ),
                         }

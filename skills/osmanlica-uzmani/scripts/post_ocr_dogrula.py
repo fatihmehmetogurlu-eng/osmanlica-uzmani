@@ -509,21 +509,31 @@ def verify_transcription(text: str, hicri_yil: int = 0, db_path: Optional[str] =
             if nw not in seen_oov:
                 seen_oov.add(nw)
                 prev_w = normalize_tr(raw_words[idx - 1]) if idx > 0 else ""
+                prev2_w = normalize_tr(raw_words[idx - 2]) if idx > 1 else ""
                 next_w = normalize_tr(raw_words[idx + 1]) if idx + 1 < len(raw_words) else ""
                 bg_cands = []
+                if "latin_trigram" in existing_tables and prev2_w and prev_w:
+                    trows = c.execute(
+                        "SELECT w3, frekans FROM latin_trigram WHERE w1 = ? AND w2 = ? ORDER BY frekans DESC LIMIT 3",
+                        (prev2_w, prev_w),
+                    ).fetchall()
+                    bg_cands.extend([f"{r['w3']} (trigram:{r['frekans']})" for r in trows])
                 if "latin_bigram" in existing_tables and prev_w:
                     rows = c.execute(
                         "SELECT sonraki, frekans FROM latin_bigram WHERE onceki = ? ORDER BY frekans DESC LIMIT 5",
                         (prev_w,),
                     ).fetchall()
-                    bg_cands = [f"{r['sonraki']} ({r['frekans']})" for r in rows]
+                    for r in rows:
+                        lbl = f"{r['sonraki']} ({r['frekans']})"
+                        if lbl not in bg_cands:
+                            bg_cands.append(lbl)
                 oov_list.append(
                     {
                         "kelime": w,
                         "norm": nw,
                         "onceki": prev_w,
                         "sonraki": next_w,
-                        "baglam_onerileri": bg_cands,
+                        "baglam_onerileri": bg_cands[:6],
                         "lugatim_url": lugatim_url(w),
                         "not": "Nadir veya özel isim olabilir; görsel kanıt varsa otomatik elenmez.",
                     }
@@ -557,6 +567,9 @@ def verify_transcription(text: str, hicri_yil: int = 0, db_path: Optional[str] =
     conn.close()
     cov = round(known / max(1, checked), 4)
     return {
+        "puanlayici_surumu": "v2.5.2",
+        "gorsel_dogrulama_gerekli": True,
+        "kalibre_olasilik_degil": True,
         "kontrol_edilen_kelime": checked,
         "sozlukte_bulunan": known,
         "sozluk_kapsama_yuzde": round(cov * 100, 1),

@@ -1,0 +1,558 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Osmanlıca Uzmanı v2.5.2 — Hat Türüne Duyarlı, İskelet (Metinsel Rasm) Öncelikli,
+İndeksli Çoklu-Bağlam Aday Sıralama Motoru (rasm_scoring_v252.py)
+
+Temel İlkeler:
+1. Katı Katman Önceliği:
+   Her aday birincil olarak metinsel rasm katmanına (rasm_tier: 1..5, taban = tier * 100.0)
+   göre sıralanır. Tüm yardımcı bileşenlerin toplamı (paleo_uyum + sozluk + frekans +
+   donem + baglam <= 62.0) 100.0 katman aralığından kesinlikle küçüktür.
+2. Kesin Okuma Yasağı:
+   Metinsel rasm motoru tek başına kesin okuma kararı VERMEZ.
+   `kesin_okuma_olarak_sunulabilir` kuralı kaldırılmıştır. Her aday için yalnızca
+   5 durumdan biri üretilir:
+     - "Güçlü metinsel aday"
+     - "Muhtemel aday"
+     - "Zayıf aday"
+     - "Görsel doğrulama gerekli"
+     - "Okunamadı"
+   Kalibre edilmemiş doğruluk yüzdesi üretilmez (`kalibre_olasilik_degil = True`,
+   `gorsel_dogrulama_gerekli = True`).
+3. Hat Türüne Özel Paleografik Karışıklık Matrisi & Ağırlıklı Düzenleme Mesafesi:
+   `rika`, `divani`, `talik`, `nesih`, `siyakat`, `matbu` ve `genel` hat türlerine özel
+   nokta belirsizliği, dendâne (diş) yutulması ve tarihî Osmanlıca imla farklılıkları.
+4. İndeksli Sorgular (`LIKE '%...%'` YOK):
+   - `kelime_bigram`: `onceki_osm`/`sonraki_osm` + `onceki_rasm`/`sonraki_rasm`
+   - `osmanlica_ibareler_fts`: FTS5 indeksli bağlam eşleşmesi (tam tablo taraması yok)
+   - `latin_bigram` ve `latin_trigram`: Latin bağlam puanlaması
+   - `donem_kelime_frekans`: Yüzyıl-normalize (ppm) dönemsel destek
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import sqlite3
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+
+RASM_TIER_MAP: Dict[str, int] = {
+    "Tam İskelet (Rasm)": 5,
+    "Terkip & Kalıp İbare": 4,
+    "Özel Harf Grubu Eşleşmesi": 3,
+    "Tam / Jokerli Eşleşme": 3,
+    "Kök + Türkçe Ek": 2,
+    "Diş (Dendâne) & Paleografik İkiz": 1,
+}
+
+MAX_PALEO_PUAN = 15.0
+MAX_SOZLUK_PUAN = 8.0
+MAX_FREKANS_PUAN = 10.0
+MAX_DONEM_PUAN = 4.0
+MAX_BAGLAM_PUAN = 25.0
+MAX_TOTAL_AUX = (
+    MAX_PALEO_PUAN + MAX_SOZLUK_PUAN + MAX_FREKANS_PUAN + MAX_DONEM_PUAN + MAX_BAGLAM_PUAN
+)  # 62.0 < 100.0
+
+# Aynı rasm (noktasız harf gövdesi) grupları
+_RASM_GROUPS: Tuple[FrozenSet[str], ...] = (
+    frozenset("بتثنپيیئى"),
+    frozenset("جحخچ"),
+    frozenset("دذ"),
+    frozenset("رزژ"),
+    frozenset("سش"),
+    frozenset("صض"),
+    frozenset("طظ"),
+    frozenset("عغ"),
+    frozenset("فق"),
+    frozenset("کكگڭ"),
+    frozenset("هة"),
+    frozenset("اأإآ"),
+    frozenset("وؤ"),
+)
+
+# Tarihî Osmanlıca imla denkliği (kalın/ince ve Arapça/Türkçe imla değişkenliği)
+_HISTORICAL_ORTHO_PAIRS: FrozenSet[FrozenSet[str]] = frozenset({
+    frozenset("تط"), frozenset("سص"), frozenset("سث"), frozenset("صث"),
+    frozenset("ذز"), frozenset("زض"), frozenset("زظ"), frozenset("ذظ"),
+    frozenset("هح"), frozenset("حخ"), frozenset("هخ"),
+    frozenset("قغ"), frozenset("قک"), frozenset("غگ"), frozenset("کگ"),
+    frozenset("دط"), frozenset("دض"), frozenset("تة"), frozenset("هة"),
+})
+
+# Dendâne (dişli harfler) — Rik'a ve hızlı arşiv el yazısında diş sayısı kayabilir
+_DENDANE_CHARS: FrozenSet[str] = frozenset("بتثنپيیئسش")
+
+# Hat türlerine özel ek paleografik karışıklık çiftleri ve maliyetleri
+SCRIPT_CONFUSION_COSTS: Dict[str, Dict[FrozenSet[str], float]] = {
+    "genel": {
+        frozenset("در"): 0.35,
+        frozenset("فو"): 0.35,
+        frozenset("قو"): 0.35,
+        frozenset("کل"): 0.35,
+        frozenset("هم"): 0.40,
+    },
+    "rika": {
+        frozenset("سش"): 0.10,
+        frozenset("تن"): 0.12,
+        frozenset("بن"): 0.12,
+        frozenset("در"): 0.18,
+        frozenset("ذز"): 0.18,
+        frozenset("فو"): 0.22,
+        frozenset("قو"): 0.22,
+        frozenset("کل"): 0.22,
+        frozenset("هم"): 0.26,
+        frozenset("هو"): 0.28,
+        frozenset("نر"): 0.28,
+    },
+    "divani": {
+        frozenset("ال"): 0.18,
+        frozenset("در"): 0.20,
+        frozenset("دو"): 0.22,
+        frozenset("رو"): 0.20,
+        frozenset("بن"): 0.15,
+        frozenset("نی"): 0.15,
+        frozenset("کل"): 0.20,
+        frozenset("گک"): 0.12,
+        frozenset("هم"): 0.26,
+    },
+    "talik": {
+        frozenset("سش"): 0.12,
+        frozenset("بپ"): 0.14,
+        frozenset("تن"): 0.14,
+        frozenset("عف"): 0.22,
+        frozenset("غف"): 0.22,
+        frozenset("مه"): 0.22,
+        frozenset("در"): 0.24,
+        frozenset("یى"): 0.08,
+    },
+    "siyakat": {
+        frozenset("ال"): 0.20,
+        frozenset("در"): 0.18,
+        frozenset("سص"): 0.20,
+        frozenset("کم"): 0.24,
+        frozenset("مو"): 0.24,
+        frozenset("نر"): 0.22,
+        frozenset("بن"): 0.10,
+        frozenset("تن"): 0.10,
+    },
+    "nesih": {
+        frozenset("رز"): 0.18,
+        frozenset("دذ"): 0.18,
+        frozenset("فق"): 0.20,
+        frozenset("سش"): 0.18,
+        frozenset("جح"): 0.18,
+    },
+    "matbu": {
+        frozenset("رز"): 0.16,
+        frozenset("دذ"): 0.16,
+        frozenset("فق"): 0.18,
+        frozenset("عغ"): 0.18,
+        frozenset("بت"): 0.16,
+        frozenset("تث"): 0.16,
+    },
+}
+
+_RASM_CHAR_MAP: Dict[str, str] = {
+    "ب": "ٮ", "پ": "ٮ", "ت": "ٮ", "ث": "ٮ", "ن": "ٮ", "ي": "ٮ", "ی": "ٮ", "ئ": "ٮ", "ى": "ٮ",
+    "ج": "ح", "چ": "ح", "ح": "ح", "خ": "ح",
+    "د": "د", "ذ": "د",
+    "ر": "ر", "ز": "ر", "ژ": "ر",
+    "س": "س", "ش": "س",
+    "ص": "ص", "ض": "ص",
+    "ط": "ط", "ظ": "ط",
+    "ع": "ع", "غ": "ع",
+    "ف": "ٯ", "ق": "ٯ",
+    "ک": "ک", "ك": "ک", "گ": "ک", "ڭ": "ک",
+    "ل": "ل", "م": "م", "و": "و", "ؤ": "و",
+    "ه": "ه", "ة": "ه", "ا": "ا", "أ": "ا", "إ": "ا", "آ": "ا", "ء": "",
+}
+
+_LATIN_NORM_TRANS = str.maketrans({
+    "â": "a", "î": "i", "û": "u", "ā": "a", "ī": "i", "ū": "u", "ê": "e", "ô": "o",
+    "ḳ": "k", "ṣ": "s", "ṭ": "t", "ḥ": "h", "ḫ": "h", "ġ": "g",
+    "ż": "z", "ẓ": "z", "ẕ": "z", "ś": "s", "ñ": "n", "ḍ": "d",
+    "‘": "", "’": "", "'": "", "`": "", "ʿ": "", "ʾ": "",
+})
+
+
+def norm_arap_token(w: str) -> str:
+    if not w:
+        return ""
+    w = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", w.strip())
+    return w.replace("ي", "ی").replace("ك", "ک").replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+
+
+def to_rasm_fast(w: str) -> str:
+    return "".join(_RASM_CHAR_MAP.get(ch, "") for ch in norm_arap_token(w))
+
+
+def _norm_latin_simple(w: str) -> str:
+    if not w:
+        return ""
+    return w.strip().lower().replace("İ", "i").replace("I", "ı").translate(_LATIN_NORM_TRANS).strip("-")
+
+
+def _same_rasm_group(a: str, b: str) -> bool:
+    for grp in _RASM_GROUPS:
+        if a in grp and b in grp:
+            return True
+    return False
+
+
+def _sub_cost(a: str, b: str, script_type: str) -> float:
+    if a == b:
+        return 0.0
+    pair = frozenset((a, b))
+    script_map = SCRIPT_CONFUSION_COSTS.get(script_type, SCRIPT_CONFUSION_COSTS["genel"])
+    if pair in script_map:
+        return script_map[pair]
+    if _same_rasm_group(a, b):
+        return 0.10 if script_type == "siyakat" else 0.18
+    if pair in _HISTORICAL_ORTHO_PAIRS:
+        return 0.26
+    gen_map = SCRIPT_CONFUSION_COSTS["genel"]
+    if pair in gen_map:
+        return gen_map[pair]
+    return 1.0
+
+
+def weighted_paleo_edit_distance(query_ar: str, cand_ar: str, script_type: str = "genel") -> float:
+    """
+    Hat türüne duyarlı ağırlıklı paleografik düzenleme mesafesi (0.0 = birebir,
+    düşük değer = yüksek paleografik benzerlik).
+    """
+    s1 = norm_arap_token(query_ar)
+    s2 = norm_arap_token(cand_ar)
+    if not s1 or not s2:
+        return 1.0
+    if s1 == s2:
+        return 0.0
+
+    st = (script_type or "genel").strip().lower()
+    if st not in SCRIPT_CONFUSION_COSTS:
+        st = "genel"
+
+    n, m = len(s1), len(s2)
+    dp = [[0.0] * (m + 1) for _ in range(n + 1)]
+    for i in range(1, n + 1):
+        ins_del = 0.30 if (s1[i - 1] in _DENDANE_CHARS and st in ("rika", "divani", "talik", "siyakat")) else 0.65
+        dp[i][0] = dp[i - 1][0] + ins_del
+    for j in range(1, m + 1):
+        ins_del = 0.30 if (s2[j - 1] in _DENDANE_CHARS and st in ("rika", "divani", "talik", "siyakat")) else 0.65
+        dp[0][j] = dp[0][j - 1] + ins_del
+
+    for i in range(1, n + 1):
+        c1 = s1[i - 1]
+        del_c = 0.28 if (c1 in _DENDANE_CHARS and st in ("rika", "divani", "talik", "siyakat")) else 0.65
+        for j in range(1, m + 1):
+            c2 = s2[j - 1]
+            ins_c = 0.28 if (c2 in _DENDANE_CHARS and st in ("rika", "divani", "talik", "siyakat")) else 0.65
+            sub_c = _sub_cost(c1, c2, st)
+            dp[i][j] = min(
+                dp[i - 1][j] + del_c,
+                dp[i][j - 1] + ins_c,
+                dp[i - 1][j - 1] + sub_c,
+            )
+
+    norm_dist = dp[n][m] / float(max(n, m))
+    return round(min(1.0, norm_dist), 4)
+
+
+def classify_textual_candidate_status(
+    tier: int,
+    paleo_dist: float,
+    destek_seviyesi: str,
+    baglam_puani: float,
+) -> str:
+    """
+    Metinsel rasm adayı için kesin okuma iddiası TAŞIMAYAN 5-kademeli akademik durum:
+      - "Güçlü metinsel aday"
+      - "Muhtemel aday"
+      - "Zayıf aday"
+      - "Görsel doğrulama gerekli"
+      - "Okunamadı"
+    """
+    if tier <= 0:
+        return "Okunamadı"
+    if tier == 1:
+        return "Görsel doğrulama gerekli"
+    if tier == 2:
+        return "Zayıf aday" if paleo_dist <= 0.45 else "Görsel doğrulama gerekli"
+    if tier >= 4 and paleo_dist <= 0.22 and (destek_seviyesi == "anlamli_sozluk" or baglam_puani >= 4.0):
+        return "Güçlü metinsel aday"
+    if tier >= 3 and paleo_dist <= 0.38:
+        return "Muhtemel aday"
+    return "Görsel doğrulama gerekli"
+
+
+def _fts_phrase_hit(c: sqlite3.Cursor, phrase: str) -> bool:
+    """LIKE '%...%' tam tablo taraması yerine FTS5 indeksli ifade sorgusu."""
+    clean = re.sub(r'["\'()*]', " ", phrase).strip()
+    if not clean or len(clean) < 3:
+        return False
+    try:
+        row = c.execute(
+            "SELECT 1 FROM osmanlica_ibareler_fts WHERE osmanlica_ibareler_fts MATCH ? LIMIT 1",
+            (f'"{clean}"',),
+        ).fetchone()
+        return row is not None
+    except sqlite3.OperationalError:
+        return False
+
+
+def score_candidates_v252(
+    conn: sqlite3.Connection,
+    results: List[Dict[str, Any]],
+    query_word: Optional[str] = None,
+    prev_word: Optional[str] = None,
+    next_word: Optional[str] = None,
+    prev_latin: Optional[str] = None,
+    prev2_latin: Optional[str] = None,
+    next_latin: Optional[str] = None,
+    next2_latin: Optional[str] = None,
+    script_type: str = "genel",
+    century: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    """
+    v2.5.2 Hat türüne duyarlı, katı rasm katmanı öncelikli ve indeksli çoklu-bağlam sıralayıcısı.
+    """
+    if not results:
+        return []
+
+    c = conn.cursor()
+    existing_tables = {
+        r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+    }
+    has_kf = "kelime_frekans" in existing_tables
+    has_bg = "kelime_bigram" in existing_tables
+    has_lb = "latin_bigram" in existing_tables
+    has_lt = "latin_trigram" in existing_tables
+    has_donem = "donem_kelime_frekans" in existing_tables
+    has_ib_fts = "osmanlica_ibareler_fts" in existing_tables
+
+    bg_cols = set()
+    if has_bg:
+        bg_cols = {r[1] for r in c.execute("PRAGMA table_info(kelime_bigram)").fetchall()}
+    has_rasm_bg = ("onceki_rasm" in bg_cols and "sonraki_rasm" in bg_cols)
+
+    prev_clean = norm_arap_token(prev_word) if prev_word else None
+    next_clean = norm_arap_token(next_word) if next_word else None
+    prev_rasm = to_rasm_fast(prev_clean) if prev_clean else None
+    next_rasm = to_rasm_fast(next_clean) if next_clean else None
+
+    p_lat = _norm_latin_simple(prev_latin) if prev_latin else None
+    p2_lat = _norm_latin_simple(prev2_latin) if prev2_latin else None
+    n_lat = _norm_latin_simple(next_latin) if next_latin else None
+    n2_lat = _norm_latin_simple(next2_latin) if next2_latin else None
+    if not p_lat and prev_word and not re.search(r"[\u0600-\u06FF]", prev_word):
+        p_lat = _norm_latin_simple(prev_word)
+    if not n_lat and next_word and not re.search(r"[\u0600-\u06FF]", next_word):
+        n_lat = _norm_latin_simple(next_word)
+
+    st = (script_type or "genel").strip().lower()
+    if st not in SCRIPT_CONFUSION_COSTS:
+        st = "genel"
+
+    scored: List[Dict[str, Any]] = []
+    for raw_item in results:
+        item = dict(raw_item)
+        kat = item.get("kategori", "")
+        tier = RASM_TIER_MAP.get(kat, 2)
+        rasm_base = float(tier * 100.0)
+
+        cand_arap = (item.get("kelime_arap") or "").strip()
+        cand_norm = norm_arap_token(cand_arap)
+        cand_rasm = (item.get("rasm_iskelet") or "").strip() or (to_rasm_fast(cand_norm) if cand_norm else "")
+        cand_lat = _norm_latin_simple(item.get("kelime_latin") or item.get("kelime") or "")
+
+        # 1. Hat türüne özel ağırlıklı paleografik mesafe (<= 15.0)
+        if query_word and cand_norm and re.search(r"[\u0600-\u06FF]", query_word):
+            p_dist = weighted_paleo_edit_distance(query_word, cand_norm, script_type=st)
+        else:
+            p_dist = 0.0 if tier >= 5 else (0.18 if tier >= 3 else 0.40)
+        paleo_puan = round(MAX_PALEO_PUAN * (1.0 - p_dist), 2)
+
+        # 2. Sözlük / kaynak destek puanı (<= 8.0)
+        kaynak = str(item.get("kaynak") or "")
+        anlam = str(item.get("anlam") or "").strip()
+        low_support = "Low-Support" in kaynak or "low_support" in kaynak.lower()
+        if anlam and not low_support:
+            sozluk_puan = 8.0
+            destek_seviyesi = "anlamli_sozluk"
+        elif low_support:
+            sozluk_puan = 2.0
+            destek_seviyesi = "dusuk_destekli_nadir"
+        elif "Open Historical Corpora" in kaynak:
+            sozluk_puan = 4.0
+            destek_seviyesi = "derlemde_taniklanmis"
+        else:
+            sozluk_puan = 3.0 if kaynak else 0.0
+            destek_seviyesi = "sozluk_veya_referans"
+        sozluk_puan = min(MAX_SOZLUK_PUAN, sozluk_puan)
+
+        # 3. Kelime frekansı puanı (<= 10.0)
+        frekans_ham = 0
+        if has_kf and cand_arap:
+            row = c.execute(
+                "SELECT frekans FROM kelime_frekans WHERE osmanlica_yazilis = ? OR osmanlica_yazilis = ? LIMIT 1",
+                (cand_arap, cand_norm),
+            ).fetchone()
+            if row and row[0]:
+                frekans_ham = int(row[0])
+        frekans_puan = min(MAX_FREKANS_PUAN, round(2.2 * math.log1p(frekans_ham), 2))
+
+        # 4. Dönemsel kelime frekansı (yüzyıl-normalize ppm, <= 4.0)
+        donem_puan = 0.0
+        if has_donem and cand_lat and century:
+            drow = c.execute(
+                "SELECT ppm_frekans FROM donem_kelime_frekans WHERE norm_kelime = ? AND yuzyil = ? LIMIT 1",
+                (cand_lat, int(century)),
+            ).fetchone()
+            if drow and drow[0]:
+                donem_puan = min(MAX_DONEM_PUAN, round(0.8 * math.log1p(float(drow[0])), 2))
+
+        # 5. İndeksli Çoklu-Bağlam Puanı (<= 25.0 SERT ÜST TAVAN; LIKE '%...%' YOK!)
+        ar_bg_puan = 0.0
+        rasm_bg_puan = 0.0
+        lat_bg_puan = 0.0
+        lat_tg_puan = 0.0
+        ib_fts_puan = 0.0
+        ctx_matched = False
+
+        if has_bg and cand_norm:
+            if prev_clean:
+                bg = c.execute(
+                    "SELECT SUM(frekans) FROM kelime_bigram WHERE onceki_osm IN (?, ?) AND sonraki_osm IN (?, ?)",
+                    (prev_word.strip(), prev_clean, cand_arap, cand_norm),
+                ).fetchone()
+                if bg and bg[0]:
+                    ar_bg_puan += min(10.0, 3.5 * math.log1p(int(bg[0])))
+                    ctx_matched = True
+                elif has_rasm_bg and prev_rasm and cand_rasm:
+                    rbg = c.execute(
+                        "SELECT SUM(frekans) FROM kelime_bigram WHERE onceki_rasm = ? AND sonraki_rasm = ?",
+                        (prev_rasm, cand_rasm),
+                    ).fetchone()
+                    if rbg and rbg[0]:
+                        rasm_bg_puan += min(6.0, 2.0 * math.log1p(int(rbg[0])))
+                        ctx_matched = True
+
+            if next_clean:
+                bg = c.execute(
+                    "SELECT SUM(frekans) FROM kelime_bigram WHERE onceki_osm IN (?, ?) AND sonraki_osm IN (?, ?)",
+                    (cand_arap, cand_norm, next_word.strip(), next_clean),
+                ).fetchone()
+                if bg and bg[0]:
+                    ar_bg_puan += min(10.0, 3.5 * math.log1p(int(bg[0])))
+                    ctx_matched = True
+                elif has_rasm_bg and next_rasm and cand_rasm:
+                    rbg = c.execute(
+                        "SELECT SUM(frekans) FROM kelime_bigram WHERE onceki_rasm = ? AND sonraki_rasm = ?",
+                        (cand_rasm, next_rasm),
+                    ).fetchone()
+                    if rbg and rbg[0]:
+                        rasm_bg_puan += min(6.0, 2.0 * math.log1p(int(rbg[0])))
+                        ctx_matched = True
+
+        # Latin bigram & trigram bağlamı (indeksli PRIMARY KEY sorguları)
+        if has_lb and cand_lat:
+            if p_lat:
+                lbr = c.execute(
+                    "SELECT frekans FROM latin_bigram WHERE onceki = ? AND sonraki = ? LIMIT 1",
+                    (p_lat, cand_lat),
+                ).fetchone()
+                if lbr and lbr[0]:
+                    lat_bg_puan += min(6.0, 1.8 * math.log1p(int(lbr[0])))
+                    ctx_matched = True
+            if n_lat:
+                lbr = c.execute(
+                    "SELECT frekans FROM latin_bigram WHERE onceki = ? AND sonraki = ? LIMIT 1",
+                    (cand_lat, n_lat),
+                ).fetchone()
+                if lbr and lbr[0]:
+                    lat_bg_puan += min(6.0, 1.8 * math.log1p(int(lbr[0])))
+                    ctx_matched = True
+
+        if has_lt and cand_lat:
+            if p2_lat and p_lat:
+                ltr = c.execute(
+                    "SELECT frekans FROM latin_trigram WHERE w1 = ? AND w2 = ? AND w3 = ? LIMIT 1",
+                    (p2_lat, p_lat, cand_lat),
+                ).fetchone()
+                if ltr and ltr[0]:
+                    lat_tg_puan += min(5.0, 2.0 * math.log1p(int(ltr[0])))
+                    ctx_matched = True
+            if p_lat and n_lat:
+                ltr = c.execute(
+                    "SELECT frekans FROM latin_trigram WHERE w1 = ? AND w2 = ? AND w3 = ? LIMIT 1",
+                    (p_lat, cand_lat, n_lat),
+                ).fetchone()
+                if ltr and ltr[0]:
+                    lat_tg_puan += min(5.0, 2.0 * math.log1p(int(ltr[0])))
+                    ctx_matched = True
+            if n_lat and n2_lat:
+                ltr = c.execute(
+                    "SELECT frekans FROM latin_trigram WHERE w1 = ? AND w2 = ? AND w3 = ? LIMIT 1",
+                    (cand_lat, n_lat, n2_lat),
+                ).fetchone()
+                if ltr and ltr[0]:
+                    lat_tg_puan += min(5.0, 2.0 * math.log1p(int(ltr[0])))
+                    ctx_matched = True
+
+        # İbare bağlamı (FTS5 indeksli — LIKE '%...%' TAMAMEN KALDIRILDI!)
+        if has_ib_fts and cand_arap and (prev_word or next_word):
+            if prev_word and _fts_phrase_hit(c, f"{prev_word.strip()} {cand_arap}"):
+                ib_fts_puan += 5.0
+                ctx_matched = True
+            if next_word and _fts_phrase_hit(c, f"{cand_arap} {next_word.strip()}"):
+                ib_fts_puan += 5.0
+                ctx_matched = True
+
+        baglam_puan = min(
+            MAX_BAGLAM_PUAN,
+            round(ar_bg_puan + rasm_bg_puan + lat_bg_puan + lat_tg_puan + ib_fts_puan, 2),
+        )
+        aux_total = round(paleo_puan + sozluk_puan + frekans_puan + donem_puan + baglam_puan, 2)
+        total_score = round(rasm_base + aux_total, 2)
+
+        if ctx_matched and "[Bağlam Destekli]" not in str(item.get("eslesme_tipi", "")):
+            item["eslesme_tipi"] = f"{item.get('eslesme_tipi', '')} [Bağlam Destekli]".strip()
+
+        aday_durumu = classify_textual_candidate_status(tier, p_dist, destek_seviyesi, baglam_puan)
+
+        item["rasm_katmani"] = tier
+        item["skor"] = total_score
+        item["hat_turu"] = st
+        item["paleografik_mesafe"] = p_dist
+        item["skor_kirilimi"] = {
+            "metinsel_rasm_katmani": tier,
+            "metinsel_rasm_tabani": rasm_base,
+            "paleografik_uyum_puani": paleo_puan,
+            "sozluk_puani": round(sozluk_puan, 2),
+            "frekans_puani": frekans_puan,
+            "donem_puani": donem_puan,
+            "baglam_puani": baglam_puan,
+            "baglam_alt_bilesenler": {
+                "arapca_bigram": round(ar_bg_puan, 2),
+                "rasm_bigram": round(rasm_bg_puan, 2),
+                "latin_bigram": round(lat_bg_puan, 2),
+                "latin_trigram": round(lat_tg_puan, 2),
+                "ibare_fts5": round(ib_fts_puan, 2),
+            },
+            "yardimci_toplam": aux_total,
+            "yardimci_ust_sinir": MAX_TOTAL_AUX,
+        }
+        item["destek_seviyesi"] = destek_seviyesi
+        item["metinsel_aday_durumu"] = aday_durumu
+        item["degerlendirme_turu"] = "metinsel_rasm_uyumu"
+        item["gorsel_dogrulama_gerekli"] = True
+        item["kalibre_olasilik_degil"] = True
+        item["puanlayici_surumu"] = "v2.5.2"
+        # NOT: `kesin_okuma_olarak_sunulabilir` kuralı v2.5.2'de KALDIRILMIŞTIR!
+        item.pop("kesin_okuma_olarak_sunulabilir", None)
+        scored.append(item)
+
+    scored.sort(key=lambda x: (x["rasm_katmani"], x["skor"]), reverse=True)
+    return scored

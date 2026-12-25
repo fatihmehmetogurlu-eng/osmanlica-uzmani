@@ -1,4 +1,4 @@
-# Osmanlıca Uzmanı (v2.4.2.3)
+# Osmanlıca Uzmanı (v2.4.2.4)
 
 **Osmanlıca Uzmanı**, kendi yapay zekâ modelinizle (Antigravity, Codex, Claude Code veya MCP destekli diğer istemcilerle) Osmanlı Türkçesi arşiv belgelerini, matbu metinleri ve el yazmalarını yüksek disiplinle okumanızı, transkribe etmenizi ve tarihsel olarak doğrulamanızı sağlayan açık kaynaklı bir uzmanlık becerisi ve yerel araç setidir.
 
@@ -34,9 +34,6 @@ python3 kurulum.py --client antigravity
 ```
 
 ### 2. Codex ve Claude Code ile Kurulum
-
-Codex kurulumu için Python 3.11+ önerilir. Python 3.9/3.10 ile mevcut TOML ayarlarını doğrulamak için kurucuyu çalıştıran izole Python ortamında `tomli` bulunmalıdır.
-
 ```bash
 # Codex (~/.codex/skills + ~/.codex/config.toml)
 python3 kurulum.py --client codex

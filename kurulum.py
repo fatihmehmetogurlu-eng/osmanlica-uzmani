@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Osmanlıca Uzmanı v2.4.2.1 — Tek Komutla Çok Platformlu Kurulum, Güncelleme ve
+Osmanlıca Uzmanı v2.4.2.4 — Tek Komutla Çok Platformlu Kurulum, Güncelleme ve
 Kaldırma Aracı (kurulum.py)
 
 Desteklenen ortamlar: macOS (ARM64/x86_64), Linux (x86_64/ARM64), Raspberry Pi OS, Windows.
@@ -24,6 +24,7 @@ Güvenlik ve Bütünlük Garantileri:
 from __future__ import annotations
 
 import argparse
+import atexit
 import gzip
 import hashlib
 import json
@@ -49,9 +50,11 @@ DEFAULT_RELEASE_URL_TEMPLATE = (
     "https://github.com/fatihmehmetogurlu-eng/osmanlica-uzmani/releases/download/v{version}/osmanlica_public_kb.db.gz"
 )
 _SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
-_CODEX_SECTION_RE = re.compile(
-    r"^\s*\[\s*mcp_servers\.(?:\"osmanlica-uzmani\"|'osmanlica-uzmani'|osmanlica-uzmani)\s*\]\s*$",
-    flags=re.M,
+_TOML_BOOTSTRAP_DIR: Optional[Path] = None
+_CODEX_FORCE_REMOVE_RE = re.compile(
+    r"(?ms)^\s*\[\s*(?:\"mcp_servers\"|'mcp_servers'|mcp_servers)\."
+    r"(?:\"osmanlica-uzmani\"|'osmanlica-uzmani'|osmanlica-uzmani)"
+    r"(?:\.[^\]]+)?\s*\][^\n]*.*?(?=^\s*\[|\Z)"
 )
 REQUIRED_MANIFEST_FILES = (
     "LICENSE",
@@ -83,6 +86,7 @@ REQUIRED_MANIFEST_FILES = (
     "skills/osmanlica-uzmani/scripts/otonom_latinize.py",
     "skills/osmanlica-uzmani/scripts/post_ocr_dogrula.py",
     "skills/osmanlica-uzmani/scripts/rasm_ara.py",
+    "skills/osmanlica-uzmani/scripts/rasm_scoring_v252.py",
     "skills/osmanlica-uzmani/scripts/satir_bol.py",
     "skills/osmanlica-uzmani/scripts/siyakat.py",
     "skills/osmanlica-uzmani/scripts/takvim_cevir.py",
@@ -96,7 +100,7 @@ OPTIONAL_LOCAL_BUNDLE_FILES = (
 
 def _read_version() -> str:
     vp = REPO_ROOT / "VERSION"
-    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "2.4.2.3"
+    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "2.4.2.4"
 
 
 def _sha256_file(path: Path) -> str:
@@ -143,25 +147,105 @@ def _load_release_manifest() -> Dict[str, Any]:
     return {}
 
 
-def _parse_and_validate_toml(text: str) -> Dict[str, Any]:
-    """Parse TOML with a conforming parser; multiline values are valid TOML."""
+def _load_toml_parser(
+    pip_find_links: Optional[Path] = None,
+    allow_bootstrap: bool = True,
+) -> Any:
+    """
+    Gerçek TOML 1.0 ayrıştırıcısını (tomllib veya tomli) yükler.
+    Python 3.9 ve 3.10'da kurulum öncesi doğrulama aşamasında tomli sistem Python'ında
+    yoksa sistem Python'ına dokunmadan önce pip._vendor.tomli'yi, gerekirse geçici
+    izole dizine kurulan tomli paketini yükler. Hiçbiri erişilemezse fail-closed hata verir.
+    """
+    global _TOML_BOOTSTRAP_DIR
     try:
-        import tomllib as parser_mod
+        import tomllib  # type: ignore
+
+        return tomllib
     except ImportError:
-        try:
-            import tomli as parser_mod
-        except ImportError as exc:
-            raise RuntimeError(
-                "Codex TOML doğrulaması için Python 3.11+ veya tomli gerekir. "
-                "Python 3.9/3.10 kullanıyorsanız izole bir Python ortamında tomli kurun."
-            ) from exc
-    return parser_mod.loads(text)
+        pass
+
+    try:
+        import tomli  # type: ignore
+
+        return tomli
+    except ImportError:
+        pass
+
+    try:
+        from pip._vendor import tomli as pip_tomli  # type: ignore
+
+        return pip_tomli
+    except ImportError:
+        pass
+
+    if allow_bootstrap and sys.version_info < (3, 11):
+        if _TOML_BOOTSTRAP_DIR is None or not _TOML_BOOTSTRAP_DIR.is_dir():
+            tmp_dir = Path(tempfile.mkdtemp(prefix="osmanlica_tomli_bootstrap_"))
+            atexit.register(shutil.rmtree, str(tmp_dir), True)
+            pip_cmd = [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--quiet",
+                "--disable-pip-version-check",
+                "--no-deps",
+                "--target",
+                str(tmp_dir),
+            ]
+            if pip_find_links is not None:
+                pip_cmd.extend(["--no-index", "--find-links", str(pip_find_links)])
+            pip_cmd.append("tomli>=2.0.1")
+            proc = subprocess.run(pip_cmd, capture_output=True, text=True)
+            if proc.returncode == 0:
+                _TOML_BOOTSTRAP_DIR = tmp_dir
+                tmp_str = str(tmp_dir)
+                if tmp_str not in sys.path:
+                    sys.path.insert(0, tmp_str)
+                try:
+                    import tomli  # type: ignore
+
+                    return tomli
+                except ImportError:
+                    pass
+            else:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    raise RuntimeError(
+        "Codex config.toml doğrulaması için gerçek TOML ayrıştırıcısı (Python 3.11+ tomllib "
+        "veya Python 3.9/3.10 için tomli) yüklenemedi; güvenli olmayan satır denetimine geri dönülmez."
+    )
 
 
-def _has_codex_mcp_entry(text: str) -> bool:
-    data = _parse_and_validate_toml(text)
-    servers = data.get("mcp_servers", {})
-    return isinstance(servers, dict) and MCP_SERVER_NAME in servers
+def _parse_and_validate_toml(
+    text: str,
+    *,
+    pip_find_links: Optional[Path] = None,
+    allow_bootstrap: bool = True,
+) -> Dict[str, Any]:
+    """TOML yapılandırmasını yalnızca gerçek tomllib/tomli ayrıştırıcısı ile doğrular ve dict döndürür."""
+    parser_mod = _load_toml_parser(pip_find_links=pip_find_links, allow_bootstrap=allow_bootstrap)
+    parsed = parser_mod.loads(text)
+    if not isinstance(parsed, dict):
+        raise ValueError("TOML kök nesnesi tablo (dict) olmalıdır.")
+    return parsed
+
+
+def _strip_codex_managed_block(text: str) -> str:
+    """Codex config.toml içindeki yalnızca public kurulum tarafından yönetilen bloğu kaldırır."""
+    return re.sub(
+        rf"\n?{re.escape(CODEX_BEGIN_MARKER)}.*?{re.escape(CODEX_END_MARKER)}\n?",
+        "\n",
+        text,
+        flags=re.S,
+    )
+
+
+def _has_codex_mcp_server(parsed_toml: Dict[str, Any], server_name: str = MCP_SERVER_NAME) -> bool:
+    """Ayrıştırılmış TOML verisi üzerinden mcp_servers.<server_name> kaydını güvenli biçimde tespit eder."""
+    mcp_servers = parsed_toml.get("mcp_servers")
+    return isinstance(mcp_servers, dict) and server_name in mcp_servers
 
 
 def _verify_source_manifest() -> Dict[str, Any]:
@@ -250,6 +334,7 @@ def _guard_existing_private_installation(
     mcp_config_path: Path,
     client: str,
     force: bool = False,
+    pip_find_links: Optional[Path] = None,
 ) -> None:
     """Mevcut özel/manuel kurulumların üzerine sessizce yazılmasını engeller (Antigravity, Codex, Claude)."""
     if force:
@@ -279,19 +364,27 @@ def _guard_existing_private_installation(
     elif client == "codex" and mcp_config_path.is_file():
         raw = mcp_config_path.read_text(encoding="utf-8")
         if raw.strip():
-            _parse_and_validate_toml(raw)
-            # Yönetilen bloğu geçici çıkarıp hâlâ özel [mcp_servers.osmanlica-uzmani] var mı bak
-            without_managed = re.sub(
-                rf"\n?{re.escape(CODEX_BEGIN_MARKER)}.*?{re.escape(CODEX_END_MARKER)}\n?",
-                "\n",
-                raw,
-                flags=re.S,
+            parsed_full = _parse_and_validate_toml(raw, pip_find_links=pip_find_links)
+            # Yönetilen bloğu geçici çıkarıp ayrıştırılmış TOML üzerinden özel MCP kaydı var mı bak
+            without_managed = _strip_codex_managed_block(raw)
+            parsed_without_managed = (
+                _parse_and_validate_toml(without_managed, pip_find_links=pip_find_links)
+                if without_managed.strip()
+                else {}
             )
-            if _has_codex_mcp_entry(without_managed):
+            if _has_codex_mcp_server(parsed_without_managed):
                 raise PermissionError(
                     f"Codex config.toml içinde mevcut özel [{MCP_SERVER_NAME}] MCP kaydı tespit edildi ({mcp_config_path}). "
                     f"Özel kurulumun üzerine yazılmaz ve yinelenen başlık oluşturulmaz; zorlamak için --force verin."
                 )
+            if CODEX_BEGIN_MARKER in raw and _has_codex_mcp_server(parsed_full):
+                existing_srv = (parsed_full.get("mcp_servers") or {}).get(MCP_SERVER_NAME)
+                env_map = existing_srv.get("env") if isinstance(existing_srv, dict) else None
+                if not isinstance(env_map, dict) or str(env_map.get("OSMANLICA_PUBLIC_ONLY", "")).strip() != "1":
+                    raise PermissionError(
+                        f"Codex config.toml içindeki [{MCP_SERVER_NAME}] kaydı public işaretli değil ({mcp_config_path}). "
+                        f"Özel kurulum korunuyor; zorlamak için --force verin."
+                    )
 
 
 def _write_managed_marker(
@@ -433,6 +526,24 @@ def _install_database(
     return target_db, actual_db_sha
 
 
+def _default_allowed_image_roots(install_home: Path) -> str:
+    work_dir = (install_home / "work").resolve()
+    work_dir.mkdir(parents=True, exist_ok=True)
+    roots = [
+        work_dir,
+        (Path.home() / "Desktop").resolve(),
+        (Path.home() / "Documents").resolve(),
+        (Path.home() / "Downloads").resolve(),
+        Path(tempfile.gettempdir()).resolve(),
+    ]
+    uniq: List[str] = []
+    for r in roots:
+        rs = str(r)
+        if rs != "/" and rs not in uniq:
+            uniq.append(rs)
+    return os.pathsep.join(uniq)
+
+
 def _update_json_mcp_config(mcp_config_path: Path, python_bin: Path, mcp_server_py: Path, install_home: Path) -> None:
     mcp_config_path.parent.mkdir(parents=True, exist_ok=True)
     data: Dict[str, Any] = {}
@@ -442,6 +553,7 @@ def _update_json_mcp_config(mcp_config_path: Path, python_bin: Path, mcp_server_
             data = json.loads(raw)
     if "mcpServers" not in data or not isinstance(data["mcpServers"], dict):
         data["mcpServers"] = {}
+    allowed_roots = _default_allowed_image_roots(install_home)
     data["mcpServers"][MCP_SERVER_NAME] = {
         "command": str(python_bin),
         "args": [str(mcp_server_py)],
@@ -449,6 +561,7 @@ def _update_json_mcp_config(mcp_config_path: Path, python_bin: Path, mcp_server_
             "OSMANLICA_HOME": str(install_home.resolve()),
             "OSMANLICA_PROFILE": "public_local",
             "OSMANLICA_PUBLIC_ONLY": "1",
+            "OSMANLICA_ALLOWED_IMAGE_ROOTS": allowed_roots,
         },
     }
     mcp_config_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -460,44 +573,57 @@ def _update_codex_toml_config(
     mcp_server_py: Path,
     install_home: Path,
     force: bool = False,
+    pip_find_links: Optional[Path] = None,
 ) -> None:
     toml_path.parent.mkdir(parents=True, exist_ok=True)
     existing = toml_path.read_text(encoding="utf-8") if toml_path.is_file() else ""
     if existing.strip():
-        _parse_and_validate_toml(existing)
-    cleaned = re.sub(
-        rf"\n?{re.escape(CODEX_BEGIN_MARKER)}.*?{re.escape(CODEX_END_MARKER)}\n?",
-        "\n",
-        existing,
-        flags=re.S,
+        _parse_and_validate_toml(existing, pip_find_links=pip_find_links)
+    cleaned = _strip_codex_managed_block(existing)
+    parsed_without_managed = (
+        _parse_and_validate_toml(cleaned, pip_find_links=pip_find_links) if cleaned.strip() else {}
     )
-    if _has_codex_mcp_entry(cleaned):
+    if _has_codex_mcp_server(parsed_without_managed):
         if not force:
             raise PermissionError(
                 f"Codex config.toml içinde mevcut özel [{MCP_SERVER_NAME}] kaydı korunuyor: {toml_path}"
             )
         # --force verildiğinde yinelenen başlık oluşturmamak için eski bölümü temizle
-        cleaned = re.sub(
-            r"(?ms)^\s*\[\s*mcp_servers\.(?:\"osmanlica-uzmani\"|'osmanlica-uzmani'|osmanlica-uzmani)\s*\].*?(?=^\s*\[|\Z)",
-            "",
-            cleaned,
+        cleaned = _CODEX_FORCE_REMOVE_RE.sub("", cleaned)
+        parsed_without_managed = (
+            _parse_and_validate_toml(cleaned, pip_find_links=pip_find_links) if cleaned.strip() else {}
         )
-        if _has_codex_mcp_entry(cleaned):
-            raise PermissionError("Mevcut Codex kaydı güvenli biçimde ayrılamadı; yapılandırma değiştirilmedi.")
     cleaned = cleaned.rstrip()
     py_esc = str(python_bin).replace("\\", "\\\\")
     srv_esc = str(mcp_server_py).replace("\\", "\\\\")
     home_esc = str(install_home.resolve()).replace("\\", "\\\\")
+    roots_esc = _default_allowed_image_roots(install_home).replace("\\", "\\\\")
     block = (
         f"\n\n{CODEX_BEGIN_MARKER}\n"
         f"[mcp_servers.{MCP_SERVER_NAME}]\n"
         f'command = "{py_esc}"\n'
         f'args = ["{srv_esc}"]\n'
-        f'env = {{ OSMANLICA_HOME = "{home_esc}", OSMANLICA_PROFILE = "public_local", OSMANLICA_PUBLIC_ONLY = "1" }}\n'
+        f'env = {{ OSMANLICA_HOME = "{home_esc}", OSMANLICA_PROFILE = "public_local", OSMANLICA_PUBLIC_ONLY = "1", OSMANLICA_ALLOWED_IMAGE_ROOTS = "{roots_esc}" }}\n'
         f"{CODEX_END_MARKER}\n"
     )
     final_toml = (cleaned + block).lstrip("\n")
-    _parse_and_validate_toml(final_toml)
+    parsed_final = _parse_and_validate_toml(final_toml, pip_find_links=pip_find_links)
+    # Diğer tüm Codex ayarlarının ve MCP sunucularının birebir korunduğunu doğrula
+    for k, v in parsed_without_managed.items():
+        if k == "mcp_servers":
+            continue
+        if parsed_final.get(k) != v:
+            raise RuntimeError(f"Codex config.toml güncellemesi mevcut '{k}' ayarını bozdu; yazma iptal edildi.")
+    prev_servers = parsed_without_managed.get("mcp_servers")
+    if isinstance(prev_servers, dict):
+        final_servers = parsed_final.get("mcp_servers") or {}
+        for srv_k, srv_v in prev_servers.items():
+            if srv_k == MCP_SERVER_NAME:
+                continue
+            if final_servers.get(srv_k) != srv_v:
+                raise RuntimeError(
+                    f"Codex config.toml güncellemesi mevcut '{srv_k}' MCP kaydını bozdu; yazma iptal edildi."
+                )
     toml_path.write_text(final_toml, encoding="utf-8")
 
 
@@ -576,11 +702,14 @@ def _run_smoke_test(
     if len(resps) != 5:
         raise RuntimeError(f"Beklenen 5 MCP yanıtı, alınan: {len(resps)}")
     tools = resps[1].get("result", {}).get("tools", [])
-    if len(tools) != 8:
-        raise RuntimeError(f"Beklenen 8 MCP aracı, bulunan: {len(tools)}")
+    if len(tools) != 10:
+        raise RuntimeError(f"Beklenen 10 MCP aracı, bulunan: {len(tools)}")
     call_obj = json.loads(resps[2].get("result", {}).get("content", [{}])[0].get("text", "{}"))
     if "error" in call_obj or not call_obj.get("sozluk"):
         raise RuntimeError(f"bilgi_bankasi_ara smoke sonucu hatalı: {call_obj}")
+    rasm_obj = json.loads(resps[3].get("result", {}).get("content", [{}])[0].get("text", "{}"))
+    if rasm_obj.get("puanlayici_surumu") != "v2.5.2":
+        raise RuntimeError(f"rasm_ara v2.5.2 puanlayıcı kullanmıyor: {rasm_obj.get('puanlayici_surumu')}")
 
     # 2. Kurulu skill dizininden doğrudan CLI araçları smoke testi (OSMANLICA_HOME vermeden de çalışmalı!)
     cli_env = {"PATH": os.environ.get("PATH", ""), "HOME": str(Path.home())}
@@ -684,7 +813,9 @@ def install_or_update(
         raise RuntimeError(f"Python 3.9+ gerekli, mevcut: {sys.version}")
 
     # 0. Mevcut özel kurulumu koru ve kaynak manifestini doğrula
-    _guard_existing_private_installation(install_home, skill_dir, mcp_config_path, client=client, force=force)
+    _guard_existing_private_installation(
+        install_home, skill_dir, mcp_config_path, client=client, force=force, pip_find_links=pip_find_links
+    )
     manifest_info = _verify_source_manifest()
 
     rollback_dir = Path(tempfile.mkdtemp(prefix="osmanlica_rollback_"))
@@ -780,7 +911,12 @@ def install_or_update(
         # 5. İstemciye özgü MCP yapılandırmasını diğer sunucuları koruyarak güncelle
         if client == "codex":
             _update_codex_toml_config(
-                mcp_config_path, py_bin, install_home / "osmanlica_mcp_server.py", install_home, force=force
+                mcp_config_path,
+                py_bin,
+                install_home / "osmanlica_mcp_server.py",
+                install_home,
+                force=force,
+                pip_find_links=pip_find_links,
             )
         else:
             _update_json_mcp_config(mcp_config_path, py_bin, install_home / "osmanlica_mcp_server.py", install_home)
@@ -872,7 +1008,7 @@ def uninstall(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Osmanlıca Uzmanı tek komutlu kurulum, güncelleme ve kaldırma (v2.4.2.1)")
+    parser = argparse.ArgumentParser(description="Osmanlıca Uzmanı tek komutlu kurulum, güncelleme ve kaldırma (v2.5.2.3)")
     parser.add_argument("--client", choices=("antigravity", "codex", "claude", "all"), default="antigravity")
     parser.add_argument("--update", action="store_true", help="Mevcut kurulumu güncelle")
     parser.add_argument("--uninstall", action="store_true", help="Mevcut yönetilen kurulumu kaldır")

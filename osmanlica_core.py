@@ -58,12 +58,17 @@ _MUST_BE_EMPTY_TABLES = (
 ALLOWED_PUBLIC_SOURCE_LABELS: Set[str] = {
     "Wiktionary Ottoman Turkish (Kaikki, CC BY-SA 4.0)",
     "UD_Ottoman_Turkish-BOUN (CC BY-SA 4.0)",
+    "UD_Ottoman_Turkish-DUDU (CC BY-SA 4.0)",
+    "BUCOLIN RuznamceNER (Apache-2.0)",
+    "OpenITI MAKHZAN (CC BY 4.0)",
+    "Wikidata Historical Ottoman Units (CC0 1.0)",
     "TurkOpenData (Apache-2.0)",
     "ottoDict / joom/dilacar (MIT)",
     "Ottoman Gazetteer (whanley/Ottoman-Gazetteer, CC BY-NC 4.0)",
     "BUCOLIN HisTR (CC BY-NC 4.0)",
     "Open Historical Corpora (Attested Latin Form)",
     "Open Historical Corpora (Attested Ottoman Form)",
+    "Open Historical Corpora (Low-Support Rare Form)",
     "Open Historical Corpora (Attested Bigram)",
     "Osmanlıca Uzmanı Referans Tablosu",
 }
