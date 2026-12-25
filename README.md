@@ -84,6 +84,8 @@ Osmanlıca Uzmanı ayrı bir yapay zekâ API anahtarı istemez. Kendi kullandı�
 Belge görselinizi (`WEBP`, `JPG`, `PNG`) veya `PDF` dosyanızı yapay zekâ sohbetinize yükleyip şunu yazın:
 > `Bu Osmanlıca belgeyi Osmanlıca Uzmanı becerisiyle satır satır oku, transkripsiyonunu, günümüz Türkçesine sadeleştirmesini ve diplomatik notlarını ver.`
 
+> **Uzun, silik veya sıkışık belgeler için önemli ipucu:** Görseli yalnızca sohbete sürüklemek yerine belgenin bilgisayarınızdaki **yerel dosya yolunu** paylaşmanız özellikle önerilir (ör. `/Users/.../Desktop/belge.webp`). Böylece görsel sohbet arayüzünde küçültülmeden tam çözünürlükte işlenir; `belge_hazirla` ve `satir_bol` araçları Sauvola kâğıt temizleme, eğri satır düzleştirme ve satır satır kesit büyütme uygulayarak en yüksek okuma kalitesini sağlar. *(macOS Finder'da dosyanın üzerine sağ tıklayıp `Option (⌥)` tuşuna basılı tutarak **"Yol Adı Olarak Kopyala"** seçeneğini kullanabilirsiniz.)*
+
 Daha fazla örnek için: [docs/ORNEK_KULLANIM.md](docs/ORNEK_KULLANIM.md)
 
 ---
