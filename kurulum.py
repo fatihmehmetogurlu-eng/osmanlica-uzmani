@@ -969,6 +969,7 @@ def _install_htr_venv(
         if htr_venv_dir.exists():
             shutil.rmtree(htr_venv_dir)
         py_base = _resolve_htr_python_candidate(htr_python)
+        print(f"[--with-htr] İzole .venv_htr oluşturuluyor ({py_base})...", file=sys.stderr, flush=True)
         venv_cmd = [py_base, "-m", "venv"]
         if platform.system().lower() != "windows":
             venv_cmd.append("--symlinks")
@@ -983,10 +984,12 @@ def _install_htr_venv(
     if install_pip_deps:
         if not req_file.is_file():
             raise FileNotFoundError(f"HTR bağımlılık dosyası bulunamadı: {req_file}")
-        pip_cmd = [str(htr_py), "-m", "pip", "install", "--quiet", "-r", str(req_file)]
+        print(f"[--with-htr] Bağımlılıklar kuruluyor ({req_file.name})...", file=sys.stderr, flush=True)
+        pip_cmd = [str(htr_py), "-m", "pip", "install", "-r", str(req_file)]
         if pip_find_links is not None:
             pip_cmd.extend(["--no-index", "--find-links", str(pip_find_links)])
-        subprocess.run(pip_cmd, check=True, capture_output=True, text=True)
+        subprocess.run(pip_cmd, check=True, stdout=sys.stderr, stderr=sys.stderr)
+        print("[--with-htr] torch ve transformers doğrulanıyor...", file=sys.stderr, flush=True)
         subprocess.run(
             [str(htr_py), "-c", "import torch, transformers"],
             check=True,
@@ -994,6 +997,7 @@ def _install_htr_venv(
             text=True,
             timeout=60,
         )
+        print("[--with-htr] .venv_htr kurulumu tamamlandı.", file=sys.stderr, flush=True)
     return {
         "enabled": True,
         "venv_dir": str(htr_venv_dir),
