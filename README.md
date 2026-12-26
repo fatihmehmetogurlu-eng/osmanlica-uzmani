@@ -41,6 +41,9 @@ Antigravity sohbetine şu cümleyi yazmanız yeterlidir:
 veya terminalde doğrudan:
 ```bash
 python3 kurulum.py --client antigravity
+
+# İsteğe bağlı yerel HTR (Azra) + Helsinki sinirsel dil modeli ortamıyla (.venv_htr, Python 3.10+)
+python3 kurulum.py --client antigravity --with-htr
 ```
 
 ### 2. Codex ve Claude Code ile Kurulum

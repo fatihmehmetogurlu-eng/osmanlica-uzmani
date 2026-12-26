@@ -921,6 +921,88 @@ def _run_smoke_test(
     }
 
 
+def _resolve_htr_python_candidate(explicit_py: Optional[str] = None) -> str:
+    candidates: List[str] = []
+    if explicit_py:
+        candidates.append(explicit_py)
+    else:
+        for name in ("python3.12", "python3.11", "python3.10"):
+            found = shutil.which(name)
+            if found:
+                candidates.append(found)
+        candidates.append(_resolve_real_python())
+
+    seen = set()
+    for cand in candidates:
+        if not cand or cand in seen:
+            continue
+        seen.add(cand)
+        try:
+            proc = subprocess.run(
+                [cand, "-c", "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            parts = proc.stdout.strip().split(".")
+            if len(parts) >= 2 and (int(parts[0]), int(parts[1])) >= (3, 10):
+                return cand
+        except Exception:
+            continue
+
+    raise RuntimeError(
+        "--with-htr için Python 3.10+ (önerilen: Python 3.12) bulunamadı. "
+        "Uygun bir yorumlayıcıyı --htr-python /yol/python3.12 ile belirtebilirsiniz."
+    )
+
+
+def _install_htr_venv(
+    install_home: Path,
+    htr_python: Optional[str] = None,
+    install_pip_deps: bool = True,
+    pip_find_links: Optional[Path] = None,
+) -> Dict[str, Any]:
+    htr_venv_dir = install_home / ".venv_htr"
+    req_file = install_home / "requirements-htr.txt"
+    if not htr_venv_dir.is_dir() or not _venv_is_healthy(htr_venv_dir):
+        if htr_venv_dir.exists():
+            shutil.rmtree(htr_venv_dir)
+        py_base = _resolve_htr_python_candidate(htr_python)
+        venv_cmd = [py_base, "-m", "venv"]
+        if platform.system().lower() != "windows":
+            venv_cmd.append("--symlinks")
+        venv_cmd.append(str(htr_venv_dir))
+        subprocess.run(venv_cmd, check=True, capture_output=True, text=True)
+        if not _venv_is_healthy(htr_venv_dir):
+            raise RuntimeError(
+                f"İzole .venv_htr oluşturuldu ancak sağlıklı başlatılamadı: {htr_venv_dir}"
+            )
+    htr_py = _venv_python(htr_venv_dir)
+    _configure_venv_pth(htr_py, install_home)
+    if install_pip_deps:
+        if not req_file.is_file():
+            raise FileNotFoundError(f"HTR bağımlılık dosyası bulunamadı: {req_file}")
+        pip_cmd = [str(htr_py), "-m", "pip", "install", "--quiet", "-r", str(req_file)]
+        if pip_find_links is not None:
+            pip_cmd.extend(["--no-index", "--find-links", str(pip_find_links)])
+        subprocess.run(pip_cmd, check=True, capture_output=True, text=True)
+        subprocess.run(
+            [str(htr_py), "-c", "import torch, transformers"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    return {
+        "enabled": True,
+        "venv_dir": str(htr_venv_dir),
+        "python_bin": str(htr_py),
+        "pip_installed": bool(install_pip_deps),
+        "requirements": str(req_file),
+    }
+
+
 def install_or_update(
     install_home: Path,
     skill_dir: Path,
@@ -934,6 +1016,8 @@ def install_or_update(
     create_venv: bool = True,
     install_pip_deps: bool = True,
     pip_find_links: Optional[Path] = None,
+    with_htr: bool = False,
+    htr_python: Optional[str] = None,
     force: bool = False,
 ) -> Dict[str, Any]:
     if sys.version_info < (3, 9):
@@ -1016,6 +1100,16 @@ def install_or_update(
         else:
             py_bin = Path(sys.executable)
 
+        # 2b. İsteğe bağlı izole .venv_htr (Azra HTR + Helsinki sinirsel LM) kurulumu
+        htr_info: Optional[Dict[str, Any]] = None
+        if with_htr:
+            htr_info = _install_htr_venv(
+                install_home,
+                htr_python=htr_python,
+                install_pip_deps=install_pip_deps,
+                pip_find_links=pip_find_links,
+            )
+
         # 3. Veritabanını kur ve SHA-256 + quick_check + public politika doğrula
         db_path, actual_db_sha = _install_database(
             install_home,
@@ -1072,6 +1166,7 @@ def install_or_update(
             "skill_dir": str(skill_dir),
             "mcp_config": str(mcp_config_path),
             "python_bin": str(py_bin),
+            "htr_venv": htr_info,
             "db_path": str(db_path),
             "db_sha256": actual_db_sha,
             "source_manifest": manifest_info,
@@ -1162,6 +1257,17 @@ def main() -> int:
     parser.add_argument("--no-venv", action="store_true", help="İzole .venv oluşturma")
     parser.add_argument("--skip-pip", action="store_true", help="Görüntü/PDF pip bağımlılıklarını atla")
     parser.add_argument("--pip-find-links", type=Path, default=None, help="Yerel wheel dizini (çevrimdışı pip)")
+    parser.add_argument(
+        "--with-htr",
+        action="store_true",
+        help="İsteğe bağlı izole .venv_htr (Azra HTR + Helsinki sinirsel LM) ortamını kur (Python 3.10+)",
+    )
+    parser.add_argument(
+        "--htr-python",
+        type=str,
+        default=None,
+        help="--with-htr için özel Python 3.10+ yorumlayıcı yolu",
+    )
     parser.add_argument("--force", action="store_true", help="Mevcut özel kurulumun üzerine yazmaya zorla")
     args = parser.parse_args()
 
@@ -1186,6 +1292,8 @@ def main() -> int:
                 create_venv=not args.no_venv,
                 install_pip_deps=not args.skip_pip,
                 pip_find_links=args.pip_find_links,
+                with_htr=args.with_htr,
+                htr_python=args.htr_python,
                 force=args.force,
             )
         results.append(res)
