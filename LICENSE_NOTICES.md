@@ -88,7 +88,7 @@ GitHub Release paketi olarak dağıtılan yerel açık bilgi bankası (`osmanlic
 - **İstatistiksel 1-gram / 2-gram Modelleri (`kelime_frekans`, `kelime_bigram`, `latin_bigram`):** Özel veritabanından kopyalanmaz; **sıfırdan yalnızca aşağıdaki 7 doğrulanmış açık lisanslı / 19. yüzyıl kamu malı kaynaktan** deterministik olarak üretilir (`ottoman-ledger`, `anadolu-ocr-corpus`, `evliya-celebi-ocr`, `Anadil` veya özel kitap katkısı **%0**'dır):
   1. `UniversalDependencies/UD_Ottoman_Turkish-BOUN` — **CC BY-SA 4.0** (`https://github.com/UniversalDependencies/UD_Ottoman_Turkish-BOUN`)
   2. `BUCOLIN/HisTR` — **CC BY-NC 4.0** (`https://huggingface.co/datasets/BUCOLIN/HisTR`)
-  3. `OttomanNLP/CHURRO-Ottoman-Turkish-Subset` — **CC BY 4.0** (`https://huggingface.co/datasets/OttomanNLP/CHURRO-Ottoman-Turkish-Subset`)
+  3. `OttomanNLP/CHURRO-Ottoman-Turkish-Subset` — **CC BY 4.0** (alt küme kartı; ancak ana Stanford CHURRO deposu araştırma/ticari-olmayan kısıt bildirimi içerdiğinden bu veritabanı zaten **CC BY-NC 4.0** akademik profil altında dağıtılmaktadır) (`https://huggingface.co/datasets/OttomanNLP/CHURRO-Ottoman-Turkish-Subset`)
   4. `OttomanNLP/OsmanlicaEkmekveNisastaKitabi` — **CC BY 4.0** (`https://huggingface.co/datasets/OttomanNLP/OsmanlicaEkmekveNisastaKitabi`)
   5. `enesyila/ota-bible-parallel` — **CC BY-NC 4.0** (`https://huggingface.co/datasets/enesyila/ota-bible-parallel`)
   6. `Wiktionary Ottoman Turkish (Kaikki.org)` — **CC BY-SA 4.0** (`https://kaikki.org/dictionary/Ottoman%20Turkish/`)

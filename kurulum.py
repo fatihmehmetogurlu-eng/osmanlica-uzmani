@@ -73,6 +73,8 @@ REQUIRED_MANIFEST_FILES = (
     "skills/osmanlica-uzmani/SKILL.md",
     "skills/osmanlica-uzmani/references/1_Diplomatik_ve_Paleografya_El_Kitabi.md",
     "skills/osmanlica-uzmani/references/SISTEM_TALIMATI_PROMPT.md",
+    "skills/osmanlica-uzmani/references/hat_atlasi.json",
+    "skills/osmanlica-uzmani/references/hat_atlasi.md",
     "skills/osmanlica-uzmani/references/siyakat/algoritma.md",
     "skills/osmanlica-uzmani/references/siyakat/bitisik-yazim.md",
     "skills/osmanlica-uzmani/references/siyakat/isaret-katalogu.md",
@@ -81,6 +83,7 @@ REQUIRED_MANIFEST_FILES = (
     "skills/osmanlica-uzmani/scripts/belge_hazirla.py",
     "skills/osmanlica-uzmani/scripts/ebced_hesapla.py",
     "skills/osmanlica-uzmani/scripts/eval_metrics.py",
+    "skills/osmanlica-uzmani/scripts/feedback_memory.py",
     "skills/osmanlica-uzmani/scripts/ibare_ara.py",
     "skills/osmanlica-uzmani/scripts/olcu_sikke_fon.py",
     "skills/osmanlica-uzmani/scripts/otonom_latinize.py",
@@ -726,7 +729,7 @@ def _run_smoke_test(
         "OSMANLICA_PROFILE": "public_local",
         "OSMANLICA_PUBLIC_ONLY": "1",
     }
-    # 1. MCP smoke: initialize + tools/list (15) + bilgi_bankasi_ara + rasm_ara + siyakat_coz + metin_dogrula
+    # 1. MCP smoke: initialize + tools/list (15) + TÜM 15 aracın fonksiyonel testi
     expected_tools = {
         "belge_hazirla",
         "satir_bol",
@@ -744,36 +747,84 @@ def _run_smoke_test(
         "ebced_hesapla",
         "takvim_cevir",
     }
-    reqs = [
-        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "kurulum-smoke", "version": "1.0"}}},
-        {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
-        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "bilgi_bankasi_ara", "arguments": {"sorgu": "ferman", "limit": 3}}},
-        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "rasm_ara", "arguments": {"query": "دولت", "limit": 3}}},
-        {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "siyakat_coz", "arguments": {"dizi": "5+20"}}},
-        {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "metin_dogrula", "arguments": {"metin": "Devlet-i Aliyye fermanı", "okuma_a": "Devlet-i Aliyye", "okuma_b": "Devlet-i Aliyye"}}},
-    ]
-    payload = "\n".join(json.dumps(r, ensure_ascii=False) for r in reqs) + "\n"
-    proc = subprocess.run([str(python_bin), str(mcp_py)], input=payload, env=env, capture_output=True, text=True, timeout=40)
-    if proc.returncode != 0:
-        raise RuntimeError(f"MCP smoke testi başarısız: {proc.stderr}")
-    resps = [json.loads(ln) for ln in proc.stdout.splitlines() if ln.strip()]
-    if len(resps) != 6:
-        raise RuntimeError(f"Beklenen 6 MCP yanıtı, alınan: {len(resps)}")
-    tools = resps[1].get("result", {}).get("tools", [])
-    found_tool_names = {t.get("name") for t in tools}
-    if len(tools) != 15 or found_tool_names != expected_tools:
-        raise RuntimeError(
-            f"Beklenen 15 MCP aracı ({sorted(expected_tools)}), bulunan ({len(tools)}): {sorted(found_tool_names)}"
-        )
-    call_obj = json.loads(resps[2].get("result", {}).get("content", [{}])[0].get("text", "{}"))
-    if "error" in call_obj or not call_obj.get("sozluk"):
-        raise RuntimeError(f"bilgi_bankasi_ara smoke sonucu hatalı: {call_obj}")
-    rasm_obj = json.loads(resps[3].get("result", {}).get("content", [{}])[0].get("text", "{}"))
-    if rasm_obj.get("puanlayici_surumu") != "v2.5.2":
-        raise RuntimeError(f"rasm_ara v2.5.2 puanlayıcı kullanmıyor: {rasm_obj.get('puanlayici_surumu')}")
-    metin_obj = json.loads(resps[5].get("result", {}).get("content", [{}])[0].get("text", "{}"))
-    if "error" in metin_obj or "dogrulama" not in metin_obj or "konsensus" not in metin_obj:
-        raise RuntimeError(f"metin_dogrula smoke sonucu hatalı: {metin_obj}")
+    smoke_tmp = Path(tempfile.mkdtemp(prefix="osmanlica_smoke_"))
+    try:
+        from PIL import Image as _PILImage, ImageDraw as _PILDraw
+
+        smoke_img = smoke_tmp / "smoke_doc.png"
+        im = _PILImage.new("RGB", (600, 240), (242, 236, 222))
+        dr = _PILDraw.Draw(im)
+        dr.line([(60, 80), (540, 80)], fill=(30, 25, 20), width=6)
+        dr.line([(60, 150), (540, 150)], fill=(30, 25, 20), width=6)
+        im.save(smoke_img, format="PNG")
+
+        env["OSMANLICA_FEEDBACK_DB"] = str(smoke_tmp / "feedback_smoke.db")
+        env["OSMANLICA_ALLOWED_IMAGE_ROOTS"] = str(smoke_tmp)
+        ver_file = install_home / "VERSION"
+        expected_version = ver_file.read_text(encoding="utf-8").strip() if ver_file.is_file() else ""
+
+        tool_calls = [
+            ("belge_hazirla", {"dosya_yolu": str(smoke_img), "outdir": str(smoke_tmp / "belge_out"), "max_inline_images": 1, "kayipsiz": True}),
+            ("satir_bol", {"dosya_yolu": str(smoke_img), "outdir": str(smoke_tmp / "satir_out"), "max_inline_images": 1, "kayipsiz": True}),
+            ("bolge_yakinlastir", {"dosya_yolu": str(smoke_img), "x1_yuzde": 5, "y1_yuzde": 20, "x2_yuzde": 95, "y2_yuzde": 80, "outdir": str(smoke_tmp / "zoom_out"), "kayipsiz": True}),
+            ("satir_htr_oku", {"dosya_yolu": str(smoke_img), "hat_turu": "rika"}),
+            ("bilgi_bankasi_ara", {"sorgu": "ferman", "limit": 3}),
+            ("rasm_ara", {"query": "دولت", "limit": 3}),
+            ("satir_rasm_coz", {"satir_arapca": "دولت عليه", "hat_turu": "rika", "beam_width": 4, "per_token_k": 5}),
+            ("duzeltme_kaydet", {"dogru_latin": "devlet", "yanlis_okuma": "dovlet", "dogru_arapca": "دولت", "rasm_iskelet": "دولٮ", "hat_turu": "rika"}),
+            ("yer_adi_ara", {"term": "Selanik", "limit": 3}),
+            ("ibare_ara", {"query": "devlet", "limit": 3}),
+            ("olcu_sikke_fon_ara", {"metin": "ŞD"}),
+            ("siyakat_coz", {"dizi": "5+20"}),
+            ("ebced_hesapla", {"metin": "دولت"}),
+            ("takvim_cevir", {"hicri": "1314-1-1"}),
+            ("metin_dogrula", {"metin": "Devlet-i Aliyye fermanı", "okuma_a": "Devlet-i Aliyye", "okuma_b": "Devlet-i Aliyye"}),
+        ]
+        reqs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "kurulum-smoke", "version": "1.0"}}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+        ]
+        for idx, (tname, targs) in enumerate(tool_calls, start=3):
+            reqs.append({"jsonrpc": "2.0", "id": idx, "method": "tools/call", "params": {"name": tname, "arguments": targs}})
+
+        payload = "\n".join(json.dumps(r, ensure_ascii=False) for r in reqs) + "\n"
+        proc = subprocess.run([str(python_bin), str(mcp_py)], input=payload, env=env, capture_output=True, text=True, timeout=60)
+        if proc.returncode != 0:
+            raise RuntimeError(f"MCP smoke testi başarısız: {proc.stderr}")
+        resps = [json.loads(ln) for ln in proc.stdout.splitlines() if ln.strip()]
+        if len(resps) != len(reqs):
+            raise RuntimeError(f"Beklenen {len(reqs)} MCP yanıtı, alınan: {len(resps)}")
+
+        init_info = resps[0].get("result", {}).get("serverInfo", {})
+        if expected_version and init_info.get("version") != expected_version:
+            raise RuntimeError(f"MCP sürüm uyuşmazlığı: beklenen={expected_version}, gelen={init_info.get('version')}")
+
+        tools = resps[1].get("result", {}).get("tools", [])
+        found_tool_names = {t.get("name") for t in tools}
+        if len(tools) != 15 or found_tool_names != expected_tools:
+            raise RuntimeError(
+                f"Beklenen 15 MCP aracı ({sorted(expected_tools)}), bulunan ({len(tools)}): {sorted(found_tool_names)}"
+            )
+
+        by_name: Dict[str, Dict[str, Any]] = {}
+        for idx, (tname, _) in enumerate(tool_calls, start=2):
+            resp = resps[idx]
+            result_obj = resp.get("result") or {}
+            if result_obj.get("isError"):
+                raise RuntimeError(f"MCP aracı hata döndürdü ({tname}): {result_obj.get('content')}")
+            txt = (result_obj.get("content") or [{}])[0].get("text", "{}")
+            by_name[tname] = json.loads(txt)
+
+        if "error" in by_name["bilgi_bankasi_ara"] or not by_name["bilgi_bankasi_ara"].get("sozluk"):
+            raise RuntimeError(f"bilgi_bankasi_ara smoke sonucu hatalı: {by_name['bilgi_bankasi_ara']}")
+        if by_name["rasm_ara"].get("puanlayici_surumu") != "v2.5.2":
+            raise RuntimeError(f"rasm_ara v2.5.2 puanlayıcı kullanmıyor: {by_name['rasm_ara'].get('puanlayici_surumu')}")
+        if "error" in by_name["metin_dogrula"] or "dogrulama" not in by_name["metin_dogrula"] or "konsensus" not in by_name["metin_dogrula"]:
+            raise RuntimeError(f"metin_dogrula smoke sonucu hatalı: {by_name['metin_dogrula']}")
+        if by_name["satir_htr_oku"].get("durum") not in ("yerel_model_yapilandirilmadi", "ok", "yerel_model_bulunamadi"):
+            raise RuntimeError(f"satir_htr_oku smoke sonucu hatalı: {by_name['satir_htr_oku']}")
+    finally:
+        shutil.rmtree(smoke_tmp, ignore_errors=True)
 
     # 2. Kurulu skill dizininden doğrudan CLI araçları smoke testi (OSMANLICA_HOME vermeden de çalışmalı!)
     cli_env = {"PATH": os.environ.get("PATH", ""), "HOME": str(Path.home())}
@@ -851,7 +902,7 @@ def _run_smoke_test(
 
     return {
         "tools_count": len(tools),
-        "sample_hits": len(call_obj.get("sozluk", [])),
+        "sample_hits": len(by_name["bilgi_bankasi_ara"].get("sozluk", [])),
         "cli_checks": cli_checks,
         "imaging_deps_ok": imaging_ok,
         "ok": True,

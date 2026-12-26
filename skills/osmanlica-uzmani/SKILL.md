@@ -1,10 +1,12 @@
 ---
 name: osmanlica-uzmani
 description: Osmanlı Türkçesi arşiv belgeleri (Rik'a, Divanî, Siyâkat, Ta'lîk, Nesih, Matbu) okuma, akademik transkripsiyon, diplomatika, siyâkat sayı çözümleme, ebced, Hicrî/Rûmî takvim dönüşümü ve tarihsel tutarlılık doğrulama becerisi.
-version: "2.6.0.1"
+version: "2.7.1"
 ---
 
-# Osmanlıca Uzmanı (v2.6.0.1) — Akademik Okuma ve Doğrulama Becerisi
+# Osmanlıca Uzmanı (v2.7.1) — Akademik Okuma ve Doğrulama Becerisi
+
+> **v2.7.1 Notu:** İnce nokta, diş ve mühür ayrıntıları için `belge_hazirla`, `satir_bol` ve `bolge_yakinlastir` araçlarında opsiyonel `kayipsiz: true` (PNG) veya `OSMANLICA_MCP_LOSSLESS=1` kullanılabilir. Eski MCP sunucusunun yanlışlıkla bağlanmasını önlemek için istemci ortamında `OSMANLICA_MIN_VERSION="2.7.1"` tanımlanabilir.
 
 Bu beceri, kullanıcının mevcut yapay zekâ modelini (ek ücretli API gerektirmeden) yerel Osmanlıca bilgi bankası (`data/osmanlica_public_kb.db`), görüntü işleme, rasm iskeleti, morfoloji, diplomatika, siyâkat, ebced ve takvim araçlarıyla birleştirerek Osmanlıca belgeleri disiplinli ve denetlenebilir biçimde okumak için tasarlanmıştır.
 

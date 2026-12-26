@@ -302,6 +302,7 @@ def _detect_lines_kraken(pil_img):
             "egim_derece": round(math.degrees(math.atan2(dy, dx)), 2),
             "genel_egim_derece": 0.0,
             "curve_points": pts,
+            "boundary": [(int(round(p[0])), int(round(p[1]))) for p in (boundary or [])],
             "backend": "kraken",
         })
 
@@ -558,11 +559,14 @@ def extract_curved_line_crop(pil_img, line_meta, pad=8, polygon_mask=True):
     (piecewise rectification) ile yatay düz bir şerit haline getirerek keser.
     `polygon_mask=True` ise komşu satır uzantıları medyan kağıt rengiyle maskelenir.
     """
-    work_img = _apply_polygon_mask(pil_img, line_meta, pad=pad) if polygon_mask else pil_img
+    slope_deg = abs(float(line_meta.get("egim_derece") or 0.0))
+    gen_slope_deg = abs(float(line_meta.get("genel_egim_derece") or 0.0))
+    eff_pad = max(int(pad), 12) if max(slope_deg, gen_slope_deg) > 2.0 else int(pad)
+    work_img = _apply_polygon_mask(pil_img, line_meta, pad=eff_pad) if polygon_mask else pil_img
     w, h = work_img.size
     pts = line_meta.get("curve_points") or []
-    y_top = max(0, line_meta["y_top"] - pad)
-    y_bot = min(h, line_meta["y_bot"] + pad)
+    y_top = max(0, line_meta["y_top"] - eff_pad)
+    y_bot = min(h, line_meta["y_bot"] + eff_pad)
     if not HAS_CV2 or len(pts) < 2 or abs(line_meta.get("sefine_kivrimi_px", 0)) < 4:
         crop = work_img.crop((0, y_top, w, y_bot))
         return ImageEnhance.Contrast(crop).enhance(1.45)
@@ -572,7 +576,7 @@ def extract_curved_line_crop(pil_img, line_meta, pad=8, polygon_mask=True):
     all_y = [p[1] for p in pts]
     span_y = max(all_y) - min(all_y)
     raw_h = line_meta["y_bot"] - line_meta["y_top"]
-    est_line_h = max(28, raw_h - span_y + pad * 2)
+    est_line_h = max(28, raw_h - span_y + eff_pad * 2)
     half_bh = est_line_h // 2
 
     x1 = max(0, pts[0][0] - 24)

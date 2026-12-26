@@ -1,6 +1,8 @@
-# Osmanlıca Uzmanı (v2.6.0.1)
+# Osmanlıca Uzmanı (v2.7.1)
 
 **Osmanlıca Uzmanı**, kendi yapay zekâ modelinizle (Antigravity, Codex, Claude Code veya MCP destekli diğer istemcilerle) Osmanlı Türkçesi arşiv belgelerini, matbu metinleri ve el yazmalarını yüksek disiplinle okumanızı, transkribe etmenizi ve tarihsel olarak doğrulamanızı sağlayan açık kaynaklı bir uzmanlık becerisi ve yerel araç setidir.
+
+> **v2.7.1 yenilikleri:** Gerçek Kraken poligon maskelemesi, kelime bazlı güven puanlama dilimlemesi, opsiyonel kayıpsız PNG aktarımı (`kayipsiz=true` / `OSMANLICA_MCP_LOSSLESS=1`), eski MCP sürüm koruması (`OSMANLICA_MIN_VERSION`), başlangıç öz-raporu ve **15/15 araçlık** tam fonksiyonel kurulum smoke testi.
 
 > **En iyi okuma sonucu Antigravity ile elde edilir:** Osmanlıca Uzmanı'ndan en yüksek doğruluğu ve en kapsamlı doğrulamayı almak için **Antigravity** önerilir.
 >

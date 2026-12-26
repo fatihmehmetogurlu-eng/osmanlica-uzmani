@@ -191,22 +191,34 @@ def _validate_safe_image_path(raw_path: str) -> Path:
     return resolved
 
 
-def _encode_image_for_mcp(img_path: Path, max_edge: int = 1800, quality: int = 92) -> Dict[str, Any]:
+def _encode_image_for_mcp(
+    img_path: Path,
+    max_edge: int = 1800,
+    quality: int = 92,
+    lossless: Optional[bool] = None,
+) -> Dict[str, Any]:
     """Görüntüyü yapay zekânın doğrudan görebileceği MCP image content bloğuna dönüştürür."""
     from PIL import Image
 
+    if lossless is None:
+        lossless = os.environ.get("OSMANLICA_MCP_LOSSLESS", "").strip().lower() in ("1", "true", "yes")
     with Image.open(img_path) as im:
         im = im.convert("RGB")
         if max(im.width, im.height) > max_edge:
             im.thumbnail((max_edge, max_edge), Image.LANCZOS)
         buf = io.BytesIO()
-        im.save(buf, format="JPEG", quality=quality)
+        if lossless:
+            im.save(buf, format="PNG", optimize=True)
+            mime_type = "image/png"
+        else:
+            im.save(buf, format="JPEG", quality=quality)
+            mime_type = "image/jpeg"
         b64 = base64.b64encode(buf.getvalue()).decode("ascii")
         return {
             "type": "image",
             "data": b64,
-            "mimeType": "image/jpeg",
-            "_meta": {"dosya": img_path.name, "boyut": [im.width, im.height]},
+            "mimeType": mime_type,
+            "_meta": {"dosya": img_path.name, "boyut": [im.width, im.height], "kayipsiz": bool(lossless)},
         }
 
 
@@ -278,6 +290,8 @@ def tool_belge_hazirla(args: Dict[str, Any]) -> Any:
     rotate = float(args["dondur"]) if args.get("dondur") is not None else None
     arka_kusma_temizle = bool(args.get("arka_kusma_temizle", False))
     hat_turu = str(args.get("hat_turu", "") or "").strip() or None
+    kayipsiz_arg = args.get("kayipsiz")
+    kayipsiz: Optional[bool] = bool(kayipsiz_arg) if kayipsiz_arg is not None else None
     max_inline = max(0, min(6, int(args.get("max_inline_images", 4))))
     kesit_ids = args.get("kesit_ids")
 
@@ -308,7 +322,7 @@ def tool_belge_hazirla(args: Dict[str, Any]) -> Any:
         if len(mcp_images) >= max_inline:
             break
         if cid in by_id:
-            mcp_images.append(_encode_image_for_mcp(Path(by_id[cid]["tam_yol"])))
+            mcp_images.append(_encode_image_for_mcp(Path(by_id[cid]["tam_yol"]), lossless=kayipsiz))
             shown_ids.append(cid)
 
     src_sha = _file_sha256(src_path)
@@ -366,6 +380,8 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
     cift_gorunum = bool(args.get("cift_gorunum", False))
     poligon_maske = bool(args.get("poligon_maske", True))
     hat_turu = str(args.get("hat_turu", "") or "").strip() or None
+    kayipsiz_arg = args.get("kayipsiz")
+    kayipsiz: Optional[bool] = bool(kayipsiz_arg) if kayipsiz_arg is not None else None
     max_inline = max(0, min(6, int(args.get("max_inline_images", 4))))
     satir_bas = max(1, int(args.get("satir_baslangic", 1)))
     satir_bit = int(args["satir_bitis"]) if args.get("satir_bitis") is not None else None
@@ -390,7 +406,7 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
     mcp_images = []
     shown_line_nos = []
     if max_inline >= 1 and satir_bas == 1 and res.get("kilavuz_gorsel"):
-        mcp_images.append(_encode_image_for_mcp(Path(res["kilavuz_gorsel"]), max_edge=1800, quality=92))
+        mcp_images.append(_encode_image_for_mcp(Path(res["kilavuz_gorsel"]), max_edge=1800, quality=92, lossless=kayipsiz))
 
     for s in all_lines:
         sno = int(s.get("satir_no", 0))
@@ -399,10 +415,10 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
         if len(mcp_images) >= max_inline:
             break
         if s.get("tam_yol"):
-            mcp_images.append(_encode_image_for_mcp(Path(s["tam_yol"]), max_edge=2000, quality=92))
+            mcp_images.append(_encode_image_for_mcp(Path(s["tam_yol"]), max_edge=2000, quality=92, lossless=kayipsiz))
             shown_line_nos.append(sno)
         if cift_gorunum and s.get("sauvola_tam_yol") and len(mcp_images) < max_inline:
-            mcp_images.append(_encode_image_for_mcp(Path(s["sauvola_tam_yol"]), max_edge=2000, quality=92))
+            mcp_images.append(_encode_image_for_mcp(Path(s["sauvola_tam_yol"]), max_edge=2000, quality=92, lossless=kayipsiz))
 
     src_sha = _file_sha256(src_path)
     line_key = (str(src_path), src_sha, sayfa, kes, egri_duzlestir, backend, sutun_algila, cift_gorunum)
@@ -517,7 +533,19 @@ def tool_satir_htr_oku(args: Dict[str, Any]) -> Any:
             im = Image.open(src_path).convert("RGB")
             preds = list(rpred.rpred(model, im, blla.segment(im)))
             raw_text = " ".join(p.prediction for p in preds if getattr(p, "prediction", ""))
-            token_entries = [{"text": tok, "confidence": float(sum(p.confidences) / len(p.confidences)) if getattr(p, "confidences", None) else 0.70} for p in preds for tok in (p.prediction or "").split()]
+            import re as _re
+            token_entries = []
+            for p in preds:
+                pred_text = getattr(p, "prediction", "") or ""
+                confs = list(getattr(p, "confidences", None) or [])
+                line_avg = float(sum(confs) / len(confs)) if confs else 0.70
+                for m in _re.finditer(r"\S+", pred_text):
+                    if len(confs) == len(pred_text) and m.end() > m.start():
+                        slice_c = confs[m.start():m.end()]
+                        tok_conf = float(sum(slice_c) / len(slice_c))
+                    else:
+                        tok_conf = line_avg
+                    token_entries.append({"text": m.group(0), "confidence": round(tok_conf, 4)})
             return {"durum": "ok", "backend": "kraken", "model": Path(kraken_model).name, "ham_metin": raw_text, "guven_kapisi": post_ocr_dogrula.gate_ocr_prior(token_entries, threshold=threshold, hat_turu=hat_turu)}
         except Exception as exc:
             return {"durum": "backend_hatasi", "backend": "kraken", "error": f"{type(exc).__name__}: {exc}"}
@@ -724,6 +752,8 @@ def tool_bolge_yakinlastir(args: Dict[str, Any]) -> Any:
     x2_yuzde = float(args.get("x2_yuzde", 100.0))
     y2_yuzde = float(args.get("y2_yuzde", 100.0))
     olcek = float(args.get("olcek", 3.0))
+    kayipsiz_arg = args.get("kayipsiz")
+    kayipsiz: Optional[bool] = bool(kayipsiz_arg) if kayipsiz_arg is not None else None
     outdir = _validate_safe_output_dir(str(args.get("outdir", "")), prefix="osmanlica_zoom_")
 
     zoom_res = belge_hazirla.zoom_region_triptych(
@@ -736,7 +766,7 @@ def tool_bolge_yakinlastir(args: Dict[str, Any]) -> Any:
         page_num=sayfa,
         scale=olcek,
     )
-    img_blk = _encode_image_for_mcp(Path(zoom_res["tam_yol"]), max_edge=2200, quality=94)
+    img_blk = _encode_image_for_mcp(Path(zoom_res["tam_yol"]), max_edge=2200, quality=94, lossless=kayipsiz)
 
     out: Dict[str, Any] = {
         "durum": "HAZIR",
@@ -918,6 +948,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "outdir": {"type": "string", "description": "İsteğe bağlı güvenli çıktı klasörü"},
                 "kesit_ids": {"type": "array", "items": {"type": "string"}, "description": "Görüntülenecek belirli kesit kimlikleri"},
                 "max_inline_images": {"type": "integer", "default": 4, "description": "MCP yanıtına eklenecek en fazla görsel bloğu (0..6)"},
+                "kayipsiz": {"type": "boolean", "default": False, "description": "True ise JPEG yerine kayıpsız PNG (image/png) döndürür"},
             },
             "required": ["dosya_yolu"],
         },
@@ -941,6 +972,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "satir_bitis": {"type": "integer", "description": "1-indeksli bitiş satır numarası"},
                 "outdir": {"type": "string"},
                 "max_inline_images": {"type": "integer", "default": 4},
+                "kayipsiz": {"type": "boolean", "default": False, "description": "True ise JPEG yerine kayıpsız PNG (image/png) döndürür"},
             },
             "required": ["dosya_yolu"],
         },
@@ -1020,6 +1052,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "sayfa": {"type": "integer", "default": 0},
                 "olcek": {"type": "number", "default": 3.0},
                 "outdir": {"type": "string"},
+                "kayipsiz": {"type": "boolean", "default": False, "description": "True ise JPEG yerine kayıpsız PNG (image/png) döndürür"},
                 "supheli_kelime": {"type": "string"},
                 "onceki_kelime": {"type": "string"},
                 "sonraki_kelime": {"type": "string"},
@@ -1056,6 +1089,28 @@ def _send(msg: Dict[str, Any]) -> None:
     sys.stdout.flush()
 
 
+def _parse_semver(ver: str) -> tuple:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", str(ver or ""))]
+    return tuple((nums + [0, 0, 0, 0])[:4])
+
+
+def _get_runtime_report() -> Dict[str, Any]:
+    ver = __import__("osmanlica_core").get_version(SCRIPT_DIR)
+    db_path = _resolve_db_path()
+    profile = os.environ.get("OSMANLICA_PROFILE", "").strip()
+    if not profile:
+        profile = "public_local" if os.environ.get("OSMANLICA_PUBLIC_ONLY", "").strip() in ("1", "true", "yes") else "private_local"
+    return {
+        "version": ver,
+        "db_profile": profile,
+        "db_path": str(db_path) if db_path else None,
+        "tool_count": len(TOOLS),
+        "tools": [t["name"] for t in TOOLS],
+        "lossless_default": os.environ.get("OSMANLICA_MCP_LOSSLESS", "").strip().lower() in ("1", "true", "yes"),
+    }
+
+
 def _handle_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     method = req.get("method", "")
     req_id = req.get("id")
@@ -1067,6 +1122,7 @@ def _handle_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
     if method == "initialize":
         proto = params.get("protocolVersion") or "2024-11-05"
+        rpt = _get_runtime_report()
         return {
             "jsonrpc": "2.0",
             "id": req_id,
@@ -1075,7 +1131,9 @@ def _handle_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 "capabilities": {"tools": {}},
                 "serverInfo": {
                     "name": "osmanlica-uzmani-mcp",
-                    "version": __import__("osmanlica_core").get_version(SCRIPT_DIR),
+                    "version": rpt["version"],
+                    "toolCount": rpt["tool_count"],
+                    "dbProfile": rpt["db_profile"],
                 },
             },
         }
@@ -1154,6 +1212,27 @@ def _handle_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def main() -> None:
+    rpt = _get_runtime_report()
+    min_ver = os.environ.get("OSMANLICA_MIN_VERSION", "").strip()
+    if min_ver and _parse_semver(rpt["version"]) < _parse_semver(min_ver):
+        sys.stderr.write(
+            json.dumps(
+                {
+                    "error": "eski_mcp_surumu",
+                    "active_version": rpt["version"],
+                    "required_min_version": min_ver,
+                    "db_profile": rpt["db_profile"],
+                },
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
+        sys.stderr.flush()
+        sys.exit(2)
+
+    sys.stderr.write(json.dumps({"event": "mcp_startup", **rpt}, ensure_ascii=False) + "\n")
+    sys.stderr.flush()
+
     for line in sys.stdin:
         raw = line.strip()
         if not raw:
