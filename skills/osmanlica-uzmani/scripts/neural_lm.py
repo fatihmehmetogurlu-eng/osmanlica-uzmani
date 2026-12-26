@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+İsteğe Bağlı Akademik Sinirsel Osmanlıca Dil Modeli Katmanı (neural_lm.py — v3.0.0)
+
+Helsinki Üniversitesi (Enes Yılandiloğlu) Osmanlıca dil ve NER modelleriyle uyumludur:
+  - Genel MLM  : enesyila/ota-roberta-base
+  - Kadı/Hukuk : enesyila/ota-roberta-base-kadisicilleri
+  - NER        : enesyila/ota-mdeberta-v3-base-ner
+
+Önemli:
+  - Yalnızca ticari olmayan akademik kullanım içindir (model lisanslarına tabidir).
+  - Görsel Kanıt Önceliği: `MAX_NEURAL_LM_BONUS = 6.0` — rasm katmanı önceliğini (100.0)
+    ASLA aşmaz ve yalnızca verilen aday listesini yeniden sıralar (yeni kelime uydurmaz).
+  - İzole `.venv_htr` alt-süreci üzerinden çağrılır; kurulu değilse sessizce devre dışı kalır.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
+
+DEFAULT_MLM_GENERAL = "enesyila/ota-roberta-base"
+DEFAULT_MLM_KADI = "enesyila/ota-roberta-base-kadisicilleri"
+DEFAULT_NER_MODEL = "enesyila/ota-mdeberta-v3-base-ner"
+DEFAULT_MODEL_REVISIONS = {
+    DEFAULT_MLM_GENERAL: "e72330cba4d92be65609b346ec9ea22d620a7fed",
+    DEFAULT_MLM_KADI: "635dfbe4b332bf8f73a85778a92896e5fcd0293f",
+    DEFAULT_NER_MODEL: "465d423b9992aa5cc24978184615f499663d26bf",
+}
+MAX_NEURAL_LM_BONUS = 6.0
+
+_LEGAL_HINTS = ("kadı", "kadi", "sicil", "şer", "ser", "ilam", "ilâm", "fetva", "hüccet", "huccet", "mahkeme")
+
+
+def select_mlm_model(belge_turu: str = "", fon_kodu: str = "") -> str:
+    env_m = os.environ.get("OSMANLICA_LM_MODEL", "").strip()
+    if env_m:
+        return env_m
+    probe = f"{belge_turu or ''} {fon_kodu or ''}".lower()
+    if any(k in probe for k in _LEGAL_HINTS):
+        return DEFAULT_MLM_KADI
+    return DEFAULT_MLM_GENERAL
+
+
+def select_ner_model() -> str:
+    env_m = os.environ.get("OSMANLICA_NER_MODEL", "").strip()
+    return env_m if env_m else DEFAULT_NER_MODEL
+
+
+def rerank_with_visual_guard(
+    candidates: Sequence[Dict[str, Any]],
+    lm_logprobs: Dict[str, float],
+    max_bonus: float = MAX_NEURAL_LM_BONUS,
+) -> List[Dict[str, Any]]:
+    """
+    Görsel kanıt öncelikli yeniden sıralama (katı leksikografik öncelik):
+      - Liste dışı yeni kelime üretmez.
+      - Her adayın sinirsel LM bonusu [0, max_bonus] aralığına sıkıştırılır (varsayılan <= 6.0).
+      - `rasm_tier` (ör. tam=3, esnek=2, bulanık=1, yok=0) değiştirilemez leksikografik
+        öncelik olarak en başta yer alır; düşük rasm katmanındaki bir aday asla üst
+        katmanın önüne geçemez.
+    """
+    if not candidates:
+        return []
+    cap = max(0.0, min(float(max_bonus), MAX_NEURAL_LM_BONUS))
+    scored_vals = [float(lm_logprobs[str(c.get("kelime", "")).strip()]) for c in candidates if str(c.get("kelime", "")).strip() in lm_logprobs]
+    lo = min(scored_vals) if scored_vals else 0.0
+    hi = max(scored_vals) if scored_vals else 0.0
+    span = (hi - lo) if hi > lo else 0.0
+
+    out: List[Dict[str, Any]] = []
+    for c in candidates:
+        word = str(c.get("kelime", "")).strip()
+        base = float(c.get("base_score", c.get("skor", 0.0)) or 0.0)
+        tier = int(c.get("rasm_tier", 0) or 0)
+        bonus = 0.0
+        if word in lm_logprobs:
+            lp = float(lm_logprobs[word])
+            if span > 1e-9:
+                bonus = cap * ((lp - lo) / span)
+            else:
+                bonus = cap * 0.5
+        bonus = round(max(0.0, min(cap, bonus)), 3)
+        item = dict(c)
+        item["rasm_tier"] = tier
+        item["neural_lm_bonus"] = bonus
+        item["final_score"] = round(base + bonus, 3)
+        out.append(item)
+
+    out.sort(key=lambda x: (-int(x.get("rasm_tier", 0)), -x["final_score"], -float(x.get("base_score", x.get("skor", 0.0)) or 0.0)))
+    return out
+
+
+def _score_candidate_pll(model, tokenizer, prev_text: str, next_text: str, candidate: str) -> float:
+    """
+    Çok-maskeli pseudo-log-likelihood (PLL): adayın tüm alt-kelimelerini bağlama
+    yerleştirip her alt-kelimeyi sırayla `<mask>` yaparak koşullu log-olasılıkların
+    ortalamasını döndürür.
+    """
+    import torch
+
+    mask_id = tokenizer.mask_token_id
+    prefix_ids = tokenizer.encode(prev_text.strip() + " ", add_special_tokens=False) if prev_text.strip() else []
+    cand_ids = tokenizer.encode(" " + candidate.strip(), add_special_tokens=False)
+    if not cand_ids:
+        cand_ids = tokenizer.encode(candidate.strip(), add_special_tokens=False)
+    if not cand_ids:
+        return -20.0
+    suffix_ids = tokenizer.encode(" " + next_text.strip(), add_special_tokens=False) if next_text.strip() else []
+
+    cls_ids = [tokenizer.cls_token_id] if tokenizer.cls_token_id is not None else []
+    sep_ids = [tokenizer.sep_token_id] if tokenizer.sep_token_id is not None else []
+    base_ids = cls_ids + prefix_ids + cand_ids + suffix_ids + sep_ids
+    cand_start = len(cls_ids) + len(prefix_ids)
+
+    batch_rows = []
+    for i in range(len(cand_ids)):
+        row = list(base_ids)
+        row[cand_start + i] = mask_id
+        batch_rows.append(row)
+
+    input_tensor = torch.tensor(batch_rows, dtype=torch.long)
+    with torch.inference_mode():
+        logits = model(input_ids=input_tensor).logits
+        total_lp = 0.0
+        for i, true_tid in enumerate(cand_ids):
+            lp = torch.log_softmax(logits[i, cand_start + i].float(), dim=-1)[true_tid].item()
+            total_lp += float(lp)
+    return round(total_lp / len(cand_ids), 4)
+
+
+def run_mlm_rerank(
+    prev_text: str,
+    next_text: str,
+    candidates: Sequence[str],
+    belge_turu: str = "",
+    fon_kodu: str = "",
+) -> Dict[str, Any]:
+    from transformers import AutoModelForMaskedLM, AutoTokenizer
+
+    model_id = select_mlm_model(belge_turu=belge_turu, fon_kodu=fon_kodu)
+    rev = os.environ.get("OSMANLICA_LM_REVISION", "").strip() or DEFAULT_MODEL_REVISIONS.get(model_id)
+    local_only = os.environ.get("OSMANLICA_HF_OFFLINE", "").strip().lower() in ("1", "true", "yes")
+    trust_rc = os.environ.get("OSMANLICA_TRUST_REMOTE_CODE", "").strip().lower() in ("1", "true", "yes")
+    tokenizer = AutoTokenizer.from_pretrained(model_id, revision=rev, local_files_only=local_only, trust_remote_code=trust_rc)
+    model = AutoModelForMaskedLM.from_pretrained(model_id, revision=rev, local_files_only=local_only, trust_remote_code=trust_rc)
+    model.eval()
+    if tokenizer.mask_token_id is None:
+        return {"durum": "hata", "error": "Mask token kimliği bulunamadı.", "model": model_id}
+
+    cand_lp: Dict[str, float] = {}
+    for w in candidates:
+        ws = str(w).strip()
+        if not ws:
+            continue
+        cand_lp[ws] = _score_candidate_pll(model, tokenizer, prev_text, next_text, ws)
+
+    raw_cands = [{"kelime": str(w).strip(), "base_score": float(len(candidates) - i), "rasm_tier": 0} for i, w in enumerate(candidates) if str(w).strip()]
+    reranked = rerank_with_visual_guard(raw_cands, cand_lp, max_bonus=MAX_NEURAL_LM_BONUS)
+    return {
+        "durum": "ok",
+        "task": "mlm_rerank",
+        "scoring_method": "multi_token_pll",
+        "model": model_id,
+        "revision": rev or "default",
+        "max_bonus": MAX_NEURAL_LM_BONUS,
+        "logprobs": cand_lp,
+        "sonuclar": reranked,
+    }
+
+
+def run_ner(text: str) -> Dict[str, Any]:
+    from transformers import AutoModelForTokenClassification, AutoTokenizer, pipeline
+
+    model_id = select_ner_model()
+    rev = os.environ.get("OSMANLICA_NER_REVISION", "").strip() or DEFAULT_MODEL_REVISIONS.get(model_id)
+    local_only = os.environ.get("OSMANLICA_HF_OFFLINE", "").strip().lower() in ("1", "true", "yes")
+    trust_rc = os.environ.get("OSMANLICA_TRUST_REMOTE_CODE", "").strip().lower() in ("1", "true", "yes")
+    tok = AutoTokenizer.from_pretrained(model_id, revision=rev, local_files_only=local_only, trust_remote_code=trust_rc)
+    mdl = AutoModelForTokenClassification.from_pretrained(model_id, revision=rev, local_files_only=local_only, trust_remote_code=trust_rc)
+    ner = pipeline("token-classification", model=mdl, tokenizer=tok, aggregation_strategy="simple")
+    ents = ner(text or "")
+    cleaned = [
+        {
+            "entity_group": str(e.get("entity_group", "")),
+            "word": str(e.get("word", "")).strip(),
+            "score": round(float(e.get("score", 0.0)), 4),
+            "start": int(e.get("start", 0)),
+            "end": int(e.get("end", 0)),
+        }
+        for e in ents
+    ]
+    return {"durum": "ok", "task": "ner", "model": model_id, "entities": cleaned}
+
+
+def run_neural_subprocess(
+    task: str,
+    text: str = "",
+    prev_text: str = "",
+    next_text: str = "",
+    candidates: Optional[Sequence[str]] = None,
+    belge_turu: str = "",
+    fon_kodu: str = "",
+    script_dir: Optional[Path] = None,
+    timeout: int = 120,
+) -> Dict[str, Any]:
+    if os.environ.get("OSMANLICA_NEURAL_LM_DISABLE", "").strip().lower() in ("1", "true", "yes"):
+        return {
+            "durum": "yerel_model_yapilandirilmadi",
+            "mesaj": "Sinirsel Osmanlıca dil modeli katmanı devre dışı (OSMANLICA_NEURAL_LM_DISABLE=1).",
+        }
+    try:
+        import htr_engine
+        py_bin = htr_engine.resolve_htr_python(script_dir=script_dir)
+    except Exception:
+        py_bin = None
+    if py_bin is None:
+        return {
+            "durum": "yerel_model_yapilandirilmadi",
+            "mesaj": "İzole Python ortamı (.venv_htr) bulunamadı; sinirsel Osmanlıca dil modeli isteğe bağlıdır.",
+        }
+    cmd = [
+        str(py_bin),
+        "-u",
+        str(Path(__file__).resolve()),
+        "--task",
+        task,
+        "--text",
+        text,
+        "--prev",
+        prev_text,
+        "--next",
+        next_text,
+        "--belge-turu",
+        belge_turu,
+        "--fon-kodu",
+        fon_kodu,
+    ]
+    if candidates:
+        cmd.extend(["--candidates-json", json.dumps(list(candidates), ensure_ascii=False)])
+
+    env = {**os.environ, "HF_HUB_DISABLE_XET": "1", "TOKENIZERS_PARALLELISM": "false"}
+    proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout)
+    if proc.returncode != 0:
+        return {"durum": "backend_hatasi", "task": task, "error": (proc.stderr or proc.stdout)[-500:]}
+    for line in reversed(proc.stdout.splitlines()):
+        s = line.strip()
+        if s.startswith("{") and s.endswith("}"):
+            try:
+                return json.loads(s)
+            except json.JSONDecodeError:
+                pass
+    return {"durum": "backend_hatasi", "task": task, "error": f"JSON çıktı ayrıştırılamadı: {proc.stdout[-300:]}"}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="İsteğe bağlı Helsinki Osmanlıca MLM/NER motoru (v3.0.0)")
+    parser.add_argument("--task", choices=["ner", "mlm_rerank"], required=True)
+    parser.add_argument("--text", default="")
+    parser.add_argument("--prev", default="")
+    parser.add_argument("--next", default="")
+    parser.add_argument("--belge-turu", default="")
+    parser.add_argument("--fon-kodu", default="")
+    parser.add_argument("--candidates-json", default="[]")
+    args = parser.parse_args()
+
+    try:
+        if args.task == "ner":
+            res = run_ner(args.text)
+        else:
+            cands = json.loads(args.candidates_json or "[]")
+            res = run_mlm_rerank(args.prev, args.next, cands, belge_turu=args.belge_turu, fon_kodu=args.fon_kodu)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+    except Exception as exc:
+        print(json.dumps({"durum": "backend_hatasi", "task": args.task, "error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False))
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

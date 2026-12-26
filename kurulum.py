@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Osmanlıca Uzmanı v2.4.2.4 — Tek Komutla Çok Platformlu Kurulum, Güncelleme ve
+Osmanlıca Uzmanı v3.0.0 — Tek Komutla Çok Platformlu Kurulum, Güncelleme ve
 Kaldırma Aracı (kurulum.py)
 
 Desteklenen ortamlar: macOS (ARM64/x86_64), Linux (x86_64/ARM64), Raspberry Pi OS, Windows.
@@ -69,6 +69,7 @@ REQUIRED_MANIFEST_FILES = (
     "osmanlica_core.py",
     "osmanlica_mcp_server.py",
     "osmanlica_sorgula.py",
+    "requirements-htr.txt",
     "requirements.txt",
     "skills/osmanlica-uzmani/SKILL.md",
     "skills/osmanlica-uzmani/references/1_Diplomatik_ve_Paleografya_El_Kitabi.md",
@@ -84,7 +85,9 @@ REQUIRED_MANIFEST_FILES = (
     "skills/osmanlica-uzmani/scripts/ebced_hesapla.py",
     "skills/osmanlica-uzmani/scripts/eval_metrics.py",
     "skills/osmanlica-uzmani/scripts/feedback_memory.py",
+    "skills/osmanlica-uzmani/scripts/htr_engine.py",
     "skills/osmanlica-uzmani/scripts/ibare_ara.py",
+    "skills/osmanlica-uzmani/scripts/neural_lm.py",
     "skills/osmanlica-uzmani/scripts/olcu_sikke_fon.py",
     "skills/osmanlica-uzmani/scripts/otonom_latinize.py",
     "skills/osmanlica-uzmani/scripts/post_ocr_dogrula.py",
@@ -103,7 +106,7 @@ OPTIONAL_LOCAL_BUNDLE_FILES = (
 
 def _read_version() -> str:
     vp = REPO_ROOT / "VERSION"
-    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "2.4.2.4"
+    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "3.0.0"
 
 
 def _sha256_file(path: Path) -> str:
@@ -738,6 +741,7 @@ def _run_smoke_test(
         "rasm_ara",
         "satir_rasm_coz",
         "duzeltme_kaydet",
+        "gorsel_kelime_ara",
         "satir_htr_oku",
         "bilgi_bankasi_ara",
         "yer_adi_ara",
@@ -760,6 +764,7 @@ def _run_smoke_test(
 
         env["OSMANLICA_FEEDBACK_DB"] = str(smoke_tmp / "feedback_smoke.db")
         env["OSMANLICA_ALLOWED_IMAGE_ROOTS"] = str(smoke_tmp)
+        env["OSMANLICA_HTR_DISABLE_AUTO_AZRA"] = "1"
         ver_file = install_home / "VERSION"
         expected_version = ver_file.read_text(encoding="utf-8").strip() if ver_file.is_file() else ""
 
@@ -771,7 +776,8 @@ def _run_smoke_test(
             ("bilgi_bankasi_ara", {"sorgu": "ferman", "limit": 3}),
             ("rasm_ara", {"query": "دولت", "limit": 3}),
             ("satir_rasm_coz", {"satir_arapca": "دولت عليه", "hat_turu": "rika", "beam_width": 4, "per_token_k": 5}),
-            ("duzeltme_kaydet", {"dogru_latin": "devlet", "yanlis_okuma": "dovlet", "dogru_arapca": "دولت", "rasm_iskelet": "دولٮ", "hat_turu": "rika"}),
+            ("duzeltme_kaydet", {"dogru_latin": "devlet", "yanlis_okuma": "dovlet", "dogru_arapca": "دولت", "rasm_iskelet": "دولٮ", "hat_turu": "rika", "gorsel_yolu": str(smoke_img), "uzman_onayi": True, "uzman_kimligi": "kurulum-smoke"}),
+            ("gorsel_kelime_ara", {"sorgu_latin": "devlet", "hat_turu": "rika", "limit": 3}),
             ("yer_adi_ara", {"term": "Selanik", "limit": 3}),
             ("ibare_ara", {"query": "devlet", "limit": 3}),
             ("olcu_sikke_fon_ara", {"metin": "ŞD"}),
@@ -801,9 +807,9 @@ def _run_smoke_test(
 
         tools = resps[1].get("result", {}).get("tools", [])
         found_tool_names = {t.get("name") for t in tools}
-        if len(tools) != 15 or found_tool_names != expected_tools:
+        if len(tools) != 16 or found_tool_names != expected_tools:
             raise RuntimeError(
-                f"Beklenen 15 MCP aracı ({sorted(expected_tools)}), bulunan ({len(tools)}): {sorted(found_tool_names)}"
+                f"Beklenen 16 MCP aracı ({sorted(expected_tools)}), bulunan ({len(tools)}): {sorted(found_tool_names)}"
             )
 
         by_name: Dict[str, Dict[str, Any]] = {}
@@ -952,7 +958,8 @@ def install_or_update(
             "VERSION",
             "LICENSE",
             "LICENSE_NOTICES.md",
-            "requirements.txt",
+            "requirements-htr.txt",
+    "requirements.txt",
             "db_release_manifest.json",
             "osmanlica_core.py",
             "osmanlica_sorgula.py",
@@ -1134,7 +1141,7 @@ def uninstall(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Osmanlıca Uzmanı tek komutlu kurulum, güncelleme ve kaldırma (v2.5.2.3)")
+    parser = argparse.ArgumentParser(description="Osmanlıca Uzmanı tek komutlu kurulum, güncelleme ve kaldırma (v3.0.0)")
     parser.add_argument("--client", choices=("antigravity", "codex", "claude", "all"), default="antigravity")
     parser.add_argument("--update", action="store_true", help="Mevcut kurulumu güncelle")
     parser.add_argument("--uninstall", action="store_true", help="Mevcut yönetilen kurulumu kaldır")

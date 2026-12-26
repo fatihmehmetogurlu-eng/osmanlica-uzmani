@@ -1,0 +1,12 @@
+# İsteğe Bağlı Yerel HTR ve Sinirsel Osmanlıca Dil Modeli Bağımlılıkları (v3.0.0)
+# Python >= 3.10 (önerilen: Python 3.12, izole .venv_htr ortamı)
+# Apple Silicon M1/M2/M3 (MPS), CUDA veya CPU üzerinde test edilmiş sürümler:
+torch==2.16.0
+torchvision==0.29.2
+transformers==5.27.1
+accelerate==1.16.0
+qwen-vl-utils==0.0.14
+safetensors==0.8.0
+huggingface-hub==2.8.0
+pillow==13.0.0
+psutil==7.2.2

@@ -497,6 +497,10 @@ def tool_duzeltme_kaydet(args: Dict[str, Any]) -> Any:
     dogru_latin = str(args.get("dogru_latin", "")).strip()
     if not dogru_latin:
         return {"error": "dogru_latin parametresi gerekli."}
+    raw_gorsel = str(args.get("gorsel_yolu", "") or "").strip()
+    safe_gorsel = str(_validate_safe_image_path(raw_gorsel)) if raw_gorsel else ""
+    bbox = args.get("bbox_yuzde")
+    bbox_list = [float(v) for v in bbox] if (isinstance(bbox, list) and len(bbox) == 4) else None
     return feedback_memory.record_correction(
         dogru_latin=dogru_latin,
         yanlis_okuma=str(args.get("yanlis_okuma", "") or ""),
@@ -506,7 +510,46 @@ def tool_duzeltme_kaydet(args: Dict[str, Any]) -> Any:
         prev_latin=str(args.get("prev_latin", "") or ""),
         next_latin=str(args.get("next_latin", "") or ""),
         notlar=str(args.get("notlar", "") or ""),
+        gorsel_yolu=safe_gorsel,
+        bbox_yuzde=bbox_list,
+        belge_id=str(args.get("belge_id", "") or ""),
+        belge_turu=str(args.get("belge_turu", "") or ""),
+        fon_kodu=str(args.get("fon_kodu", "") or ""),
+        tarih_donem=str(args.get("tarih_donem", "") or ""),
+        uzman_onayi=bool(args.get("uzman_onayi", False)),
+        uzman_kimligi=str(args.get("uzman_kimligi", "") or ""),
+        kaynak_lisans=str(args.get("kaynak_lisans", "private_local") or "private_local"),
     )
+
+
+def tool_gorsel_kelime_ara(args: Dict[str, Any]) -> Any:
+    import feedback_memory
+    raw_gorsel = str(args.get("gorsel_yolu", "") or "").strip()
+    safe_gorsel = str(_validate_safe_image_path(raw_gorsel)) if raw_gorsel else ""
+    limit = max(1, min(20, int(args.get("limit", 6))))
+    max_inline = max(0, min(6, int(args.get("max_inline_images", 4))))
+    kayipsiz = bool(args.get("kayipsiz", True))
+    res = feedback_memory.search_visual_examples(
+        sorgu_latin=str(args.get("sorgu_latin", "") or ""),
+        sorgu_arapca=str(args.get("sorgu_arapca", "") or ""),
+        rasm_iskelet=str(args.get("rasm_iskelet", "") or ""),
+        hat_turu=str(args.get("hat_turu", "") or ""),
+        fon_kodu=str(args.get("fon_kodu", "") or ""),
+        gorsel_yolu=safe_gorsel,
+        sadece_onayli=bool(args.get("sadece_onayli", True)),
+        limit=limit,
+    )
+    mcp_images: List[Dict[str, Any]] = []
+    for item in res.get("sonuclar", []):
+        if len(mcp_images) >= max_inline:
+            break
+        cp = str(item.get("kelime_gorsel_yolu") or "").strip()
+        if cp and Path(cp).is_file():
+            mcp_images.append(_encode_image_for_mcp(Path(cp), max_edge=1200, lossless=kayipsiz))
+    res["inline_gorsel_sayisi"] = len(mcp_images)
+    if mcp_images:
+        res["_mcp_images"] = mcp_images
+    return res
 
 
 def tool_satir_htr_oku(args: Dict[str, Any]) -> Any:
@@ -514,17 +557,55 @@ def tool_satir_htr_oku(args: Dict[str, Any]) -> Any:
     src_path = _validate_safe_image_path(str(args.get("dosya_yolu", "")))
     hat_turu = str(args.get("hat_turu") or "genel")
     threshold = float(args.get("guven_esigi", 0.65))
+    backend_req = str(args.get("backend") or "auto").strip().lower()
+    cihaz = str(args.get("cihaz") or "auto").strip().lower()
+    rasm_coz = bool(args.get("rasm_coz", True))
+
     kraken_model = os.environ.get("OSMANLICA_KRAKEN_MODEL", "").strip()
     vlm_model = os.environ.get("OSMANLICA_HTR_MODEL_PATH", "").strip()
-    if not kraken_model and not vlm_model:
+    disable_auto_azra = os.environ.get("OSMANLICA_HTR_DISABLE_AUTO_AZRA", "").strip().lower() in ("1", "true", "yes")
+
+    import htr_engine
+    htr_py = htr_engine.resolve_htr_python(script_dir=SCRIPT_DIR)
+    use_kraken = False
+    use_azra = False
+    if backend_req == "kraken":
+        use_kraken = True
+    elif backend_req == "azra":
+        use_azra = True
+    else:
+        if kraken_model and Path(kraken_model).is_file() and not vlm_model and htr_py is None:
+            use_kraken = True
+        elif (vlm_model or htr_py is not None) and not disable_auto_azra:
+            use_azra = True
+        elif kraken_model and Path(kraken_model).is_file():
+            use_kraken = True
+
+    if not use_kraken and not use_azra:
         return {
             "durum": "yerel_model_yapilandirilmadi",
             "dosya": src_path.name,
             "hat_turu": hat_turu,
-            "mesaj": "Yerel uzman HTR modeli yapılandırılmamış. OSMANLICA_KRAKEN_MODEL veya OSMANLICA_HTR_MODEL_PATH ayarlayın; şimdilik satir_bol + satir_rasm_coz kullanın.",
+            "mesaj": (
+                "Yerel uzman HTR modeli yapılandırılmamış. OttomanNLP/Azra-1-Mini-0.8b için "
+                ".venv_htr (OSMANLICA_HTR_PYTHON) veya OSMANLICA_HTR_MODEL_PATH; Kraken için "
+                "OSMANLICA_KRAKEN_MODEL ayarlayın. Şimdilik satir_bol + satir_rasm_coz kullanın."
+            ),
             "yedek_oneri": ["satir_bol", "satir_rasm_coz", "bolge_yakinlastir"],
         }
-    if kraken_model and Path(kraken_model).is_file():
+
+    def _attach_rasm(raw_text: str, out_payload: Dict[str, Any]) -> Dict[str, Any]:
+        if rasm_coz and raw_text and any("\u0600" <= ch <= "\u06ff" for ch in raw_text):
+            try:
+                import rasm_ara
+                out_payload["rasm_cozum"] = rasm_ara.solve_line_rasm(raw_text, hat_turu=hat_turu, beam_width=8, per_token_k=10)
+            except Exception as exc:
+                out_payload["rasm_cozum_hatasi"] = f"{type(exc).__name__}: {exc}"
+        return out_payload
+
+    if use_kraken:
+        if not kraken_model or not Path(kraken_model).is_file():
+            return {"durum": "yerel_model_bulunamadi", "backend": "kraken", "OSMANLICA_KRAKEN_MODEL": kraken_model}
         try:
             from PIL import Image
             from kraken import rpred, blla
@@ -532,7 +613,7 @@ def tool_satir_htr_oku(args: Dict[str, Any]) -> Any:
             model = models.load_any(kraken_model)
             im = Image.open(src_path).convert("RGB")
             preds = list(rpred.rpred(model, im, blla.segment(im)))
-            raw_text = " ".join(p.prediction for p in preds if getattr(p, "prediction", ""))
+            raw_text = " ".join(p.prediction for p in preds if getattr(p, "prediction", "")).strip()
             import re as _re
             token_entries = []
             for p in preds:
@@ -546,10 +627,49 @@ def tool_satir_htr_oku(args: Dict[str, Any]) -> Any:
                     else:
                         tok_conf = line_avg
                     token_entries.append({"text": m.group(0), "confidence": round(tok_conf, 4)})
-            return {"durum": "ok", "backend": "kraken", "model": Path(kraken_model).name, "ham_metin": raw_text, "guven_kapisi": post_ocr_dogrula.gate_ocr_prior(token_entries, threshold=threshold, hat_turu=hat_turu)}
+            out = {
+                "durum": "ok",
+                "backend": "kraken",
+                "model": Path(kraken_model).name,
+                "ham_metin": raw_text,
+                "guven_kapisi": post_ocr_dogrula.gate_ocr_prior(token_entries, threshold=threshold, hat_turu=hat_turu),
+            }
+            return _attach_rasm(raw_text, out)
         except Exception as exc:
             return {"durum": "backend_hatasi", "backend": "kraken", "error": f"{type(exc).__name__}: {exc}"}
-    return {"durum": "yerel_model_bulunamadi", "OSMANLICA_KRAKEN_MODEL": kraken_model, "OSMANLICA_HTR_MODEL_PATH": vlm_model}
+
+    # Azra / VLM via isolated .venv_htr subprocess
+    if htr_py is None:
+        return {
+            "durum": "yerel_model_bulunamadi",
+            "backend": "azra",
+            "OSMANLICA_HTR_MODEL_PATH": vlm_model,
+            "mesaj": ".venv_htr/bin/python veya OSMANLICA_HTR_PYTHON bulunamadı.",
+        }
+    res = htr_engine.run_htr_subprocess(
+        [src_path],
+        backend="azra",
+        device=cihaz,
+        model_path=vlm_model or None,
+        script_dir=SCRIPT_DIR,
+    )
+    if res.get("durum") != "ok" or not res.get("results"):
+        return res
+    first = res["results"][0]
+    raw_text = str(first.get("ham_metin") or "").strip()
+    token_entries = list(first.get("token_entries") or [])
+    out = {
+        "durum": "ok",
+        "backend": "azra",
+        "model": res.get("model"),
+        "device": res.get("device"),
+        "dtype": res.get("dtype"),
+        "load_seconds": res.get("load_seconds"),
+        "seconds": first.get("seconds"),
+        "ham_metin": raw_text,
+        "guven_kapisi": post_ocr_dogrula.gate_ocr_prior(token_entries, threshold=threshold, hat_turu=hat_turu),
+    }
+    return _attach_rasm(raw_text, out)
 
 
 def tool_takvim_cevir(args: Dict[str, Any]) -> Any:
@@ -729,6 +849,9 @@ def tool_metin_dogrula(args: Dict[str, Any]) -> Any:
     okuma_a = str(args.get("okuma_a", "") or "").strip()
     okuma_b = str(args.get("okuma_b", "") or "").strip()
     hicri_yil = int(args["hicri_yil"]) if args.get("hicri_yil") else 0
+    sinirsel_ner = bool(args.get("sinirsel_ner", False))
+    sinirsel_sirala = bool(args.get("sinirsel_sirala", False))
+    belge_turu = str(args.get("belge_turu", "") or "").strip()
 
     if not metin and not (okuma_a and okuma_b):
         return {"error": "metin veya (okuma_a ve okuma_b) parametreleri gerekli."}
@@ -738,6 +861,32 @@ def tool_metin_dogrula(args: Dict[str, Any]) -> Any:
         out["konsensus"] = post_ocr_dogrula.align_dual_readings(okuma_a, okuma_b)
     if metin:
         out["dogrulama"] = post_ocr_dogrula.verify_transcription(metin, hicri_yil=hicri_yil)
+        if sinirsel_ner:
+            import neural_lm
+            out["sinirsel_ner"] = neural_lm.run_neural_subprocess(
+                task="ner", text=metin, belge_turu=belge_turu, script_dir=SCRIPT_DIR
+            )
+        if sinirsel_sirala:
+            import neural_lm
+            reranks = []
+            oov_items = (out["dogrulama"].get("oov_kelimeler") or [])[:5]
+            for item in oov_items:
+                cands = [str(c.get("kelime", c) if isinstance(c, dict) else c) for c in (item.get("akilli_oneriler") or [])[:8]]
+                if not cands:
+                    continue
+                rr = neural_lm.run_neural_subprocess(
+                    task="mlm_rerank",
+                    prev_text=str(item.get("onceki_kelime", "") or ""),
+                    next_text=str(item.get("sonraki_kelime", "") or ""),
+                    candidates=cands,
+                    belge_turu=belge_turu,
+                    script_dir=SCRIPT_DIR,
+                )
+                reranks.append({"kelime": item.get("kelime"), **rr})
+            out["baglamsal_sinyal"] = {
+                "not": "Danışman bağlamsal sinyaldir (multi_token_pll); görsel/rasm öneri sırasını değiştirmez.",
+                "ogeler": reranks,
+            }
     return out
 
 
@@ -996,7 +1145,7 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "duzeltme_kaydet",
-        "description": "Onaylanan bir okuma düzeltmesini ayrı ve yazılabilir aktif öğrenme belleğine kaydeder.",
+        "description": "Onaylanan bir okuma düzeltmesini (ve isteğe bağlı kelime görsel kesiti ile arşiv künyesini) ayrı ve yazılabilir aktif öğrenme belleğine kaydeder.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1008,19 +1157,50 @@ TOOLS: List[Dict[str, Any]] = [
                 "prev_latin": {"type": "string", "default": ""},
                 "next_latin": {"type": "string", "default": ""},
                 "notlar": {"type": "string", "default": ""},
+                "gorsel_yolu": {"type": "string", "description": "Gerçek kelime/satır görsel yolu (kayıpsız kesit saklanır)"},
+                "bbox_yuzde": {"type": "array", "items": {"type": "number"}, "description": "[x1, y1, x2, y2] yüzdelik kırpma kutusu"},
+                "belge_id": {"type": "string"},
+                "belge_turu": {"type": "string"},
+                "fon_kodu": {"type": "string"},
+                "tarih_donem": {"type": "string"},
+                "uzman_onayi": {"type": "boolean", "default": False, "description": "Varsayılan false (kendi tahminini öğrenmeme koruması); true ise uzman_kimligi zorunludur"},
+                "uzman_kimligi": {"type": "string", "default": "", "description": "uzman_onayi=true için doğrulayan uzman kimliği"},
+                "kaynak_lisans": {"type": "string", "default": "private_local"},
             },
             "required": ["dogru_latin"],
         },
     },
     {
+        "name": "gorsel_kelime_ara",
+        "description": "Görsel paleografya bankasında kelime, rasm, hat türü, fon kodu veya dHash görsel benzerliğiyle daha önce doğrulanmış gerçek el yazısı kelime kesitlerini getirir.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "sorgu_latin": {"type": "string", "default": ""},
+                "sorgu_arapca": {"type": "string", "default": ""},
+                "rasm_iskelet": {"type": "string", "default": ""},
+                "hat_turu": {"type": "string", "default": ""},
+                "fon_kodu": {"type": "string", "default": ""},
+                "gorsel_yolu": {"type": "string", "default": ""},
+                "sadece_onayli": {"type": "boolean", "default": True},
+                "limit": {"type": "integer", "default": 6},
+                "max_inline_images": {"type": "integer", "default": 4},
+                "kayipsiz": {"type": "boolean", "default": True},
+            },
+        },
+    },
+    {
         "name": "satir_htr_oku",
-        "description": "Yapılandırılmışsa yerel uzman HTR modeliyle (Kraken/VLM) satırı okur ve güven-kapılı çıktı üretir.",
+        "description": "Yapılandırılmışsa yerel uzman HTR modeliyle (OttomanNLP/Azra-1-Mini-0.8b veya Kraken) satırı okur, kelime bazlı güven-kapılı çıktı ve isteğe bağlı Beam-Search rasm çözümü üretir.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "dosya_yolu": {"type": "string"},
                 "hat_turu": {"type": "string", "default": "genel"},
                 "guven_esigi": {"type": "number", "default": 0.65},
+                "backend": {"type": "string", "enum": ["auto", "azra", "kraken"], "default": "auto"},
+                "cihaz": {"type": "string", "enum": ["auto", "mps", "cpu", "cuda"], "default": "auto"},
+                "rasm_coz": {"type": "boolean", "default": True},
             },
             "required": ["dosya_yolu"],
         },
@@ -1035,6 +1215,9 @@ TOOLS: List[Dict[str, Any]] = [
                 "okuma_a": {"type": "string", "description": "Çift okuma konsensüs için 1. okuma"},
                 "okuma_b": {"type": "string", "description": "Çift okuma konsensüs için 2. okuma"},
                 "hicri_yil": {"type": "integer", "description": "Kronoloji tutarlılık kontrolü için Hicrî yıl"},
+                "sinirsel_ner": {"type": "boolean", "default": False, "description": "İsteğe bağlı Helsinki ota-mdeberta-v3-base-ner varlık tanıma"},
+                "sinirsel_sirala": {"type": "boolean", "default": False, "description": "İsteğe bağlı Helsinki ota-roberta MLM ile görsel-kanıt korumalı OOV aday sıralama"},
+                "belge_turu": {"type": "string", "default": "", "description": "Kadı sicili/şer'iyye metinlerinde kadisicilleri modelini seçmek için"},
             },
         },
     },
@@ -1069,6 +1252,7 @@ TOOL_HANDLERS = {
     "rasm_ara": tool_rasm_ara,
     "satir_rasm_coz": tool_satir_rasm_coz,
     "duzeltme_kaydet": tool_duzeltme_kaydet,
+    "gorsel_kelime_ara": tool_gorsel_kelime_ara,
     "satir_htr_oku": tool_satir_htr_oku,
     "takvim_cevir": tool_takvim_cevir,
     "yer_adi_ara": tool_yer_adi_ara,

@@ -118,7 +118,29 @@ Aşağıdaki 9 tablo özel kitaplardan doğrudan sayfa/alıntı içermez; kamuya
 
 ---
 
-## 4. Açık Pakete Bilinçli Olarak Dahil Edilmeyenler
+## 4. İsteğe Bağlı Açık HTR ve Sinirsel Dil Modelleri (Paketle Dağıtılmaz)
+
+Aşağıdaki modeller pakete **gömülmez**; yalnızca kullanıcı isteğe bağlı `.venv_htr` (`requirements-htr.txt`) ortamını kurup ilgili aracı çağırdığında Hugging Face üzerinden indirilir:
+
+1. **`OttomanNLP/Azra-1-Mini-0.8b`** — **Apache License 2.0**
+   - **URL:** https://huggingface.co/OttomanNLP/Azra-1-Mini-0.8b
+   - **Sabit Revision:** `7c1c429e9f3d3bad1d59b6ef802264f694b171be`
+   - **Kullanım:** İsteğe bağlı satır bazlı Arap harfli HTR (`satir_htr_oku`).
+2. **`enesyila/ota-roberta-base`** — **CC BY-NC 4.0** (Ticari olmayan akademik kullanım)
+   - **URL:** https://huggingface.co/enesyila/ota-roberta-base
+   - **Sabit Revision:** `e72330cba4d92be65609b346ec9ea22d620a7fed`
+3. **`enesyila/ota-roberta-base-kadisicilleri`** — **CC BY-NC 4.0** (Ticari olmayan akademik kullanım)
+   - **URL:** https://huggingface.co/enesyila/ota-roberta-base-kadisicilleri
+   - **Sabit Revision:** `635dfbe4b332bf8f73a85778a92896e5fcd0293f`
+4. **`enesyila/ota-mdeberta-v3-base-ner`** — **CC BY-NC 4.0** (Ticari olmayan akademik kullanım)
+   - **URL:** https://huggingface.co/enesyila/ota-mdeberta-v3-base-ner
+   - **Sabit Revision:** `465d423b9992aa5cc24978184615f499663d26bf`
+
+> **Ticari Kullanım Uyarısı:** Helsinki modellerini (`enesyila/*`) ticari ortamlarda indirmeyin veya kullanmayın; `OSMANLICA_NEURAL_LM_DISABLE=1` ile devre dışı bırakılabilir.
+
+---
+
+## 5. Açık Pakete Bilinçli Olarak Dahil Edilmeyenler
 
 - Lisansı belirsiz veya eksik olan veri setleri (ör. açık lisans kartı bulunmayan kelime listeleri).
 - Telifli modern sözlükler, akademik kitap metinleri, telifli transkripsiyon alıntıları ve özel arşiv kayıtları.

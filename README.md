@@ -1,8 +1,8 @@
-# Osmanlıca Uzmanı (v2.7.1)
+# Osmanlıca Uzmanı (v3.0.0)
 
 **Osmanlıca Uzmanı**, kendi yapay zekâ modelinizle (Antigravity, Codex, Claude Code veya MCP destekli diğer istemcilerle) Osmanlı Türkçesi arşiv belgelerini, matbu metinleri ve el yazmalarını yüksek disiplinle okumanızı, transkribe etmenizi ve tarihsel olarak doğrulamanızı sağlayan açık kaynaklı bir uzmanlık becerisi ve yerel araç setidir.
 
-> **v2.7.1 yenilikleri:** Gerçek Kraken poligon maskelemesi, kelime bazlı güven puanlama dilimlemesi, opsiyonel kayıpsız PNG aktarımı (`kayipsiz=true` / `OSMANLICA_MCP_LOSSLESS=1`), eski MCP sürüm koruması (`OSMANLICA_MIN_VERSION`), başlangıç öz-raporu ve **15/15 araçlık** tam fonksiyonel kurulum smoke testi.
+> **v3.0.0 yenilikleri:** İsteğe bağlı Helsinki Üniversitesi sinirsel Osmanlıca dil modeli katmanı (`ota-roberta-base`, `ota-roberta-base-kadisicilleri`, `ota-mdeberta-v3-base-ner`) — `metin_dogrula` içinde `sinirsel_ner` ve `sinirsel_sirala` (görsel-kanıt önceliği `MAX_NEURAL_LM_BONUS=6.0`, ticari olmayan akademik kullanım).
 
 > **En iyi okuma sonucu Antigravity ile elde edilir:** Osmanlıca Uzmanı'ndan en yüksek doğruluğu ve en kapsamlı doğrulamayı almak için **Antigravity** önerilir.
 >
@@ -66,7 +66,7 @@ ChatGPT'de yerel dosya sistemi üzerinden otomatik GitHub skill kurulumu her hes
 
 ## Kullanıcı Kendi Yapay Zekâ Modelini Nasıl Kullanır?
 
-Osmanlıca Uzmanı ayrı bir yapay zekâ API anahtarı istemez. Kendi kullandığınız yapay zekâ (Gemini, Claude, GPT/Codex vb.) görseli okur; bu paketteki `SKILL.md` 11 aşamalı okuma metodolojisini uygular ve **12 yerel MCP aracını** (`belge_hazirla`, `satir_bol`, `bolge_yakinlastir`, `metin_dogrula`, `rasm_ara`, `bilgi_bankasi_ara`, `yer_adi_ara`, `ibare_ara`, `olcu_sikke_fon_ara`, `siyakat_coz`, `ebced_hesapla`, `takvim_cevir`) çağırarak okumayı doğrular.
+Osmanlıca Uzmanı ayrı bir yapay zekâ API anahtarı istemez. Kendi kullandığınız yapay zekâ (Gemini, Claude, GPT/Codex vb.) görseli okur; bu paketteki `SKILL.md` okuma metodolojisini uygular ve **16 yerel MCP aracını** (`belge_hazirla`, `satir_bol`, `bolge_yakinlastir`, `metin_dogrula`, `rasm_ara`, `satir_rasm_coz`, `duzeltme_kaydet`, `gorsel_kelime_ara`, `satir_htr_oku`, `bilgi_bankasi_ara`, `yer_adi_ara`, `ibare_ara`, `olcu_sikke_fon_ara`, `siyakat_coz`, `ebced_hesapla`, `takvim_cevir`) çağırarak okumayı doğrular.
 
 ## İnternet Olmadan Hangi Özellikler Çalışır?
 
@@ -102,7 +102,7 @@ Daha fazla örnek için: [docs/ORNEK_KULLANIM.md](docs/ORNEK_KULLANIM.md)
    - Çok sütunlu belgeler
    - Silik ve yıpranmış belgeler
 3. **Karşılaştırmalı Doğrulama İlkesi:** Kraken ve OpenCV’nin satır tespit sonuçları gerektiğinde karşılaştırılır. Yalnızca Kraken kullanıldığı için otomatik olarak daha doğru sonuç alındığı iddia edilmez.
-4. **Mevcut Kapsam Sınırı:** Mevcut entegrasyonda Kraken **yalnızca satır bölütleme** yapar; otomatik Osmanlıca HTR okuma özelliği henüz geliştirilmemiştir.
+4. **HTR ve Gizlilik Notu:** v2.8.0+ ile Kraken ve `OttomanNLP/Azra-1-Mini-0.8b` isteğe bağlı `.venv_htr` (`requirements-htr.txt`) ortamında `satir_htr_oku` aracıyla yerel HTR olarak kullanılabilir. Yerel `feedback.db` ve `crops/` kesitleri yalnızca bilgisayarınızda tutulur (`uzman_onayi` varsayılan olarak `false`'tur); hassas arşiv görselleri `delete_correction()` / `purge_unapproved()` ile temizlenebilir.
 5. **Gelecek Hedef Mimari (Gelişmiş Akademik Okuma Modu):**
    ```text
    OpenCV + Kraken + Osmanlıca HTR modeli + kullanıcının GPT/Gemini/Claude modeli + kendi sözlük ve rasm doğrulama motorumuz
