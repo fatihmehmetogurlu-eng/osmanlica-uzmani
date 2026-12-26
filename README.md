@@ -16,16 +16,6 @@
 
 ---
 
-## Hangi Belgeleri Okuyabilir?
-
-- **Rik'a** (arşiv yazışmaları, arzuhal, mektup, tezkire, buyruldu)
-- **Divanî / Celî Divanî** (ferman, berat, hüküm, nişan)
-- **Siyâkat** (maliye, tahrir ve evkâf defterleri — matematiksel siyâkat sayı çözümleyici ile)
-- **Ta'lîk / Nesta'lîk** (şer'iyye sicilleri, fetva, kadı ilâmı)
-- **Nesih** (hatt-ı hümâyûn, vakfiye, yazma eserler)
-- **Matbu** (19.–20. yüzyıl Osmanlı gazete, mecmua, kitap ve resmî formları)
-- **Karma hatlı belgeler** (ana metin, üst buyruldu, derkenar ve mühür ayrı etiketlenerek)
-
 ## Kimler Kullanabilir?
 
 Tarihçiler, arşiv araştırmacıları, ilahiyat/edebiyat öğrencileri, soy ağacı/tapu kaydı inceleyenler ve Osmanlıca belge okumak isteyen herkes.
