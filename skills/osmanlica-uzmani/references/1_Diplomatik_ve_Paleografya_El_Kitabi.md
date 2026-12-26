@@ -194,3 +194,15 @@ Kullanıcı bir Osmanlıca belge görseli (PNG/JPG/PDF) paylaştığında veya b
    - **Satır Satır Orijinal İmlâ (istenirse) ve Tam Transkripsiyon (Çeviriyazı)**
    - **Günümüz Türkçesine Sadeleştirilmiş Anlamı**
    - **Belgede Geçen Önemli Kelime ve Terimler Sözlüğü**
+
+---
+
+## Arşiv Belge Türleri Hızlı Okuma Şablonları
+
+- **Arz-ı Hâl / İstida (Rik'a):** `Hû` → Hitap (`Huzûr-ı Âlî...`) → `Ma'rûz-ı çâker-i kemîneleridir ki` → Talep → `ol bâbda emr ü fermân...` → İmza/mühür.
+- **Temessük / Hüccet (Ta'lîk / Rik'a):** `Bâis-i nemîka budur ki` / `Sebeb-i tahrîr-i hurûf oldur ki` → Hudut (`bir taraftan...`) → Tasarruf/bedel → Tarih → `Şühûdü'l-hâl`.
+- **Evlenme İzni / İzinnâme:** Kadı hitabı → Gelin/damat künyesi → `mâni'-i şer'îsi yoğise` → `mehr-i müeccel/muaccel` → Vekiller ve şahitler → Akd tarihi.
+- **Nüfus Tezkeresi / Tapu Senedi:** Matbu tablo alanlarını önce başlık satırlarıyla eşleştir, el yazısı sütunları satır satır oku.
+- **Berat-ı Âlîşân (Divânî):** Tuğra → `Nişân-ı şerîf` → Tevcih/cihet/vakıf şartı → `alâmet-i şerîfeme i'timâd kılalar` → `tahrîren fî...`.
+- **Ferman & Hatt-ı Hümâyûn:** Beyaz üzerine hatt-ı hümâyûn ile telhis/arz üzeri onay (`Manzûrum olmuştur`, `Mûcebince...`) ve kalem derkenarlarını ayrı bölgeler olarak etiketle.
+- **Vakfiye & Kadı Sicili:** `mahfil-i kazâda`, `vakf-ı mezbûr`, `ikrâr ve i'tirâf`, `gıbbe's-süâl`, `şühûdü'l-hâl`.

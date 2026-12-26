@@ -1,6 +1,6 @@
 {
-  "version": "2.4.0",
-  "description": "Osmanlı hat türlerine özel en sık karıştırılan harf birleşimleri (ligatürler) ve paleografik dikkat kartları.",
+  "version": "2.5.0",
+  "description": "Osmanlı hat türlerine özel harf biçim özellikleri, en sık karıştırılan harf birleşimleri (ligatürler), belge türü eşleştirmeleri ve paleografik dikkat kartları.",
   "scripts": {
     "rika": {
       "ad": "Rik'a",
@@ -10,8 +10,24 @@
         "س/ش dişsiz düz çekme çizgi olarak yazılır; şın üç noktası ters açı (^) veya kısa çizgi olur.",
         "پ/چ/ژ/گ üç noktası ters şapka (^), çatal çizgi veya kısa tek çizgi biçiminde birleşir.",
         "ف/ق son noktaları kuyruğun bükümüne kaynaşır; ق iki noktası yatay kısa çizgi olur.",
-        "ل/م ve ک/م başları hızlı çekimde üst üste biner; لم ile كم bağlamdan ayrılmalıdır."
-      ]
+        "ل/م ve ک/م başları hızlı çekimde üst üste biner; لم ile كم bağlamdan ayrılmalıdır.",
+        "Kelime sonundaki ه/ة yuvarlak gözü küçülüp noktaya veya kısa çizgiye yaklaşır; ت ile karışabilir."
+      ],
+      "harf_bicim_notlari": {
+        "b_t_s_n_y": "Başta ve ortada kısa diş; sonda ن çengeli noktayı içine alır, ث üç noktası ters açı (^) olur.",
+        "c_h_h": "Başta eğimli kanca, ortada birbirinin üstüne binen dar kavisler; ج/چ/خ noktaları tek çizgiye indirgenebilir.",
+        "d_z": "Küçük, köşeli ve dik kırılmayla çizilir; hızlı yazıda ر/ز ile boy farkı azalır.",
+        "r_z": "Kısa ve yatık yay; ز/ژ noktaları gövde üstünde çizgi veya şapka olarak kaynaşır.",
+        "s_sh": "Çoğunlukla dişsiz düz yatay çizgi; ش üç noktası kuyruk üstünde eğik çizgi veya şapkadır.",
+        "sad_dad": "Küçük, kapalı oval göz ve kısa kuyruk; ض noktası kuyruğa yaklaşabilir.",
+        "ti_zi": "Düz dikey çizgi ve dar kapalı göz; dik çizgi bazen önceki harfle bitişik görünür.",
+        "ayn_gayn": "Başta dar çengel, ortada kapalı üçgen/dolu göz; hızlı çekimde ف/ق ile karışır.",
+        "fe_kaf": "Gözleri dolu nokta gibidir; son ق iki noktası kuyruk ucuna çengel olarak eklenir.",
+        "kef_gef": "Başta kısa dik çizgi + şapka çizgisi; sonde س/ل benzeri çanak ve ters kanca yapabilir.",
+        "lam_mim_he_vav": "ل ve م birbirinin üstüne istiflenir; ه gözü tek noktaya inebilir, و kuyruğu kısadır."
+      },
+      "tipik_ligaturler": ["لم", "كم", "بر", "بن", "فى", "اولوب", "ايدوب", "اولمغله", "ايله"],
+      "yaygin_belge_turleri": ["Arzuhal", "Tezkire", "Tahrirat", "Mazbata", "Müzekkire", "Nüfus ve Evlenme Kayıtları"]
     },
     "divani": {
       "ad": "Divânî / Celî Divânî",
@@ -20,8 +36,24 @@
         "ا، د، ذ، ر، ز، و harfleri normalde birleşmediği hâlde sonraki harfe yapıştırılabilir (gayr-ı muttasılın ittisali).",
         "ب/ت/ن/ی ve س/ش dişleri sıkıştığında uzun dalgalı çizgiye döner.",
         "ک/گ başlıkları uzun yay gibi uzar; üst harfle çarpışabilir.",
-        "İç içe binen kelimelerde üst satırın kuyruğu alt satırın noktası gibi okunmamalıdır (`poligon_maske=True` kullanın)."
-      ]
+        "İç içe binen kelimelerde üst satırın kuyruğu alt satırın noktası gibi okunmamalıdır (`poligon_maske=True` kullanın).",
+        "Satır sonundaki dikey kıvrılma nedeniyle son kelimeler üst satırın gövdesine doğru yükselir."
+      ],
+      "harf_bicim_notlari": {
+        "b_t_s_n_y": "Yumuşak eğimli, uzun ve kıvrak çanaklar; birden fazla diş üst üste akıcı yay oluşturur.",
+        "c_h_h": "Geniş yuvarlak karınlı ve geriye dönen uzun kuyruklu biçim.",
+        "d_z": "Alttan kıvrılarak sonraki harfe bağlanabilir; و ve ر ile kolay karışır.",
+        "r_z": "Derin kavisli ve ucu yukarı kıvrık; çoğu kez sonraki harfe bitişik çekilir.",
+        "s_sh": "Dişleri belirgin olmadan dalgalı uzatma şeklinde akıtılır.",
+        "sad_dad": "İri, badem biçimli göz ve uzun kıvrık çanak.",
+        "ti_zi": "Uzun eğimli dikey çizgi, satırın yüksekliğine göre geriye yatar.",
+        "ayn_gayn": "Ortada ve sonda kapalı kıvrımlı baş, derin kavisli kuyruk.",
+        "fe_kaf": "Gözler yuvarlak ve akıcı; sonda ق noktaları çanak içine saklanabilir.",
+        "kef_gef": "Çok uzun eğik keşîde/baş çizgisi; satır boyunca üstten uzanır.",
+        "lam_mim_he_vav": "ل ve و kuyrukları sonraki harfe köprü gibi bağlanır; م gözü küçülüp aşağı sarkar."
+      },
+      "tipik_ligaturler": ["ال", "بر", "در", "في", "اولور", "بيوردم", "حكم", "اولنان"],
+      "yaygin_belge_turleri": ["Ferman", "Berat", "Hüküm", "Buyruldu", "Mühimme ve Ahkâm Kayıtları"]
     },
     "siyakat": {
       "ad": "Siyâkat",
@@ -30,8 +62,24 @@
         "Harflerin noktaları neredeyse tamamen düşer; yalnızca rasm iskeleti + maliye/tahrir kalıbı ile okunur.",
         "Çanaklı harflerin (ن، س، ش، ص، ق، ی) kuyrukları kesik/küt bırakılır.",
         "Sayı ifadeleri Siyâkat rakamlarıdır; mutlaka `siyakat_coz` ile sağdan sola çözün.",
-        "Sık geçen kısaltmalar (قریه، محله، حاصل، مزبوره، عادت، رسم) tahrir bağlamından doğrulanır."
-      ]
+        "Sık geçen kısaltmalar (قریه، محله، حاصل، مزبوره، عادت، رسم) tahrir bağlamından doğrulanır.",
+        "Başlangıç ve bitiş harflerindeki köşeli kırılmalar nedeniyle ب/ت/ن/ی ve د/ر sık karışır."
+      ],
+      "harf_bicim_notlari": {
+        "b_t_s_n_y": "Köşeli, noktasız kısa dikey çentikler; kelime sonunda kuyruk küt kesilir.",
+        "c_h_h": "Keskin açılı, daralıp sağa/sola kırılan gövde; çoğu zaman tek vuruşta çekilir.",
+        "d_z": "Kısa kesik çizgi veya dik açı; sonraki harfe bitişik gibi durabilir.",
+        "r_z": "İnce, köşeli küçük kanca; çoğunlukla د ve ن ile karıştırılır.",
+        "s_sh": "Dişleri kaybolup tek yatay veya dalgalı kırık çizgiye dönüşür.",
+        "sad_dad": "Dar, yatay badem göz; dişsiz ve kesik çanaklı.",
+        "ti_zi": "Kısa dik çizgi, yatık oval göz; maliye terimlerinde kalıplaşmış şekiller alır.",
+        "ayn_gayn": "Küçük, keskin ve kapalı düğüm; ف/ق ile ayırt etmek bağlam gerektirir.",
+        "fe_kaf": "Noktasız kapalı yuvarlak baş; sonda kuyruk yukarı kırılır.",
+        "kef_gef": "Kısa ve dik kırıklı gövde; م ve ل ile dar boşlukta sıkışır.",
+        "lam_mim_he_vav": "Kısa dikey inişler; و başı küçülüp düğüm gibi kalır."
+      },
+      "tipik_ligaturler": ["منه", "يكون", "حاصل", "قريه", "محله", "عن", "فى", "رسم"],
+      "yaygin_belge_turleri": ["Tapu Tahrir Defteri", "Rûznâmçe", "Muhasebe ve Maliye İcmalleri", "Evkaf Defterleri"]
     },
     "talik": {
       "ad": "Ta'lîk / Nesta'lîk",
@@ -40,17 +88,49 @@
         "س/ش çoğunlukla dişsiz, akıcı uzun yay şeklindedir.",
         "ف/ق ve ه/م gözleri çok küçülür veya tamamen kapanabilir (körelme).",
         "Üst üste istiflenen kelimelerde okuma sırası sağ-üstten sol-alta doğrudur.",
-        "د/ر/و ve ب/ی uçları sivri ve ince çekildiğinden nokta kaymaları sıktır."
-      ]
+        "د/ر/و ve ب/ی uçları sivri ve ince çekildiğinden nokta kaymaları sıktır.",
+        "Sonda gelen ک/گ ve ل kuyrukları geniş kavisle aşağıdaki kelimenin üstünü örter."
+      ],
+      "harf_bicim_notlari": {
+        "b_t_s_n_y": "İnce, akıcı eğimli başlangıç; sonda derin yuvarlak çanak ve ters eğimli ی kuyruğu.",
+        "c_h_h": "İnce boyunlu, geniş ama zarif oval çanak.",
+        "d_z": "İnce üst çıkış ve sivri uçlu alt dönüş; ر ile açı farkına dikkat edilir.",
+        "r_z": "Sivri uçlu kısa yay; yatay çizgi altına hafif iner.",
+        "s_sh": "Dişsiz uzun yay (keşîde) çok yaygındır.",
+        "sad_dad": "İnce çekilmiş uzun badem göz ve akıcı derin çanak.",
+        "ti_zi": "Hafif sola yatık dikey sap ve küçük oval göz.",
+        "ayn_gayn": "Ortada ve sonda sivri üçgen/kapalı göz, zarif yuvarlak iniş.",
+        "fe_kaf": "Küçük, çoğu kez dolu yuvarlak baş; ف yatay, ق derin çanaklıdır.",
+        "kef_gef": "Zarif eğimli keşîde çizgisi; üstteki ince çizgi bazen soluklaşır.",
+        "lam_mim_he_vav": "م gözü küçücük kapalı nokta; ه başı iki gözlü veya ters damla biçimindedir."
+      },
+      "tipik_ligaturler": ["در", "بر", "لا", "لم", "به", "است", "كه", "شد"],
+      "yaygin_belge_turleri": ["Şer'iyye Sicili", "Fetva", "Kadı İlâmı", "Vakfiye", "Edebî Metinler ve Kitâbeler"]
     },
     "nesih": {
-      "ad": "Nesih / Sülüs",
+      "ad": "Nesih",
       "egim_yonu": "Yatay ve dengeli taban çizgisi; harfler ve noktalar görece açık seçiktir",
       "kritik_karisikliklar": [
         "Klasik Arapça/Osmanlıca imlâda harekeler veya süs işaretleri nokta sanılmamalıdır.",
         "د/ذ/ر/ز/و harflerinin alt kıvrımları birbirine yaklaşır.",
-        "ط/ظ ve ص/ض gövdeleri açık yazılır ancak mürekkep kusması gözleri doldurabilir."
-      ]
+        "ط/ظ ve ص/ض gövdeleri açık yazılır ancak mürekkep kusması gözleri doldurabilir.",
+        "ف/ق ve ع/غ küçük boyda yazıldığında mürekkep dağılması yüzünden birbirine yaklaşır."
+      ],
+      "harf_bicim_notlari": {
+        "b_t_s_n_y": "Dengeli ve net dişler; noktalar tek tek yuvarlak veya eşkenar dörtgen.",
+        "c_h_h": "Açık ve düzenli eğimli baş, dengeli çanak.",
+        "d_z": "Yatık kavis ve kısa düz taban; ر'den belirgin dirseğiyle ayrılır.",
+        "r_z": "Taban çizgisinin altına sarkan zarif kavis.",
+        "s_sh": "Üç diş net olarak ayrılır; keşîdeli kullanımda uzun düz çekme görülür.",
+        "sad_dad": "Açık oval göz ve belirgin küçük diş + derin çanak.",
+        "ti_zi": "Düz dikey elif gövdesi ve net yatay göz.",
+        "ayn_gayn": "Başta açık ağız, ortada üçgen veya dolu göz.",
+        "fe_kaf": "Boyunlu küçük yuvarlak baş; ف yatay, ق yuvarlak çanaklıdır.",
+        "kef_gef": "Düzenli şapka çizgisi ve belirgin taban açısı.",
+        "lam_mim_he_vav": "Tüm gözler ve çanaklar net; م altı düz veya hafif eğimli iner."
+      },
+      "tipik_ligaturler": ["لا", "في", "من", "على", "بن", "عن"],
+      "yaygin_belge_turleri": ["Hatt-ı Hümâyûn", "Vakfiye", "Yazma Kitaplar", "Resmî Mektuplar"]
     },
     "matbu": {
       "ad": "Matbu (Baskı / Taş Baskı)",
@@ -58,8 +138,118 @@
       "kritik_karisikliklar": [
         "Eski matbaa klişelerinde kırık nokta nedeniyle ن↔ت, ب↔پ, ز↔ر, ف↔ق karışabilir.",
         "Taş baskıda (litografya) harfler yer yer Rik'a/Nesih karışımı el yazısı ligatürü taşır.",
-        "Çift sütunlu veya dipnotlu sayfalarda `sutun_algila=True` ile sütun ayrımını kontrol edin."
-      ]
+        "Çift sütunlu veya dipnotlu sayfalarda `sutun_algila=True` ile sütun ayrımını kontrol edin.",
+        "Aşınmış kurşun hurufatta ج/چ ve ص/ض/ط/ظ gözleri siyahlaşıp kapanabilir."
+      ],
+      "harf_bicim_notlari": {
+        "b_t_s_n_y": "Standart diş ve nokta; baskı aşınmasında çift/üçlü noktalar silinip tek leke gibi görünebilir.",
+        "c_h_h": "Düzenli matbaa kalıbı; iç noktalar mürekkep dolmasında kaybolabilir.",
+        "d_z": "Sabit dikey-yatay açı; nokta kaymasında د↔ذ ve ر↔ز karışır.",
+        "r_z": "Eşit boy kavis; kırık uçlarda ن/د parçasına benzeyebilir.",
+        "s_sh": "Düzenli üç diş; taş baskıda yer yer dişsiz akış görülür.",
+        "sad_dad": "Kalın oval göz; baskı koyulaşınca içi dolar.",
+        "ti_zi": "Düz ve uzun dikey gövde; kırık şapkalı üst çizgi karışıklık yapabilir.",
+        "ayn_gayn": "Küçük punto baskılarda göz tamamen kararır; ف/ق ile karışabilir.",
+        "fe_kaf": "Boyun ve nokta sayısı esas ayırt edicidir; aşınmada ikisi birleşebilir.",
+        "kef_gef": "Gef çizgisi çoğu matbu eserde basılmaz, bağlamdan okunur.",
+        "lam_mim_he_vav": "Düzenli boşluklar; ince puntiyle ة/ه noktaları silikleşebilir."
+      },
+      "tipik_ligaturler": ["لا", "في", "لم", "كم", "به"],
+      "yaygin_belge_turleri": ["Gazete ve Mecmua", "Nizamname ve Kanunname", "Tapu ve İlân Formları", "Matbu Kitaplar"]
+    },
+    "divani_celi": {
+      "ad": "Celî Divânî",
+      "egim_yonu": "İstifli, süslemeli ve yoğun; satır araları hareke ve tezhib işaretleriyle doludur",
+      "kritik_karisikliklar": [
+        "Yoğun süsleme işaretleri (tırnak, şedde benzeri küçük yaylar, hareke ve nokta grupları) gerçek harf noktalarıyla karıştırılmamalıdır.",
+        "Üst üste istiflenen kelimelerde okuma sırası aşağıdan yukarı ve sağdan sola takip edilmelidir.",
+        "Gayr-ı muttasıl harflerin (ا، د، ر، و) birbirine bağlanması sıktır."
+      ],
+      "harf_bicim_notlari": {
+        "b_t_s_n_y": "İri, kıvrımlı ve yüksek çıkışlı çanaklar; noktalar küme hâlinde dizilir.",
+        "c_h_h": "Geniş gövde ve uzun süslemeli kuyruk.",
+        "d_z": "İstif içinde kıvrılıp üst veya alt harfe sarılabilir.",
+        "r_z": "Uzun, derin ve ucu yukarı kıvrılan yay.",
+        "s_sh": "Dişli veya uzun dalgalı keşîdeli gövde.",
+        "sad_dad": "İri badem göz ve geniş çanak.",
+        "ti_zi": "Uzun, kavisli elif gövdesi.",
+        "ayn_gayn": "Kapalı veya yarı açık süslü baş, derin dönüş.",
+        "fe_kaf": "Geniş gözlü baş, yoğun noktalama.",
+        "kef_gef": "İstifin üstünü saran çok uzun keşîde.",
+        "lam_mim_he_vav": "Kuyruklar dekoratif biçimde birbirine örülür."
+      },
+      "tipik_ligaturler": ["لا", "ال", "في", "بن", "على"],
+      "yaygin_belge_turleri": ["Nâme-i Hümâyûn", "Ferman", "Berat", "Menşur", "Ahidnâme"]
+    },
+    "sulus": {
+      "ad": "Sülüs",
+      "egim_yonu": "Anıtsal, akıcı ve dengeli; istifli kullanımda hareke ve süs işaretleri yoğundur",
+      "kritik_karisikliklar": [
+        "İstifli kitâbe ve levhalarda okuma sırası her zaman düz soldan sağa değil, aşağıdan yukarı blok blok ilerler.",
+        "Süsleme amacıyla eklenen tirfil, tırnak ve harekeler harf noktası sanılmamalıdır.",
+        "İçi içe geçmiş uzun elif ve lam gövdeleri farklı kelimelere ait olabilir."
+      ],
+      "harf_bicim_notlari": {
+        "b_t_s_n_y": "Geniş ve dengeli çanaklar, tırnaklı başlangıç.",
+        "c_h_h": "Büyük ve akıcı oval kavis.",
+        "d_z": "Geniş kıvrımlı, belirgin üst gövdeli.",
+        "r_z": "Uzun ve zarif kavis; mürsel (açık) veya müdgam (toplu).",
+        "s_sh": "Üç diş net veya uzun keşîdeli düz çizgi.",
+        "sad_dad": "Büyük, açık ve dengeli oval göz.",
+        "ti_zi": "Uzun zülfeli dikey sap.",
+        "ayn_gayn": "Açık ve geniş çanak, başta belirgin kaş.",
+        "fe_kaf": "İri, açık göz ve uzun kuyruk.",
+        "kef_gef": "Büyük ve kıvrak şapka çizgisi.",
+        "lam_mim_he_vav": "Dolgun ve zülfeli dikeyler; boşluklar dengeli doldurulur."
+      },
+      "tipik_ligaturler": ["لا", "في", "الله", "بن", "على"],
+      "yaygin_belge_turleri": ["Cami ve Çeşme Kitâbeleri", "Mezar Taşı", "Hüsn-i Hat Levhaları", "Başlıklar"]
+    },
+    "icazet": {
+      "ad": "İcâzet (Tevkî')",
+      "egim_yonu": "Sülüs ve Nesih karışımı; harfler sıkışık ve birbirine akıcı biçimde bağlanır",
+      "kritik_karisikliklar": [
+        "Normalde birleşmeyen harfler (ا، د، ر، و) birbirine köprüyle bağlanabilir.",
+        "İmza ve icâzet ibarelerinde harf boyutları aniden küçülüp büyüyebilir."
+      ],
+      "harf_bicim_notlari": {
+        "b_t_s_n_y": "Sülüs kadar iri olmayan ama akıcı birleşen çanaklar.",
+        "c_h_h": "Küçülmüş ama net eğimli gövde.",
+        "d_z": "Çoğunlukla sonraki harfe bitişik kısa kavis.",
+        "r_z": "İnce ve hızlı çekilmiş yay.",
+        "s_sh": "Daraltılmış dişler veya düz çizgi.",
+        "sad_dad": "Küçük kapalı oval göz.",
+        "ti_zi": "Hafif yatık dikey çizgi.",
+        "ayn_gayn": "Sıkışık, çoğu kez kapalı orta göz.",
+        "fe_kaf": "Küçük yuvarlak baş, kuyruklar akıcı bağlanır.",
+        "kef_gef": "Kıvrak üst şapka çizgisi.",
+        "lam_mim_he_vav": "و ve ر harfleri birbirine eklenebilir."
+      },
+      "tipik_ligaturler": ["اجازه", "كتبه", "غفرله", "سنه"],
+      "yaygin_belge_turleri": ["İcâzetnâme", "Hattat Ketebeleri", "Vakfiye ve Kitap İmzaları"]
+    },
+    "kufi": {
+      "ad": "Kûfî",
+      "egim_yonu": "Geometrik, köşeli, dikey ve yatay eksenli; çoğu tarihsel örnekte noktasız ve harekesizdir",
+      "kritik_karisikliklar": [
+        "Noktaların tamamen yokluğu nedeniyle benzer gövdeler (ب/ت/ث/ن/ی, ج/ح/خ, د/ذ, ر/ز, ف/ق) yalnızca bağlamdan ayrılır.",
+        "Geometrik süslemeler (örgülü/çiçekli Kûfî) harf uzantısı sanılmamalıdır."
+      ],
+      "harf_bicim_notlari": {
+        "b_t_s_n_y": "Dik açılı kısa çizgiler; çoğu zaman noktasızdır.",
+        "c_h_h": "Köşeli üçgen veya yatay kırık gövde.",
+        "d_z": "Dik açılı Z veya köşeli karemsi kıvrım.",
+        "r_z": "Kısa dikey iniş ve yatay uzantı.",
+        "s_sh": "Eşit aralıklı dikey geometrik dişler.",
+        "sad_dad": "Yatay dikdörtgenimsi göz.",
+        "ti_zi": "Dikdörtgen göz ve uzun dikey sap.",
+        "ayn_gayn": "Köşeli üçgen veya yarım daire göz.",
+        "fe_kaf": "Yuvarlak veya kare düğüm baş.",
+        "kef_gef": "Keskin sağa dönüşlü uzun taban.",
+        "lam_mim_he_vav": "Dikeyler eşit kalınlıkta; م geometrik daire veya kare."
+      },
+      "tipik_ligaturler": ["لا", "الله", "بن", "في"],
+      "yaygin_belge_turleri": ["Erken Dönem Kitâbeler", "Sikkeler", "Mimari Süslemeler", "Kitap Başlıkları"]
     }
   }
 }
