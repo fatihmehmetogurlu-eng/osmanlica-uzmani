@@ -18,25 +18,29 @@
 - **Academic honesty:** Marks unreadable words as `[okunamadı]`, provides alternative readings, separates Transcription / Modern Turkish / Historical Notes, and links optional extended dictionary lookups to the official free Kubbealtı Lugatı (`https://lugatim.com/s/<word>`) without scraping.
 - **Licensing:** Software code is MIT-licensed ([LICENSE](LICENSE)). The Release database is governed by its component open-data licenses, including **CC BY-NC 4.0 (Non-Commercial)** for Ottoman Gazetteer and BUCOLIN HisTR place/entity entries — see [LICENSE_NOTICES.md](LICENSE_NOTICES.md).
 
-## Kraken Usage Strategy & Academic Roadmap
+## Sample Analysis Report (`ornekler/`)
 
-1. **OpenCV remains the default engine:** OpenCV is kept as the default image-processing and line-segmentation backend.
-2. **Kraken is an optional advanced option:** Kraken is not a mandatory dependency; when it is not installed, the suite continues working with OpenCV. When installed, Kraken is recommended as an advanced academic line-segmentation option particularly for:
-   - Rik'a, Divanî, and Ta'lîk manuscripts
-   - Curved and closely spaced lines
-   - Dense and complex text layouts
-   - Multi-column documents
-   - Faded and worn documents
-3. **Comparative verification:** When needed, Kraken and OpenCV line-detection outputs should be compared. Higher accuracy must never be claimed solely because Kraken was used.
-4. **Current scope limitation:** In the current integration, Kraken performs **line segmentation only**; automatic Ottoman Turkish HTR reading has not been developed yet.
-5. **Target architecture for future advanced academic reading mode:**
+A real Ottoman archival document facsimile and its **4-page full academic transcription and analysis report** are included in [`ornekler/`](ornekler/):
+
+- **Original Document (Facsimile):** [`ornekler/Y.A.RES.00083.00078.001.jpg`](ornekler/Y.A.RES.00083.00078.001.jpg)
+- **4-Page Full Analysis Report (PDF):** [`ornekler/Y.A.RES.00083.00078.001_cozumleme_raporu.pdf`](ornekler/Y.A.RES.00083.00078.001_cozumleme_raporu.pdf)
+- **More Examples:** [`ornekler/README.md`](ornekler/README.md) · [`docs/ORNEK_KULLANIM.md`](docs/ORNEK_KULLANIM.md)
+
+## Kraken, Local HTR & Neural LM Strategy
+
+1. **OpenCV remains the default engine:** OpenCV and the local lexicon/rasm verifier keep the core installation lightweight, fast, and fully offline.
+2. **Why Kraken, local HTR, and Helsinki neural LMs are optional:**
+   - **License separation:** Code is MIT-licensed, while the optional Helsinki models (`ota-roberta-base`, `ota-roberta-base-kadisicilleri`, `ota-mdeberta-v3-base-ner`) are **CC BY-NC 4.0** (non-commercial academic use).
+   - **Lightweight core:** PyTorch, Transformers, Kraken, and model weights require several GB of disk/RAM and are isolated in an optional `.venv_htr` (`requirements-htr.txt`).
+   - **Visual-evidence priority:** Core reading and rasm verification work without external ML layers; neural models provide optional advisory signals only.
+3. **Kraken scope (v3.0.0):** When installed in `.venv_htr`, Kraken provides advanced line segmentation/polygon masking (especially for Rik'a, Divanî, Ta'lîk, curved/dense, multi-column, or faded documents) as well as optional local HTR via `satir_htr_oku` alongside `OttomanNLP/Azra-1-Mini-0.8b`.
+4. **Target architecture:**
    ```text
-   OpenCV + Kraken + Ottoman Turkish HTR model + user's GPT/Gemini/Claude model + our dictionary and rasm verification engine
+   OpenCV + Kraken + Ottoman Turkish HTR model + user's GPT/Gemini/Claude model + dictionary, rasm, and optional neural verification
    ```
-6. **Next development milestones:**
-   - Evaluate open-licensed Ottoman Turkish HTR models
-   - Assess feasibility of training our own Ottoman Turkish HTR model
-   - Plan separate Kraken performance benchmarks for MacBook M1, Raspberry Pi 5, and Oracle VPS
+5. **Next milestones (v3.1+):**
+   - Expand expert-verified, document-disjoint multi-script benchmarks (CER/WER)
+   - Evaluate fine-tuning open-licensed Ottoman Turkish HTR models on curated archival datasets
 
 ## Quick Installation (macOS, Linux, Raspberry Pi, Windows)
 

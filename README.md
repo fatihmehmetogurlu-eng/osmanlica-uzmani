@@ -88,29 +88,36 @@ Belge görselinizi (`WEBP`, `JPG`, `PNG`) veya `PDF` dosyanızı yapay zekâ soh
 
 > **Uzun, silik veya sıkışık belgeler için önemli ipucu:** Görseli yalnızca sohbete sürüklemek yerine belgenin bilgisayarınızdaki **yerel dosya yolunu** paylaşmanız özellikle önerilir (ör. `/Users/.../Desktop/belge.webp`). Böylece görsel sohbet arayüzünde küçültülmeden tam çözünürlükte işlenir; `belge_hazirla` ve `satir_bol` araçları Sauvola kâğıt temizleme, eğri satır düzleştirme ve satır satır kesit büyütme uygulayarak en yüksek okuma kalitesini sağlar. *(macOS Finder'da dosyanın üzerine sağ tıklayıp `Option (⌥)` tuşuna basılı tutarak **"Yol Adı Olarak Kopyala"** seçeneğini kullanabilirsiniz.)*
 
-Daha fazla örnek için: [docs/ORNEK_KULLANIM.md](docs/ORNEK_KULLANIM.md)
+## Örnek Çözümleme Raporu (`ornekler/`)
+
+Gerçek bir Osmanlı arşiv belgesinin tıpkıbasımı ve sistemin ürettiği **4 sayfalık akademik çözümleme ve latinizasyon raporu** [`ornekler/`](ornekler/) klasöründe yer almaktadır:
+
+<p align="center">
+  <img src="ornekler/Y.A.RES.00083.00078.001.jpg" width="320" alt="Y.A.RES.00083.00078.001 — Sadâret Tezkiresi">
+</p>
+
+- **Orijinal Belge (Tıpkıbasım):** [`ornekler/Y.A.RES.00083.00078.001.jpg`](ornekler/Y.A.RES.00083.00078.001.jpg)
+- **4 Sayfalık Tam Çözümleme Raporu (PDF):** [`ornekler/Y.A.RES.00083.00078.001_cozumleme_raporu.pdf`](ornekler/Y.A.RES.00083.00078.001_cozumleme_raporu.pdf)
+- **Diğer Örnekler ve Hızlı Doğrulama:** [`ornekler/README.md`](ornekler/README.md) · [`docs/ORNEK_KULLANIM.md`](docs/ORNEK_KULLANIM.md)
 
 ---
 
-## Kraken Kullanım Stratejisi ve Gelişmiş Akademik Yol Haritası
+## Kraken, HTR ve Sinirsel Dil Modeli Stratejisi
 
-1. **Varsayılan Motor OpenCV’dir:** OpenCV varsayılan görüntü işleme ve satır bölütleme motoru olarak korunur.
-2. **Kraken İsteğe Bağlı Gelişmiş Seçenektir:** Kraken zorunlu bağımlılık değildir; kurulu değilse sistem OpenCV ile sorunsuz çalışmaya devam eder. Kurulu olduğunda özellikle şu belgelerde gelişmiş akademik satır bölütleme seçeneği olarak tavsiye edilir:
-   - Rik'a, Divanî ve Ta'lîk el yazmaları
-   - Eğri ve birbirine yaklaşan satırlar
-   - Sıkışık ve karmaşık metin düzenleri
-   - Çok sütunlu belgeler
-   - Silik ve yıpranmış belgeler
-3. **Karşılaştırmalı Doğrulama İlkesi:** Kraken ve OpenCV’nin satır tespit sonuçları gerektiğinde karşılaştırılır. Yalnızca Kraken kullanıldığı için otomatik olarak daha doğru sonuç alındığı iddia edilmez.
-4. **HTR ve Gizlilik Notu:** v2.8.0+ ile Kraken ve `OttomanNLP/Azra-1-Mini-0.8b` isteğe bağlı `.venv_htr` (`requirements-htr.txt`) ortamında `satir_htr_oku` aracıyla yerel HTR olarak kullanılabilir. Yerel `feedback.db` ve `crops/` kesitleri yalnızca bilgisayarınızda tutulur (`uzman_onayi` varsayılan olarak `false`'tur); hassas arşiv görselleri `delete_correction()` / `purge_unapproved()` ile temizlenebilir.
-5. **Gelecek Hedef Mimari (Gelişmiş Akademik Okuma Modu):**
+1. **Varsayılan Motor OpenCV’dir:** OpenCV ve yerel sözlük/rasm motoru çekirdek kurulumda hafif, hızlı ve tamamen çevrimdışı çalışır.
+2. **Kraken, Yerel HTR ve Helsinki Sinirsel LM Neden İsteğe Bağlıdır?**
+   - **Lisans ayrımı:** Proje kodu MIT lisanslıdır; isteğe bağlı Helsinki Üniversitesi modelleri (`ota-roberta-base`, `ota-roberta-base-kadisicilleri`, `ota-mdeberta-v3-base-ner`) **CC BY-NC 4.0** (ticari olmayan akademik kullanım) lisanslıdır.
+   - **Hafif çekirdek kurulum:** PyTorch, Transformers, Kraken ve model ağırlıkları birkaç GB disk/bellek gerektirir; bu nedenle yalnızca izole `.venv_htr` (`requirements-htr.txt`) ortamında isteğe bağlı olarak kurulur.
+   - **Görsel-kanıt önceliği:** Çekirdek okuma ve rasm doğrulaması haricî ML katmanı olmadan da sorunsuz çalışır; sinirsel modeller yalnızca ek doğrulama sinyali olarak kullanılır.
+3. **Kraken Kullanım Alanları:** Kurulu olduğunda özellikle Rik'a, Divanî ve Ta'lîk el yazmaları, eğri/sıkışık satırlar, çok sütunlu veya silik belgelerde gelişmiş satır bölütleme ve poligon maskeleme seçeneği sunar. OpenCV ve Kraken çıktıları gerektiğinde karşılaştırılarak doğrulanır.
+4. **Yerel HTR ve Gizlilik Notu:** v3.0.0 ile Kraken ve `OttomanNLP/Azra-1-Mini-0.8b` isteğe bağlı `.venv_htr` (`requirements-htr.txt`) ortamında `satir_htr_oku` aracıyla yerel HTR olarak kullanılabilir. Yerel `feedback.db` ve `crops/` kesitleri yalnızca bilgisayarınızda tutulur (`uzman_onayi` varsayılan olarak `false`'tur); hassas arşiv görselleri `delete_correction()` / `purge_unapproved()` ile temizlenebilir.
+5. **Hedef Mimari (Gelişmiş Akademik Okuma Modu):**
    ```text
-   OpenCV + Kraken + Osmanlıca HTR modeli + kullanıcının GPT/Gemini/Claude modeli + kendi sözlük ve rasm doğrulama motorumuz
+   OpenCV + Kraken + Osmanlıca HTR modeli + kullanıcının GPT/Gemini/Claude modeli + sözlük, rasm ve isteğe bağlı sinirsel doğrulama
    ```
-6. **Sonraki Geliştirme Aşamaları:**
-   - Açık lisanslı Osmanlıca HTR modellerinin araştırılması
-   - Kendi Osmanlıca HTR modelimizi eğitme imkânının değerlendirilmesi
-   - MacBook M1, Raspberry Pi 5 ve Oracle VPS için Kraken performans testlerinin ayrı ayrı planlanması
+6. **Sonraki Geliştirme Hedefleri (v3.1+):**
+   - Uzman onaylı, belge/defter bazında ayrılmış çok hatlı kör kıyaslama (benchmark) setleriyle CER/WER ölçümlerinin genişletilmesi
+   - Doğrulanmış arşiv örnekleriyle açık lisanslı Osmanlıca HTR modellerinin ince ayar (fine-tuning) imkânlarının değerlendirilmesi
 
 ---
 
