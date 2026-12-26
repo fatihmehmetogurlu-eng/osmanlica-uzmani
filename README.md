@@ -57,6 +57,9 @@ python3 kurulum.py --client claude
 # Tüm desteklenen istemcilere birlikte kurulum
 python3 kurulum.py --client all
 
+# İsteğe bağlı .venv_htr (Azra HTR + Helsinki sinirsel LM, Python 3.10+) tüm istemcilerde çalışır:
+python3 kurulum.py --client codex --with-htr     # veya --client claude / antigravity / all
+
 # Çevrimdışı yerel veritabanı dosyasıyla kurulum
 python3 kurulum.py --db-source /yol/osmanlica_public_kb.db.gz
 ```

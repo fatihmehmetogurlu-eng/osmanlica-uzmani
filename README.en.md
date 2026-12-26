@@ -47,8 +47,8 @@ A real Ottoman archival document facsimile and its **4-page full academic transc
 ```bash
 python3 kurulum.py --client antigravity   # or --client codex / --client claude / --client all
 
-# Optional: also create isolated .venv_htr for Azra HTR + Helsinki neural LMs (Python 3.10+)
-python3 kurulum.py --client antigravity --with-htr
+# Optional: also create isolated .venv_htr for Azra HTR + Helsinki neural LMs (Python 3.10+; works with antigravity, codex, claude, and all)
+python3 kurulum.py --client antigravity --with-htr   # or --client codex / claude / all --with-htr
 ```
 
 - Creates an isolated `.venv` under `~/.osmanlica-uzmani/.venv` (never modifies system Python, no admin/sudo required).
