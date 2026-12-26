@@ -1,10 +1,10 @@
 ---
 name: osmanlica-uzmani
 description: Osmanlı Türkçesi arşiv belgeleri (Rik'a, Divanî, Siyâkat, Ta'lîk, Nesih, Matbu) okuma, akademik transkripsiyon, diplomatika, siyâkat sayı çözümleme, ebced, Hicrî/Rûmî takvim dönüşümü ve tarihsel tutarlılık doğrulama becerisi.
-version: "2.6.0"
+version: "2.6.0.1"
 ---
 
-# Osmanlıca Uzmanı (v2.6.0) — Akademik Okuma ve Doğrulama Becerisi
+# Osmanlıca Uzmanı (v2.6.0.1) — Akademik Okuma ve Doğrulama Becerisi
 
 Bu beceri, kullanıcının mevcut yapay zekâ modelini (ek ücretli API gerektirmeden) yerel Osmanlıca bilgi bankası (`data/osmanlica_public_kb.db`), görüntü işleme, rasm iskeleti, morfoloji, diplomatika, siyâkat, ebced ve takvim araçlarıyla birleştirerek Osmanlıca belgeleri disiplinli ve denetlenebilir biçimde okumak için tasarlanmıştır.
 
@@ -37,6 +37,11 @@ Kullanıcı bir Osmanlıca belge görseli veya PDF yüklediğinde:
    - `eksik_satirlar` / `kalan_satir_araligi` alanlarını kullanarak `satir_baslangic` ve `satir_bitis` parametreleriyle kalan bütün satırları al ve incele.
    - Yalnızca son sayfanın (ör. 7–9. satırlar) görüntülenmesi **tam okuma sayılmaz**; tüm satırların oturum içinde görülmesi zorunludur.
 4. **Güvenlik ve Gizlilik:** Belgeler izinsiz üçüncü taraf sunuculara gönderilmez. Görüntü okuma/yazma işlemleri izinli çalışma alanlarıyla (`OSMANLICA_ALLOWED_IMAGE_ROOTS` veya varsayılan güvenli kullanıcı klasörleri) sınırlıdır ve mevcut kullanıcı dosyalarının üzerine yazılmaz.
+
+### Kraken ve OpenCV Satır Bölütleme Politikası
+- **Varsayılan:** OpenCV varsayılan ve sıfır ek kurulum gerektiren satır bölütleme motorudur.
+- **İsteğe Bağlı Kraken (`backend="kraken"` veya `"auto"`):** Kraken zorunlu bağımlılık değildir; kurulu değilse `satir_bol` OpenCV ile çalışmaya devam eder. Kurulu olduğunda özellikle **Rik'a, Divanî ve Ta'lîk el yazmaları**, **eğri ve birbirine yaklaşan satırlar**, **sıkışık/karmaşık metin düzenleri**, **çok sütunlu belgeler** ve **silik/yıpranmış belgelerde** gelişmiş akademik satır bölütleme seçeneği olarak önerilir.
+- **Mevcut Sınır ve Karşılaştırma:** Mevcut entegrasyonda Kraken **yalnızca satır bölütleme** yapar (otomatik Osmanlıca HTR okuma henüz yoktur). Gerektiğinde Kraken ve OpenCV sonuçları karşılaştırılır; yalnızca Kraken kullanıldığı için daha doğru sonuç alındığı iddia edilmez.
 
 ---
 

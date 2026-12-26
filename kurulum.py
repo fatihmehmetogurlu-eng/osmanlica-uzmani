@@ -598,9 +598,28 @@ def _update_codex_toml_config(
     srv_esc = str(mcp_server_py).replace("\\", "\\\\")
     home_esc = str(install_home.resolve()).replace("\\", "\\\\")
     roots_esc = _default_allowed_image_roots(install_home).replace("\\", "\\\\")
+    prev_approval = None
+    m_prev = re.search(
+        rf"{re.escape(CODEX_BEGIN_MARKER)}(.*?){re.escape(CODEX_END_MARKER)}",
+        raw_text,
+        flags=re.S,
+    ) if "raw_text" in locals() else None
+    if m_prev is None and toml_path.is_file():
+        existing_raw = toml_path.read_text(encoding="utf-8")
+        m_prev = re.search(
+            rf"{re.escape(CODEX_BEGIN_MARKER)}(.*?){re.escape(CODEX_END_MARKER)}",
+            existing_raw,
+            flags=re.S,
+        )
+    if m_prev is not None:
+        m_ap = re.search(r'^\s*default_tools_approval_mode\s*=\s*"([^"]+)"', m_prev.group(1), flags=re.M)
+        if m_ap:
+            prev_approval = m_ap.group(1)
+    approval_line = f'default_tools_approval_mode = "{prev_approval}"\n' if prev_approval else ""
     block = (
         f"\n\n{CODEX_BEGIN_MARKER}\n"
         f"[mcp_servers.{MCP_SERVER_NAME}]\n"
+        f"{approval_line}"
         f'command = "{py_esc}"\n'
         f'args = ["{srv_esc}"]\n'
         f'env = {{ OSMANLICA_HOME = "{home_esc}", OSMANLICA_PROFILE = "public_local", OSMANLICA_PUBLIC_ONLY = "1", OSMANLICA_ALLOWED_IMAGE_ROOTS = "{roots_esc}" }}\n'
@@ -659,6 +678,27 @@ def _remove_from_mcp_config(mcp_config_path: Path, client: str = "antigravity") 
     return False
 
 
+def _resolve_real_python() -> str:
+    """Symlinkli uv/pyenv Python yerine ../lib/pythonX.Y yanındaki gerçek yorumlayıcıyı döndürür."""
+    return os.path.realpath(sys.executable)
+
+
+def _venv_is_healthy(venv_dir: Path) -> bool:
+    py_bin = _venv_python(venv_dir)
+    if not py_bin.is_file():
+        return False
+    try:
+        chk = subprocess.run(
+            [str(py_bin), "-c", "import encodings, sys; print(sys.prefix)"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return chk.returncode == 0
+    except Exception:
+        return False
+
+
 def _configure_venv_pth(py_bin: Path, install_home: Path) -> None:
     """İzole .venv'in site-packages dizinine install_home yolunu ekler."""
     proc = subprocess.run(
@@ -686,30 +726,51 @@ def _run_smoke_test(
         "OSMANLICA_PROFILE": "public_local",
         "OSMANLICA_PUBLIC_ONLY": "1",
     }
-    # 1. MCP smoke: initialize + tools/list (8) + bilgi_bankasi_ara + rasm_ara + siyakat_coz
+    # 1. MCP smoke: initialize + tools/list (12) + bilgi_bankasi_ara + rasm_ara + siyakat_coz + metin_dogrula
+    expected_tools = {
+        "belge_hazirla",
+        "satir_bol",
+        "bolge_yakinlastir",
+        "metin_dogrula",
+        "rasm_ara",
+        "bilgi_bankasi_ara",
+        "yer_adi_ara",
+        "ibare_ara",
+        "olcu_sikke_fon_ara",
+        "siyakat_coz",
+        "ebced_hesapla",
+        "takvim_cevir",
+    }
     reqs = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "kurulum-smoke", "version": "1.0"}}},
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
         {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "bilgi_bankasi_ara", "arguments": {"sorgu": "ferman", "limit": 3}}},
         {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "rasm_ara", "arguments": {"query": "دولت", "limit": 3}}},
         {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "siyakat_coz", "arguments": {"dizi": "5+20"}}},
+        {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "metin_dogrula", "arguments": {"metin": "Devlet-i Aliyye fermanı", "okuma_a": "Devlet-i Aliyye", "okuma_b": "Devlet-i Aliyye"}}},
     ]
     payload = "\n".join(json.dumps(r, ensure_ascii=False) for r in reqs) + "\n"
     proc = subprocess.run([str(python_bin), str(mcp_py)], input=payload, env=env, capture_output=True, text=True, timeout=40)
     if proc.returncode != 0:
         raise RuntimeError(f"MCP smoke testi başarısız: {proc.stderr}")
     resps = [json.loads(ln) for ln in proc.stdout.splitlines() if ln.strip()]
-    if len(resps) != 5:
-        raise RuntimeError(f"Beklenen 5 MCP yanıtı, alınan: {len(resps)}")
+    if len(resps) != 6:
+        raise RuntimeError(f"Beklenen 6 MCP yanıtı, alınan: {len(resps)}")
     tools = resps[1].get("result", {}).get("tools", [])
-    if len(tools) != 10:
-        raise RuntimeError(f"Beklenen 10 MCP aracı, bulunan: {len(tools)}")
+    found_tool_names = {t.get("name") for t in tools}
+    if len(tools) != 12 or found_tool_names != expected_tools:
+        raise RuntimeError(
+            f"Beklenen 12 MCP aracı ({sorted(expected_tools)}), bulunan ({len(tools)}): {sorted(found_tool_names)}"
+        )
     call_obj = json.loads(resps[2].get("result", {}).get("content", [{}])[0].get("text", "{}"))
     if "error" in call_obj or not call_obj.get("sozluk"):
         raise RuntimeError(f"bilgi_bankasi_ara smoke sonucu hatalı: {call_obj}")
     rasm_obj = json.loads(resps[3].get("result", {}).get("content", [{}])[0].get("text", "{}"))
     if rasm_obj.get("puanlayici_surumu") != "v2.5.2":
         raise RuntimeError(f"rasm_ara v2.5.2 puanlayıcı kullanmıyor: {rasm_obj.get('puanlayici_surumu')}")
+    metin_obj = json.loads(resps[5].get("result", {}).get("content", [{}])[0].get("text", "{}"))
+    if "error" in metin_obj or "dogrulama" not in metin_obj or "konsensus" not in metin_obj:
+        raise RuntimeError(f"metin_dogrula smoke sonucu hatalı: {metin_obj}")
 
     # 2. Kurulu skill dizininden doğrudan CLI araçları smoke testi (OSMANLICA_HOME vermeden de çalışmalı!)
     cli_env = {"PATH": os.environ.get("PATH", ""), "HOME": str(Path.home())}
@@ -860,8 +921,19 @@ def install_or_update(
         # 2. İzole .venv oluştur ve bağımlılıkları kur (sistem Python'ına dokunma!)
         venv_dir = install_home / ".venv"
         if create_venv:
-            if not venv_dir.is_dir():
-                subprocess.run([sys.executable, "-m", "venv", str(venv_dir)], check=True, capture_output=True)
+            if not venv_dir.is_dir() or not _venv_is_healthy(venv_dir):
+                if venv_dir.exists():
+                    shutil.rmtree(venv_dir)
+                real_py = _resolve_real_python()
+                venv_cmd = [real_py, "-m", "venv"]
+                if platform.system().lower() != "windows":
+                    venv_cmd.append("--symlinks")
+                venv_cmd.append(str(venv_dir))
+                subprocess.run(venv_cmd, check=True, capture_output=True, text=True)
+                if not _venv_is_healthy(venv_dir):
+                    raise RuntimeError(
+                        f"İzole .venv oluşturuldu ancak sağlıklı başlatılamadı (encodings kontrolü başarısız): {venv_dir}"
+                    )
             py_bin = _venv_python(venv_dir)
             _configure_venv_pth(py_bin, install_home)
             if install_pip_deps:

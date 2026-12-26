@@ -367,7 +367,7 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
             mcp_images.append(_encode_image_for_mcp(Path(s["sauvola_tam_yol"]), max_edge=2000, quality=92))
 
     src_sha = _file_sha256(src_path)
-    line_key = (str(src_path), src_sha, sayfa, kes, egri_duzlestir)
+    line_key = (str(src_path), src_sha, sayfa, kes, egri_duzlestir, backend, sutun_algila, cift_gorunum)
     seen_lines = _SESSION_SEEN_LINES.setdefault(line_key, set())
     seen_lines.update(shown_line_nos)
     expected_set = set(range(1, total_lines + 1))

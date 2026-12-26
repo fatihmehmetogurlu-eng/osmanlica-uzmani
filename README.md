@@ -1,4 +1,4 @@
-# Osmanlıca Uzmanı (v2.6.0)
+# Osmanlıca Uzmanı (v2.6.0.1)
 
 **Osmanlıca Uzmanı**, kendi yapay zekâ modelinizle (Antigravity, Codex, Claude Code veya MCP destekli diğer istemcilerle) Osmanlı Türkçesi arşiv belgelerini, matbu metinleri ve el yazmalarını yüksek disiplinle okumanızı, transkribe etmenizi ve tarihsel olarak doğrulamanızı sağlayan açık kaynaklı bir uzmanlık becerisi ve yerel araç setidir.
 
@@ -87,6 +87,28 @@ Belge görselinizi (`WEBP`, `JPG`, `PNG`) veya `PDF` dosyanızı yapay zekâ soh
 > **Uzun, silik veya sıkışık belgeler için önemli ipucu:** Görseli yalnızca sohbete sürüklemek yerine belgenin bilgisayarınızdaki **yerel dosya yolunu** paylaşmanız özellikle önerilir (ör. `/Users/.../Desktop/belge.webp`). Böylece görsel sohbet arayüzünde küçültülmeden tam çözünürlükte işlenir; `belge_hazirla` ve `satir_bol` araçları Sauvola kâğıt temizleme, eğri satır düzleştirme ve satır satır kesit büyütme uygulayarak en yüksek okuma kalitesini sağlar. *(macOS Finder'da dosyanın üzerine sağ tıklayıp `Option (⌥)` tuşuna basılı tutarak **"Yol Adı Olarak Kopyala"** seçeneğini kullanabilirsiniz.)*
 
 Daha fazla örnek için: [docs/ORNEK_KULLANIM.md](docs/ORNEK_KULLANIM.md)
+
+---
+
+## Kraken Kullanım Stratejisi ve Gelişmiş Akademik Yol Haritası
+
+1. **Varsayılan Motor OpenCV’dir:** OpenCV varsayılan görüntü işleme ve satır bölütleme motoru olarak korunur.
+2. **Kraken İsteğe Bağlı Gelişmiş Seçenektir:** Kraken zorunlu bağımlılık değildir; kurulu değilse sistem OpenCV ile sorunsuz çalışmaya devam eder. Kurulu olduğunda özellikle şu belgelerde gelişmiş akademik satır bölütleme seçeneği olarak tavsiye edilir:
+   - Rik'a, Divanî ve Ta'lîk el yazmaları
+   - Eğri ve birbirine yaklaşan satırlar
+   - Sıkışık ve karmaşık metin düzenleri
+   - Çok sütunlu belgeler
+   - Silik ve yıpranmış belgeler
+3. **Karşılaştırmalı Doğrulama İlkesi:** Kraken ve OpenCV’nin satır tespit sonuçları gerektiğinde karşılaştırılır. Yalnızca Kraken kullanıldığı için otomatik olarak daha doğru sonuç alındığı iddia edilmez.
+4. **Mevcut Kapsam Sınırı:** Mevcut entegrasyonda Kraken **yalnızca satır bölütleme** yapar; otomatik Osmanlıca HTR okuma özelliği henüz geliştirilmemiştir.
+5. **Gelecek Hedef Mimari (Gelişmiş Akademik Okuma Modu):**
+   ```text
+   OpenCV + Kraken + Osmanlıca HTR modeli + kullanıcının GPT/Gemini/Claude modeli + kendi sözlük ve rasm doğrulama motorumuz
+   ```
+6. **Sonraki Geliştirme Aşamaları:**
+   - Açık lisanslı Osmanlıca HTR modellerinin araştırılması
+   - Kendi Osmanlıca HTR modelimizi eğitme imkânının değerlendirilmesi
+   - MacBook M1, Raspberry Pi 5 ve Oracle VPS için Kraken performans testlerinin ayrı ayrı planlanması
 
 ---
 
