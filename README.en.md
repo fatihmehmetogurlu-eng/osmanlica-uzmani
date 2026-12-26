@@ -37,9 +37,6 @@ A real Ottoman archival document facsimile and its **4-page full academic transc
    ```text
    OpenCV + Kraken + Ottoman Turkish HTR model + user's GPT/Gemini/Claude model + dictionary, rasm, and optional neural verification
    ```
-5. **Next milestones (v3.1+):**
-   - Expand expert-verified, document-disjoint multi-script benchmarks (CER/WER)
-   - Evaluate fine-tuning open-licensed Ottoman Turkish HTR models on curated archival datasets
 
 ## Quick Installation (macOS, Linux, Raspberry Pi, Windows)
 

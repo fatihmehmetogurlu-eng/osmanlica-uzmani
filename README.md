@@ -111,9 +111,6 @@ Gerçek bir Osmanlı arşiv belgesinin tıpkıbasımı ve sistemin ürettiği **
    ```text
    OpenCV + Kraken + Osmanlıca HTR modeli + kullanıcının GPT/Gemini/Claude modeli + sözlük, rasm ve isteğe bağlı sinirsel doğrulama
    ```
-6. **Sonraki Geliştirme Hedefleri (v3.1+):**
-   - Uzman onaylı, belge/defter bazında ayrılmış çok hatlı kör kıyaslama (benchmark) setleriyle CER/WER ölçümlerinin genişletilmesi
-   - Doğrulanmış arşiv örnekleriyle açık lisanslı Osmanlıca HTR modellerinin ince ayar (fine-tuning) imkânlarının değerlendirilmesi
 
 ---
 
