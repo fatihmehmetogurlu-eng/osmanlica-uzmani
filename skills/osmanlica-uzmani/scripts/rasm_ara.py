@@ -251,6 +251,119 @@ def strip_ottoman_suffixes(word: str):
     return candidates
 
 
+_FST_LAYER_CASE = (
+    ("نك", "-nın/-nin"), ("ڭ", "-ın/-in"), ("دن", "-dan/-den"), ("ده", "-da/-de"),
+    ("يه", "-ya/-ye"), ("يله", "-yla/-yle"), ("له", "-la/-le"), ("در", "-dır/-dir"),
+    ("جه", "-ca/-ce"), ("دى", "-dı/-di"), ("مش", "-mış/-miş"), ("دكجه", "-dıkça/-dikçe"),
+)
+_FST_LAYER_POSS = (
+    ("يمز", "-ımız/-imiz"), ("مز", "-ımız/-imiz/-mız/-miz"),
+    ("كز", "-ınız/-iniz/-nız/-niz"), ("ينز", "-ınız/-iniz"),
+    ("سى", "-sı/-si/-su/-sü"), ("سن", "-sın/-sin"), ("ى", "-ı/-i/-u/-ü"),
+    ("م", "-m/-ım/-im"),
+)
+_FST_LAYER_PLURAL = (("لر", "-ler/-lar"), ("لار", "-lar"))
+
+
+def strip_ottoman_suffixes_chained(word: str, max_layers: int = 3):
+    """Çok katmanlı Osmanlıca Arap harfli ek soyucu (Rasm-FST yaklaşımı)."""
+    cleaned = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", (word or "").strip())
+    if not cleaned:
+        return []
+    out, seen = [], {cleaned}
+    layers = [("hal", _FST_LAYER_CASE), ("iyelik", _FST_LAYER_POSS), ("cogul", _FST_LAYER_PLURAL)]
+
+    def _peel(cur: str, layer_idx: int, chain: list, depth: int):
+        if depth >= max_layers or layer_idx >= len(layers):
+            return
+        _peel(cur, layer_idx + 1, chain, depth)
+        for suf_ar, suf_lat in layers[layer_idx][1]:
+            if cur.endswith(suf_ar) and len(cur) - len(suf_ar) >= 2:
+                stem = cur[: -len(suf_ar)]
+                new_chain = [(suf_ar, suf_lat)] + chain
+                if stem not in seen:
+                    seen.add(stem)
+                    out.append((stem, " + ".join(f"{a}({l})" for a, l in new_chain)))
+                _peel(stem, layer_idx + 1, new_chain, depth + 1)
+
+    _peel(cleaned, 0, [], 0)
+    for stem, desc in strip_ottoman_suffixes(cleaned)[1:]:
+        if stem not in seen:
+            seen.add(stem)
+            out.append((stem, desc or ""))
+    return out
+
+
+_DELETE1_INDEX_CACHE = {}
+
+
+def _get_delete1_index(conn, cache_key: str):
+    cached = _DELETE1_INDEX_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    from collections import defaultdict
+    del_map, exact_map = defaultdict(list), defaultdict(list)
+    rows = conn.execute(
+        "SELECT DISTINCT rasm_iskelet FROM sozluk "
+        "WHERE rasm_iskelet IS NOT NULL AND LENGTH(rasm_iskelet) BETWEEN 2 AND 14 LIMIT 120000"
+    ).fetchall()
+    for r in rows:
+        rs = r[0]
+        if not rs:
+            continue
+        exact_map[rs].append(rs)
+        if len(rs) >= 3:
+            for i in range(len(rs)):
+                d1 = rs[:i] + rs[i + 1 :]
+                if len(del_map[d1]) < 24:
+                    del_map[d1].append(rs)
+    idx = (exact_map, del_map)
+    if len(_DELETE1_INDEX_CACHE) >= 3:
+        _DELETE1_INDEX_CACHE.clear()
+    _DELETE1_INDEX_CACHE[cache_key] = idx
+    return idx
+
+
+def _fast_delete1_fuzzy_recall(conn, query_ar: str, script_type: str = "genel", max_cands: int = 40):
+    from rasm_scoring_v252 import weighted_paleo_edit_distance
+    rq = to_rasm(query_ar)
+    if not rq or len(rq) < 2:
+        return []
+    db_row = conn.execute("PRAGMA database_list").fetchone()
+    cache_key = str(db_row[2]) if db_row and len(db_row) >= 3 else "memory"
+    _exact_map, del_map = _get_delete1_index(conn, cache_key)
+    cand_rasms = set(del_map.get(rq, ()))
+    if len(rq) >= 3:
+        for i in range(len(rq)):
+            qd = rq[:i] + rq[i + 1 :]
+            if qd in _exact_map:
+                cand_rasms.add(qd)
+            if len(cand_rasms) < 60:
+                for rs in del_map.get(qd, ()):
+                    cand_rasms.add(rs)
+                    if len(cand_rasms) >= 60:
+                        break
+    if not cand_rasms:
+        return []
+    rasm_list = list(cand_rasms)[:50]
+    rows = conn.execute(
+        f"SELECT kelime, osmanlica_yazilis, anlam, kaynak, rasm_iskelet FROM sozluk "
+        f"WHERE rasm_iskelet IN ({','.join('?' for _ in rasm_list)}) LIMIT 180",
+        rasm_list,
+    ).fetchall()
+    scored_rows, seen = [], set()
+    for r in rows:
+        k = (r["kelime"] or "", r["osmanlica_yazilis"] or "")
+        if k in seen or not r["osmanlica_yazilis"]:
+            continue
+        seen.add(k)
+        dist = weighted_paleo_edit_distance(query_ar, r["osmanlica_yazilis"], script_type=script_type)
+        if dist <= 0.45:
+            scored_rows.append((dist, r))
+    scored_rows.sort(key=lambda x: x[0])
+    return [r for _d, r in scored_rows[:max_cands]]
+
+
 def _norm_arap_token(w: str) -> str:
     if not w:
         return ""
@@ -271,8 +384,12 @@ def fuzzy_rasm_recall(conn, query_ar: str, script_type: str = "genel", max_cands
     if not rq or len(rq) < 2:
         return []
 
+    fast_hits = _fast_delete1_fuzzy_recall(conn, query_ar, script_type=script_type, max_cands=max_cands)
+    if len(fast_hits) >= min(6, max_cands):
+        return fast_hits
+
     c = conn.cursor()
-    pool = {}
+    pool = {(r["kelime"] or "", r["osmanlica_yazilis"] or ""): r for r in fast_hits}
 
     def _collect(rows):
         for r in rows:
@@ -337,6 +454,31 @@ def fuzzy_rasm_recall(conn, query_ar: str, script_type: str = "genel", max_cands
     return [r for _d, r in scored_rows[:max_cands]]
 
 
+def _apply_feedback_boosts(ranked, rasm_q="", script_type="genel", prev_latin=None, next_latin=None):
+    if not ranked:
+        return ranked
+    try:
+        import feedback_memory
+        boosts = feedback_memory.lookup_feedback_boosts(
+            rasm_iskelet=rasm_q or "",
+            hat_turu=script_type or "genel",
+            prev_latin=prev_latin or "",
+            next_latin=next_latin or "",
+        )
+    except Exception:
+        return ranked
+    if not boosts:
+        return ranked
+    for item in ranked:
+        b = boosts.get((item.get("kelime_latin") or "").strip().lower(), 0.0)
+        if b > 0:
+            item["feedback_boost"] = b
+            item["baglam_puani"] = round(float(item.get("baglam_puani") or 0.0) + b, 3)
+            item["puan"] = round(float(item.get("puan") or item.get("baglam_puani") or 0.0), 3)
+    ranked.sort(key=lambda x: float(x.get("baglam_puani") or 0.0), reverse=True)
+    return ranked
+
+
 def _score_candidates(
     conn,
     results,
@@ -355,7 +497,7 @@ def _score_candidates(
     """v2.5.2 hat türüne duyarlı, katı rasm katmanı öncelikli puanlama motoruna yönlendirir."""
     from rasm_scoring_v252 import score_candidates_v252
 
-    return score_candidates_v252(
+    ranked = score_candidates_v252(
         conn,
         results,
         query_word=query_word,
@@ -369,6 +511,13 @@ def _score_candidates(
         century=century,
         belge_turu=belge_turu,
         fon_kodu=fon_kodu,
+    )
+    return _apply_feedback_boosts(
+        ranked,
+        rasm_q=to_rasm(query_word or ""),
+        script_type=script_type,
+        prev_latin=prev_latin,
+        next_latin=next_latin,
     )
 
 
@@ -478,6 +627,12 @@ def search_rasm(
 
     has_brackets = ("[" in query and "]" in query)
     variants = strip_ottoman_suffixes(query) if strip_suffix else [(query, None)]
+    if strip_suffix and not has_brackets and is_arabic:
+        seen_v = {v[0] for v in variants}
+        for c_stem, c_desc in strip_ottoman_suffixes_chained(query, max_layers=3)[:10]:
+            if c_stem not in seen_v:
+                seen_v.add(c_stem)
+                variants.append((c_stem, c_desc))
 
     # 2. AŞAMA A: Standart Rasm veya Köşeli Parantez ([درو]) Araması
     for kok_adayi, ek_bilgisi in variants:
@@ -682,6 +837,113 @@ def search_rasm(
         "sonraki_kelime": next_word,
         "toplam": len(ranked),
         "sonuclar": ranked,
+    }
+
+
+def solve_line_rasm(
+    satir_arapca,
+    hat_turu: str = "genel",
+    belge_turu: str = None,
+    fon_kodu: str = None,
+    yuzyil: int = None,
+    beam_width: int = 12,
+    per_token_k: int = 15,
+    low_conf_margin: float = 2.0,
+):
+    """Satır-boyu Beam-Search / Viterbi Rasm Çözücü (tam-eşleşme öncelikli + bigram/trigram)."""
+    tokens = [str(t).strip() for t in (satir_arapca if isinstance(satir_arapca, (list, tuple)) else str(satir_arapca or "").split()) if str(t).strip()]
+    if not tokens:
+        return {"en_iyi_satir": "", "kelimeler": [], "top_yollar": [], "token_sayisi": 0, "hat_turu": hat_turu}
+
+    db_path = find_db()
+    if not os.path.exists(db_path):
+        return {"error": f"Veritabanı bulunamadı: {db_path}", "en_iyi_satir": "", "kelimeler": [], "top_yollar": []}
+
+    conn = _public_open_kb_readonly(db_path)
+    cur = conn.cursor()
+    tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    has_lbi, has_ltri = "latin_bigram" in tables, "latin_trigram" in tables
+
+    def _bi_bonus(w1: str, w2: str) -> float:
+        if not has_lbi or not w1 or not w2:
+            return 0.0
+        row = cur.execute("SELECT frekans FROM latin_bigram WHERE onceki=? AND sonraki=? LIMIT 1", (w1.lower(), w2.lower())).fetchone()
+        return min(10.0, 2.6 * math.log1p(float(row[0]))) if (row and row[0]) else 0.0
+
+    def _tri_bonus(w1: str, w2: str, w3: str) -> float:
+        if not has_ltri or not w1 or not w2 or not w3:
+            return 0.0
+        row = cur.execute("SELECT frekans FROM latin_trigram WHERE w1=? AND w2=? AND w3=? LIMIT 1", (w1.lower(), w2.lower(), w3.lower())).fetchone()
+        return min(12.0, 3.2 * math.log1p(float(row[0]))) if (row and row[0]) else 0.0
+
+    token_cands = []
+    for idx, tok in enumerate(tokens):
+        p_ar = tokens[idx - 1] if idx > 0 else None
+        n_ar = tokens[idx + 1] if idx + 1 < len(tokens) else None
+        tok_norm_ar, tok_rasm = _norm_arap_token(tok), to_rasm(tok)
+        res = search_rasm(tok, strip_suffix=True, paleo_flexible=False, limit=per_token_k, prev_word=p_ar, next_word=n_ar, script_type=hat_turu, century=yuzyil, belge_turu=belge_turu, fon_kodu=fon_kodu)
+        cands = list(res.get("sonuclar") or [])
+        has_exact_ar = any(_norm_arap_token(c.get("kelime_arap", "")) == tok_norm_ar for c in cands if tok_norm_ar)
+        if len(cands) < 3 or not has_exact_ar:
+            res_flex = search_rasm(tok, strip_suffix=True, paleo_flexible=True, limit=per_token_k, prev_word=p_ar, next_word=n_ar, script_type=hat_turu, century=yuzyil, belge_turu=belge_turu, fon_kodu=fon_kodu)
+            seen_pairs = {(c.get("kelime_latin", ""), c.get("kelime_arap", "")) for c in cands}
+            for fc in res_flex.get("sonuclar") or []:
+                pk = (fc.get("kelime_latin", ""), fc.get("kelime_arap", ""))
+                if pk not in seen_pairs:
+                    seen_pairs.add(pk)
+                    cands.append(fc)
+        if not cands:
+            cands = [{"kelime_latin": tok, "kelime_arap": tok, "baglam_puani": -10.0, "anlam": "", "eslesme_tipi": "Aday Bulunamadı"}]
+        dedup = {}
+        for item in cands:
+            kl, ka = (item.get("kelime_latin") or "").strip(), item.get("kelime_arap") or ""
+            kn = normalize_tr(kl)
+            sc = float(item.get("baglam_puani") or item.get("puan") or 0.0)
+            if tok_norm_ar and _norm_arap_token(ka) == tok_norm_ar:
+                sc += 15.0
+            elif tok_rasm and to_rasm(ka) == tok_rasm:
+                sc += 6.0
+            if kn and (kn not in dedup or sc > dedup[kn]["_em"]):
+                d = dict(item)
+                d["_em"] = sc
+                dedup[kn] = d
+        token_cands.append(sorted(dedup.values(), key=lambda x: x["_em"], reverse=True)[:per_token_k])
+
+    beams = [(0.0, [])]
+    for cands in token_cands:
+        next_beams = []
+        for score, path in beams:
+            w_prev = normalize_tr(path[-1]["kelime_latin"]) if path else ""
+            w_prev2 = normalize_tr(path[-2]["kelime_latin"]) if len(path) >= 2 else ""
+            for cand in cands:
+                w_cur = normalize_tr(cand["kelime_latin"])
+                em = float(cand["_em"])
+                tr = _bi_bonus(w_prev, w_cur) + _tri_bonus(w_prev2, w_prev, w_cur)
+                next_beams.append((score + em + tr, path + [{"kelime_latin": cand["kelime_latin"], "kelime_arap": cand.get("kelime_arap", ""), "em_skor": round(em, 2), "gecis_skor": round(tr, 2)}]))
+        next_beams.sort(key=lambda x: x[0], reverse=True)
+        beams = next_beams[: max(1, int(beam_width))]
+
+    conn.close()
+    best_score, best_path = beams[0]
+    kelimeler = []
+    for i, tok in enumerate(tokens):
+        chosen, cands = best_path[i], token_cands[i]
+        chosen_norm = normalize_tr(chosen["kelime_latin"])
+        alts = [c for c in cands if normalize_tr(c["kelime_latin"]) != chosen_norm][:3]
+        second_em = float(alts[0]["_em"]) if alts else (chosen["em_skor"] - 10.0)
+        margin = round(chosen["em_skor"] + chosen["gecis_skor"] - second_em, 2)
+        kelimeler.append({
+            "sira": i + 1, "girdi_arap": tok, "secilen_latin": chosen["kelime_latin"], "secilen_arap": chosen["kelime_arap"],
+            "skor": round(chosen["em_skor"] + chosen["gecis_skor"], 2), "emisyon_skoru": chosen["em_skor"], "gecis_skoru": chosen["gecis_skor"],
+            "marj": margin, "dusuk_guven": bool(margin < low_conf_margin or chosen["em_skor"] < 0),
+            "alternatifler": [a["kelime_latin"] for a in alts],
+        })
+    return {
+        "en_iyi_satir": " ".join(k["secilen_latin"] for k in kelimeler), "toplam_skor": round(best_score, 2),
+        "token_sayisi": len(tokens), "hat_turu": hat_turu, "belge_turu": belge_turu, "fon_kodu": fon_kodu,
+        "kelimeler": kelimeler,
+        "top_yollar": [{"satir": " ".join(p["kelime_latin"] for p in path), "toplam_skor": round(sc, 2)} for sc, path in beams[:3]],
+        "dusuk_guven_sayisi": sum(1 for k in kelimeler if k["dusuk_guven"]),
     }
 
 

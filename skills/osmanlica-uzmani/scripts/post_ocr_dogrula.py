@@ -634,6 +634,52 @@ def verify_transcription(text: str, hicri_yil: int = 0, db_path: Optional[str] =
     }
 
 
+def gate_ocr_prior(
+    token_entries: List[Dict[str, Any]],
+    threshold: float = 0.65,
+    hat_turu: str = "genel",
+    belge_turu: Optional[str] = None,
+    fon_kodu: Optional[str] = None,
+    max_candidates: int = 5,
+) -> Dict[str, Any]:
+    """OCR-Prior Recoverability Principle güven kapısı."""
+    import rasm_ara
+
+    gated_tokens: List[Dict[str, Any]] = []
+    anchor_count = gated_count = 0
+    for idx, entry in enumerate(token_entries or []):
+        tok_text = str(entry.get("text") or entry.get("token") or "").strip()
+        conf = float(entry.get("confidence", entry.get("prob", 0.0)) or 0.0)
+        prev_txt = str(token_entries[idx - 1].get("text") or "").strip() if idx > 0 else None
+        next_txt = str(token_entries[idx + 1].get("text") or "").strip() if idx + 1 < len(token_entries) else None
+        if conf >= threshold and tok_text:
+            anchor_count += 1
+            gated_tokens.append({"index": idx, "status": "anchor", "locked_text": tok_text, "confidence": round(conf, 4), "needs_zoom": False, "rasm_candidates": []})
+        else:
+            gated_count += 1
+            cands: List[str] = []
+            if tok_text:
+                try:
+                    res = rasm_ara.search_rasm(
+                        tok_text, paleo_flexible=True, limit=max_candidates,
+                        prev_word=prev_txt if prev_txt and any("\u0600" <= ch <= "\u06ff" for ch in prev_txt) else None,
+                        next_word=next_txt if next_txt and any("\u0600" <= ch <= "\u06ff" for ch in next_txt) else None,
+                        script_type=hat_turu, belge_turu=belge_turu, fon_kodu=fon_kodu,
+                    )
+                    cands = [r["kelime_latin"] for r in (res.get("sonuclar") or [])[:max_candidates]]
+                except Exception:
+                    cands = []
+            gated_tokens.append({
+                "index": idx, "status": "uncertain_gated", "raw_suppressed": tok_text, "locked_text": None,
+                "confidence": round(conf, 4), "needs_zoom": True, "rasm_candidates": cands,
+                "lugatim_url": lugatim_url(cands[0]) if cands else (lugatim_url(tok_text) if tok_text else ""),
+            })
+    return {
+        "threshold": round(float(threshold), 3), "hat_turu": hat_turu, "total_tokens": len(gated_tokens),
+        "anchor_count": anchor_count, "gated_count": gated_count, "needs_zoom_any": gated_count > 0, "tokens": gated_tokens,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Faz B: Çift Okuma Konsensüs & Post-OCR Doğrulayıcı")
     parser.add_argument("--metin", default="", help="Doğrulanacak transkripsiyon metni veya dosya yolu")

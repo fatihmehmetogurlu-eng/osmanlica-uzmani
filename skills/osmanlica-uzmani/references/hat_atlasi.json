@@ -1,0 +1,65 @@
+{
+  "version": "2.4.0",
+  "description": "Osmanlı hat türlerine özel en sık karıştırılan harf birleşimleri (ligatürler) ve paleografik dikkat kartları.",
+  "scripts": {
+    "rika": {
+      "ad": "Rik'a",
+      "egim_yonu": "Sağdan sola aşağı hafif eğimli (satır sonu sola/aşağı veya hafif yukarı)",
+      "kritik_karisikliklar": [
+        "ن/ب/ت/ث/ی dişleri çizgi halinde kaynaşır; son ن noktası kuyruğun sağ ucuna birleşik çengel olur.",
+        "س/ش dişsiz düz çekme çizgi olarak yazılır; şın üç noktası ters açı (^) veya kısa çizgi olur.",
+        "پ/چ/ژ/گ üç noktası ters şapka (^), çatal çizgi veya kısa tek çizgi biçiminde birleşir.",
+        "ف/ق son noktaları kuyruğun bükümüne kaynaşır; ق iki noktası yatay kısa çizgi olur.",
+        "ل/م ve ک/م başları hızlı çekimde üst üste biner; لم ile كم bağlamdan ayrılmalıdır."
+      ]
+    },
+    "divani": {
+      "ad": "Divânî / Celî Divânî",
+      "egim_yonu": "Sefine (kayıksı) kıvrımlı; satır sonları belirgin biçimde yukarı kıvrılır",
+      "kritik_karisikliklar": [
+        "ا، د، ذ، ر، ز، و harfleri normalde birleşmediği hâlde sonraki harfe yapıştırılabilir (gayr-ı muttasılın ittisali).",
+        "ب/ت/ن/ی ve س/ش dişleri sıkıştığında uzun dalgalı çizgiye döner.",
+        "ک/گ başlıkları uzun yay gibi uzar; üst harfle çarpışabilir.",
+        "İç içe binen kelimelerde üst satırın kuyruğu alt satırın noktası gibi okunmamalıdır (`poligon_maske=True` kullanın)."
+      ]
+    },
+    "siyakat": {
+      "ad": "Siyâkat",
+      "egim_yonu": "Kırık, sıkışık, çoğunlukla noktasız maliye ve tahrir hattı",
+      "kritik_karisikliklar": [
+        "Harflerin noktaları neredeyse tamamen düşer; yalnızca rasm iskeleti + maliye/tahrir kalıbı ile okunur.",
+        "Çanaklı harflerin (ن، س، ش، ص، ق، ی) kuyrukları kesik/küt bırakılır.",
+        "Sayı ifadeleri Siyâkat rakamlarıdır; mutlaka `siyakat_coz` ile sağdan sola çözün.",
+        "Sık geçen kısaltmalar (قریه، محله، حاصل، مزبوره، عادت، رسم) tahrir bağlamından doğrulanır."
+      ]
+    },
+    "talik": {
+      "ad": "Ta'lîk / Nesta'lîk",
+      "egim_yonu": "Kelime grupları sağ-üstten sol-alta eğimli istiflenir",
+      "kritik_karisikliklar": [
+        "س/ش çoğunlukla dişsiz, akıcı uzun yay şeklindedir.",
+        "ف/ق ve ه/م gözleri çok küçülür veya tamamen kapanabilir (körelme).",
+        "Üst üste istiflenen kelimelerde okuma sırası sağ-üstten sol-alta doğrudur.",
+        "د/ر/و ve ب/ی uçları sivri ve ince çekildiğinden nokta kaymaları sıktır."
+      ]
+    },
+    "nesih": {
+      "ad": "Nesih / Sülüs",
+      "egim_yonu": "Yatay ve dengeli taban çizgisi; harfler ve noktalar görece açık seçiktir",
+      "kritik_karisikliklar": [
+        "Klasik Arapça/Osmanlıca imlâda harekeler veya süs işaretleri nokta sanılmamalıdır.",
+        "د/ذ/ر/ز/و harflerinin alt kıvrımları birbirine yaklaşır.",
+        "ط/ظ ve ص/ض gövdeleri açık yazılır ancak mürekkep kusması gözleri doldurabilir."
+      ]
+    },
+    "matbu": {
+      "ad": "Matbu (Baskı / Taş Baskı)",
+      "egim_yonu": "Düzgün satır aralıkları, standart hurufat",
+      "kritik_karisikliklar": [
+        "Eski matbaa klişelerinde kırık nokta nedeniyle ن↔ت, ب↔پ, ز↔ر, ف↔ق karışabilir.",
+        "Taş baskıda (litografya) harfler yer yer Rik'a/Nesih karışımı el yazısı ligatürü taşır.",
+        "Çift sütunlu veya dipnotlu sayfalarda `sutun_algila=True` ile sütun ayrımını kontrol edin."
+      ]
+    }
+  }
+}

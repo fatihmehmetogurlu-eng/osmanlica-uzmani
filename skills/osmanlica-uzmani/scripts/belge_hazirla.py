@@ -83,7 +83,89 @@ def load_image(input_path, page_num=0):
         return img
 
 
-def prepare_document_bundle(input_path: str, outdir: str, page_num: int = 0, rotate: float = None):
+def remove_bleed_through(img):
+    """
+    Çift taraflı el yazması/arşiv taramalarında arka yüz mürekkep kusmasını (bleed-through)
+    LAB renk uzayı + morfolojik arka plan tahminiyle bastırır; ön yüzün ince noktalarını korur.
+    """
+    if not HAS_CV2:
+        return img
+    rgb = np.array(img.convert("RGB"))
+    h, w = rgb.shape[:2]
+    if h < 16 or w < 16:
+        return img
+
+    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+    L, a, b = lab[:, :, 0], lab[:, :, 1], lab[:, :, 2]
+
+    k_sz = min(75, max(21, (min(h, w) // 25) | 1))
+    bg_L = cv2.GaussianBlur(cv2.dilate(L, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))), (k_sz, k_sz), 0)
+    diff = bg_L - L
+
+    diff_u8 = np.clip(diff, 0, 255).astype(np.uint8)
+    otsu_val, _ = cv2.threshold(diff_u8, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    fg_thresh = max(14.0, float(otsu_val) * 0.62)
+    bg_thresh = max(6.0, fg_thresh * 0.38)
+
+    chroma = np.sqrt((a - 128.0) ** 2 + (b - 128.0) ** 2)
+    med_chroma = float(np.median(chroma))
+    is_faint_bleed = (diff >= bg_thresh) & (diff < fg_thresh) & (chroma <= med_chroma + 18.0)
+
+    out_L = L.copy()
+    out_L[is_faint_bleed] = np.clip(0.82 * bg_L[is_faint_bleed] + 0.18 * L[is_faint_bleed], 0, 255)
+    is_fg = diff >= fg_thresh
+    out_L[is_fg] = np.clip(L[is_fg] * 0.90, 0, 255)
+
+    lab_out = np.stack([out_L, a, b], axis=2).astype(np.uint8)
+    return Image.fromarray(cv2.cvtColor(lab_out, cv2.COLOR_LAB2RGB))
+
+
+def detect_layout_zones(img):
+    """
+    Belgedeki temel diplomatik yerleşim bölgelerini okuma sırasıyla döndürür:
+    bala -> ana_metin -> derkenar -> muhur.
+    """
+    w, h = img.size
+    zones = [
+        {"tur": "bala", "reading_order": 1, "bbox": [0, 0, w, int(h * 0.22)], "bbox_yuzde": [0.0, 0.0, 100.0, 22.0], "aciklama": "Üst antet, tuğra, serlevha veya buyruldu alanı"},
+        {"tur": "ana_metin", "reading_order": 2, "bbox": [int(w * 0.08), int(h * 0.18), int(w * 0.94), int(h * 0.80)], "bbox_yuzde": [8.0, 18.0, 94.0, 80.0], "aciklama": "Ana gövde metin satırları (sağdan sola okuma)"},
+    ]
+    if HAS_CV2:
+        try:
+            rgb = np.array(img.convert("RGB"))
+            gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+            thr = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 25, 14)
+            right_ink = float(np.mean(thr[:, int(w * 0.82) :] > 0))
+            left_ink = float(np.mean(thr[:, : int(w * 0.18)] > 0))
+            if has_diagonal_margin_text(img) or right_ink > 0.035 or left_ink > 0.035:
+                zones.append({
+                    "tur": "derkenar",
+                    "reading_order": 3,
+                    "bbox": [0, int(h * 0.15), int(w * 0.22) if left_ink >= right_ink else w, int(h * 0.88)],
+                    "bbox_yuzde": [0.0, 15.0, 22.0, 88.0] if left_ink >= right_ink else [78.0, 15.0, 100.0, 88.0],
+                    "yon": "sol" if left_ink >= right_ink else "sag",
+                    "aciklama": "Kenar/çapraz derkenar, hülâsa veya havale kayıtları",
+                })
+        except Exception:
+            pass
+    zones.append({
+        "tur": "muhur",
+        "reading_order": len(zones) + 1,
+        "bbox": [0, int(h * 0.72), w, h],
+        "bbox_yuzde": [0.0, 72.0, 100.0, 100.0],
+        "tespit_edildi": bool(extract_seal_crop(img) is not None),
+        "aciklama": "Alt tarih, mühür, pençe ve imza bölgesi",
+    })
+    return zones
+
+
+def prepare_document_bundle(
+    input_path: str,
+    outdir: str,
+    page_num: int = 0,
+    rotate: float = None,
+    clean_bleed_through: bool = False,
+):
     """
     Programatik belge ön-işleme API'si (CLI ve MCP `belge_hazirla` tarafından ortak kullanılır).
     WEBP, JPEG, PNG, TIFF, PDF, büyük görüntüler ve Türkçe karakterli dosya adlarını destekler.
@@ -94,15 +176,20 @@ def prepare_document_bundle(input_path: str, outdir: str, page_num: int = 0, rot
     os.makedirs(outdir, exist_ok=True)
 
     deskewed, angle = detect_and_deskew(raw_img)
+    if clean_bleed_through:
+        deskewed = remove_bleed_through(deskewed)
     if rotate is not None:
         deskewed = deskewed.rotate(rotate, expand=True, resample=Image.BICUBIC, fillcolor=(245, 242, 235))
 
+    bolgeler = detect_layout_zones(deskewed)
     crops = create_paleographic_crops(deskewed, deskew_angle=angle)
     manifest = {
         "orijinal_dosya": os.path.abspath(resolved),
         "orijinal_korundu": True,
         "orijinal_boyut": [raw_img.width, raw_img.height],
         "egim_acisi": round(angle, 2),
+        "arka_kusma_temizlendi": bool(clean_bleed_through),
+        "bolgeler": bolgeler,
         "kesit_sayisi": len(crops),
         "kesitler": [],
     }
@@ -139,17 +226,18 @@ def segment_document_lines(
     backend: str = "auto",
     detect_columns: bool = True,
     dual_view: bool = False,
+    polygon_mask: bool = True,
 ):
     """
     Programatik satır numaralandırma ve tekil satır bölütleme API'si (MCP `satir_bol` için).
-    Çok sütunlu RTL tespiti, isteğe bağlı Kraken arka ucu ve çift görünümlü (CLAHE + Sauvola)
-    satır kesiti üretimini destekler.
+    Çok sütunlu RTL tespiti, isteğe bağlı Kraken arka ucu, poligon kuyruk maskeleme ve
+    çift görünümlü (CLAHE + Sauvola) satır kesiti üretimini destekler.
     """
     resolved = _resolve_unicode_path(str(input_path))
     img = load_image(resolved, page_num=page_num)
     os.makedirs(outdir, exist_ok=True)
 
-    from satir_bol import create_numbered_lines_image, detect_curved_text_lines, extract_curved_line_crop
+    from satir_bol import _apply_polygon_mask, create_numbered_lines_image, detect_curved_text_lines, extract_curved_line_crop
 
     curved_meta = detect_curved_text_lines(img, backend=backend, detect_columns=detect_columns)
     lines = [(m["y_top"], m["y_merkez"], m["y_bot"]) for m in curved_meta]
@@ -167,12 +255,13 @@ def segment_document_lines(
     if cut_lines:
         for idx, cmeta in enumerate(curved_meta, start=1):
             if straighten_curved:
-                line_crop = extract_curved_line_crop(img, cmeta, pad=8)
+                line_crop = extract_curved_line_crop(img, cmeta, pad=8, polygon_mask=polygon_mask)
             else:
-                w, h = img.size
+                work_img = _apply_polygon_mask(img, cmeta, pad=8) if polygon_mask else img
+                w, h = work_img.size
                 pad_top = max(0, cmeta["y_top"] - 8)
                 pad_bot = min(h, cmeta["y_bot"] + 8)
-                line_crop = ImageEnhance.Contrast(img.crop((0, pad_top, w, pad_bot))).enhance(1.5)
+                line_crop = ImageEnhance.Contrast(work_img.crop((0, pad_top, w, pad_bot))).enhance(1.5)
             fname = f"satir_{idx:02d}.jpg"
             fpath = os.path.join(outdir, fname)
             line_crop.save(fpath, "JPEG", quality=93)
@@ -183,6 +272,7 @@ def segment_document_lines(
             row["dosya"] = fname
             row["tam_yol"] = os.path.abspath(fpath)
             row["boyut"] = [line_crop.width, line_crop.height]
+            row["poligon_maske"] = bool(polygon_mask)
             row["dogrulandi"] = True
             if dual_view:
                 sauv_crop = apply_sauvola(line_crop)
@@ -202,6 +292,7 @@ def segment_document_lines(
         "backend": used_backend,
         "sutun_sayisi": sutun_sayisi,
         "cift_gorunum": bool(dual_view),
+        "poligon_maske": bool(polygon_mask),
         "satir_sayisi": len(lines),
         "kilavuz_gorsel": os.path.abspath(guide_path),
         "satirlar": satir_dosyalari if cut_lines else curved_meta,
@@ -658,6 +749,7 @@ def main():
     parser.add_argument("--sayfa", type=int, default=0, help="PDF ise sayfa numarası (0-indeksli)")
     parser.add_argument("--clahe", action="store_true", help="Ekstra CLAHE kontrast uygula")
     parser.add_argument("--sauvola", action="store_true", help="Ana görüntüye Sauvola kağıt temizleme uygula")
+    parser.add_argument("--arka-kusma-temizle", action="store_true", help="Çift taraflı arka yüz mürekkep kusmasını bastır")
     parser.add_argument("--rotate", type=float, default=None, help="Özel döndürme açısı (örn: 55, -45)")
 
     args = parser.parse_args()
@@ -682,6 +774,10 @@ def main():
         print(f"2. Eğim açısı tespit edildi ve düzeltildi: {angle:.2f}°")
     else:
         print("2. Eğim açısı kontrol edildi (belge düzgün).")
+
+    if args.arka_kusma_temizle:
+        deskewed = remove_bleed_through(deskewed)
+        print("   -> Arka yüz mürekkep kusması (bleed-through) temizlendi.")
 
     if args.rotate is not None:
         deskewed = deskewed.rotate(args.rotate, expand=True, resample=Image.BICUBIC, fillcolor=(245, 242, 235))

@@ -726,13 +726,16 @@ def _run_smoke_test(
         "OSMANLICA_PROFILE": "public_local",
         "OSMANLICA_PUBLIC_ONLY": "1",
     }
-    # 1. MCP smoke: initialize + tools/list (12) + bilgi_bankasi_ara + rasm_ara + siyakat_coz + metin_dogrula
+    # 1. MCP smoke: initialize + tools/list (15) + bilgi_bankasi_ara + rasm_ara + siyakat_coz + metin_dogrula
     expected_tools = {
         "belge_hazirla",
         "satir_bol",
         "bolge_yakinlastir",
         "metin_dogrula",
         "rasm_ara",
+        "satir_rasm_coz",
+        "duzeltme_kaydet",
+        "satir_htr_oku",
         "bilgi_bankasi_ara",
         "yer_adi_ara",
         "ibare_ara",
@@ -758,9 +761,9 @@ def _run_smoke_test(
         raise RuntimeError(f"Beklenen 6 MCP yanıtı, alınan: {len(resps)}")
     tools = resps[1].get("result", {}).get("tools", [])
     found_tool_names = {t.get("name") for t in tools}
-    if len(tools) != 12 or found_tool_names != expected_tools:
+    if len(tools) != 15 or found_tool_names != expected_tools:
         raise RuntimeError(
-            f"Beklenen 12 MCP aracı ({sorted(expected_tools)}), bulunan ({len(tools)}): {sorted(found_tool_names)}"
+            f"Beklenen 15 MCP aracı ({sorted(expected_tools)}), bulunan ({len(tools)}): {sorted(found_tool_names)}"
         )
     call_obj = json.loads(resps[2].get("result", {}).get("content", [{}])[0].get("text", "{}"))
     if "error" in call_obj or not call_obj.get("sozluk"):

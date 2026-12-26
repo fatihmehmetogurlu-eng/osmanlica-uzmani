@@ -504,20 +504,70 @@ def detect_curved_text_lines(pil_img, num_strips=12, backend="auto", detect_colu
     return all_meta
 
 
-def extract_curved_line_crop(pil_img, line_meta, pad=8):
+def _apply_polygon_mask(pil_img, line_meta, pad=8, feather_px=1):
+    """
+    Satır poligonu (kraken boundary) veya eğri taban çizgisi etrafındaki dar koridor dışında kalan
+    komşu satır uzantılarını (ى، ن، ر، و، ج kuyrukları) medyan kağıt arka plan rengiyle yumuşak maskeler.
+    """
+    if not HAS_CV2:
+        return pil_img
+    rgb = np.array(pil_img.convert("RGB"), dtype=np.float32)
+    h, w = rgb.shape[:2]
+    if h < 4 or w < 4:
+        return pil_img
+
+    gray = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
+    q65 = float(np.percentile(gray, 65))
+    bg_pixels = rgb[gray >= q65]
+    bg_color = np.median(bg_pixels, axis=0) if len(bg_pixels) >= 16 else np.median(rgb.reshape(-1, 3), axis=0)
+
+    mask = np.zeros((h, w), dtype=np.uint8)
+    boundary = line_meta.get("boundary") or []
+    pts = line_meta.get("curve_points") or []
+
+    if len(boundary) >= 3:
+        poly = np.array(boundary, dtype=np.int32).reshape((-1, 1, 2))
+        cv2.fillPoly(mask, [poly], 255)
+        if pad > 0:
+            k = max(3, int(pad) | 1)
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, max(3, k // 2 | 1)))
+            mask = cv2.dilate(mask, kernel, iterations=1)
+    elif len(pts) >= 2:
+        raw_h = max(18, int(line_meta.get("y_bot", 0)) - int(line_meta.get("y_top", 0)))
+        span_y = max(p[1] for p in pts) - min(p[1] for p in pts)
+        half_corridor = max(12, int(round((raw_h - span_y) * 0.46)) + max(2, pad // 2))
+        upper = [(int(p[0]), max(0, int(p[1]) - half_corridor)) for p in pts]
+        lower = [(int(p[0]), min(h - 1, int(p[1]) + half_corridor)) for p in reversed(pts)]
+        poly = np.array(upper + lower, dtype=np.int32).reshape((-1, 1, 2))
+        cv2.fillPoly(mask, [poly], 255)
+    else:
+        return pil_img
+
+    alpha = mask.astype(np.float32) / 255.0
+    if feather_px > 0:
+        ks = max(3, (int(feather_px) * 2 + 1) | 1)
+        alpha = cv2.GaussianBlur(alpha, (ks, ks), 0)
+    alpha3 = alpha[:, :, None]
+    out = rgb * alpha3 + bg_color[None, None, :] * (1.0 - alpha3)
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+
+
+def extract_curved_line_crop(pil_img, line_meta, pad=8, polygon_mask=True):
     """
     Eğri veya meyilli taban çizgisine (curve_points) sahip bir satırı dikey sütun kaydırma
     (piecewise rectification) ile yatay düz bir şerit haline getirerek keser.
+    `polygon_mask=True` ise komşu satır uzantıları medyan kağıt rengiyle maskelenir.
     """
-    w, h = pil_img.size
+    work_img = _apply_polygon_mask(pil_img, line_meta, pad=pad) if polygon_mask else pil_img
+    w, h = work_img.size
     pts = line_meta.get("curve_points") or []
     y_top = max(0, line_meta["y_top"] - pad)
     y_bot = min(h, line_meta["y_bot"] + pad)
     if not HAS_CV2 or len(pts) < 2 or abs(line_meta.get("sefine_kivrimi_px", 0)) < 4:
-        crop = pil_img.crop((0, y_top, w, y_bot))
+        crop = work_img.crop((0, y_top, w, y_bot))
         return ImageEnhance.Contrast(crop).enhance(1.45)
 
-    cv_img = np.array(pil_img.convert("RGB"))
+    cv_img = np.array(work_img.convert("RGB"))
     # Tekil satır yüksekliği: ortalama tepe yüksekliği civarı (aşırı kalın olmasın)
     all_y = [p[1] for p in pts]
     span_y = max(all_y) - min(all_y)
@@ -623,6 +673,8 @@ def main():
     parser.add_argument("--egri-duzlestir", action="store_true", default=True, help="Yukarı kıvrılan Divânî/Rik'a satırları düzleştirerek kes")
     parser.add_argument("--backend", default="auto", choices=["auto", "opencv", "kraken"], help="Satır bölütleme motoru (varsayılan: auto)")
     parser.add_argument("--tek-sutun", action="store_true", help="Çok sütunlu RTL ayrıştırmayı devre dışı bırak")
+    parser.add_argument("--poligon-maske", dest="poligon_maske", action="store_true", default=True, help="Komşu satır kuyruklarını poligon/koridor maskesiyle temizle (varsayılan: açık)")
+    parser.add_argument("--no-poligon-maske", dest="poligon_maske", action="store_false", help="Poligon maskelemeyi kapat")
 
     args = parser.parse_args()
     if not os.path.exists(args.girdi):
@@ -649,16 +701,18 @@ def main():
     if args.kes:
         for idx, cmeta in enumerate(curved_meta, start=1):
             if args.egri_duzlestir:
-                line_crop = extract_curved_line_crop(img, cmeta, pad=8)
+                line_crop = extract_curved_line_crop(img, cmeta, pad=8, polygon_mask=args.poligon_maske)
             else:
-                w, h = img.size
+                work_img = _apply_polygon_mask(img, cmeta, pad=8) if args.poligon_maske else img
+                w, h = work_img.size
                 pad_top = max(0, cmeta["y_top"] - 8)
                 pad_bot = min(h, cmeta["y_bot"] + 8)
-                line_crop = ImageEnhance.Contrast(img.crop((0, pad_top, w, pad_bot))).enhance(1.5)
+                line_crop = ImageEnhance.Contrast(work_img.crop((0, pad_top, w, pad_bot))).enhance(1.5)
             fname = f"satir_{idx:02d}.jpg"
             fpath = os.path.join(args.outdir, fname)
             line_crop.save(fpath, "JPEG", quality=90)
             cmeta["dosya"] = fname
+            cmeta["poligon_maske"] = bool(args.poligon_maske)
             satir_dosyalari.append(cmeta)
         print(f"Kesilen Tekil Satır Görseli: {len(satir_dosyalari)} adet (Eğri/Meyilli Satır Düzleştirme: Aktif)")
 

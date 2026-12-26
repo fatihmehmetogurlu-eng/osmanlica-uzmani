@@ -240,19 +240,51 @@ def _validate_safe_output_dir(out_arg: str, prefix: str) -> Path:
     return resolved
 
 
+def _load_hat_atlasi_card(hat_turu: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not hat_turu:
+        return None
+    norm = str(hat_turu).strip().lower().replace("'", "").replace("’", "").replace("â", "a").replace("î", "i").replace("û", "u")
+    if "divan" in norm:
+        key = "divani"
+    elif "siyak" in norm:
+        key = "siyakat"
+    elif "talik" in norm or "taliq" in norm:
+        key = "talik"
+    elif "nesih" in norm or "sulus" in norm:
+        key = "nesih"
+    elif "matbu" in norm:
+        key = "matbu"
+    elif "rik" in norm:
+        key = "rika"
+    else:
+        return None
+    for base in (SCRIPT_DIR / "skills" / "osmanlica-uzmani" / "references", SCRIPT_DIR.parent / "references"):
+        atlas_path = base / "hat_atlasi.json"
+        if atlas_path.is_file():
+            try:
+                card = (json.loads(atlas_path.read_text(encoding="utf-8")).get("scripts") or {}).get(key)
+                if card:
+                    return {"hat_kodu": key, **card}
+            except Exception:
+                pass
+    return None
+
+
 def tool_belge_hazirla(args: Dict[str, Any]) -> Any:
     import belge_hazirla
 
     src_path = _validate_safe_image_path(str(args.get("dosya_yolu", "")))
     sayfa = int(args.get("sayfa", 0))
     rotate = float(args["dondur"]) if args.get("dondur") is not None else None
+    arka_kusma_temizle = bool(args.get("arka_kusma_temizle", False))
+    hat_turu = str(args.get("hat_turu", "") or "").strip() or None
     max_inline = max(0, min(6, int(args.get("max_inline_images", 4))))
     kesit_ids = args.get("kesit_ids")
 
     outdir = _validate_safe_output_dir(str(args.get("outdir", "")), prefix="osmanlica_belge_")
 
     manifest = belge_hazirla.prepare_document_bundle(
-        str(src_path), str(outdir), page_num=sayfa, rotate=rotate
+        str(src_path), str(outdir), page_num=sayfa, rotate=rotate, clean_bleed_through=arka_kusma_temizle
     )
     all_ids = [k["id"] for k in manifest.get("kesitler", [])]
     if isinstance(kesit_ids, list) and kesit_ids:
@@ -292,6 +324,9 @@ def tool_belge_hazirla(args: Dict[str, Any]) -> Any:
         "orijinal_korundu": True,
         "orijinal_boyut": manifest["orijinal_boyut"],
         "egim_acisi": manifest["egim_acisi"],
+        "arka_kusma_temizlendi": manifest.get("arka_kusma_temizlendi", False),
+        "bolgeler": manifest.get("bolgeler", []),
+        **({"hat_atlasi_hatirlatma": _load_hat_atlasi_card(hat_turu)} if _load_hat_atlasi_card(hat_turu) else {}),
         "kesit_sayisi": manifest["kesit_sayisi"],
         "inline_gorsel_sayisi": len(mcp_images),
         "gosterilen_kesit_ids": shown_ids,
@@ -329,6 +364,8 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
     backend = str(args.get("backend", "auto") or "auto")
     sutun_algila = bool(args.get("sutun_algila", True))
     cift_gorunum = bool(args.get("cift_gorunum", False))
+    poligon_maske = bool(args.get("poligon_maske", True))
+    hat_turu = str(args.get("hat_turu", "") or "").strip() or None
     max_inline = max(0, min(6, int(args.get("max_inline_images", 4))))
     satir_bas = max(1, int(args.get("satir_baslangic", 1)))
     satir_bit = int(args["satir_bitis"]) if args.get("satir_bitis") is not None else None
@@ -344,6 +381,7 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
         backend=backend,
         detect_columns=sutun_algila,
         dual_view=cift_gorunum,
+        polygon_mask=poligon_maske,
     )
     all_lines = res.get("satirlar", [])
     total_lines = len(all_lines)
@@ -420,6 +458,70 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
         ),
         "_mcp_images": mcp_images,
     }
+
+
+def tool_satir_rasm_coz(args: Dict[str, Any]) -> Any:
+    import rasm_ara
+    satir = args.get("satir_arapca", "")
+    if not satir:
+        return {"error": "satir_arapca parametresi gerekli."}
+    return rasm_ara.solve_line_rasm(
+        satir,
+        hat_turu=str(args.get("hat_turu") or "genel"),
+        belge_turu=args.get("belge_turu") or None,
+        fon_kodu=args.get("fon_kodu") or None,
+        yuzyil=int(args["yuzyil"]) if args.get("yuzyil") else None,
+        beam_width=int(args.get("beam_width", 12)),
+        per_token_k=int(args.get("per_token_k", 15)),
+    )
+
+
+def tool_duzeltme_kaydet(args: Dict[str, Any]) -> Any:
+    import feedback_memory
+    dogru_latin = str(args.get("dogru_latin", "")).strip()
+    if not dogru_latin:
+        return {"error": "dogru_latin parametresi gerekli."}
+    return feedback_memory.record_correction(
+        dogru_latin=dogru_latin,
+        yanlis_okuma=str(args.get("yanlis_okuma", "") or ""),
+        dogru_arapca=str(args.get("dogru_arapca", "") or ""),
+        rasm_iskelet=str(args.get("rasm_iskelet", "") or ""),
+        hat_turu=str(args.get("hat_turu", "genel") or "genel"),
+        prev_latin=str(args.get("prev_latin", "") or ""),
+        next_latin=str(args.get("next_latin", "") or ""),
+        notlar=str(args.get("notlar", "") or ""),
+    )
+
+
+def tool_satir_htr_oku(args: Dict[str, Any]) -> Any:
+    import post_ocr_dogrula
+    src_path = _validate_safe_image_path(str(args.get("dosya_yolu", "")))
+    hat_turu = str(args.get("hat_turu") or "genel")
+    threshold = float(args.get("guven_esigi", 0.65))
+    kraken_model = os.environ.get("OSMANLICA_KRAKEN_MODEL", "").strip()
+    vlm_model = os.environ.get("OSMANLICA_HTR_MODEL_PATH", "").strip()
+    if not kraken_model and not vlm_model:
+        return {
+            "durum": "yerel_model_yapilandirilmadi",
+            "dosya": src_path.name,
+            "hat_turu": hat_turu,
+            "mesaj": "Yerel uzman HTR modeli yapılandırılmamış. OSMANLICA_KRAKEN_MODEL veya OSMANLICA_HTR_MODEL_PATH ayarlayın; şimdilik satir_bol + satir_rasm_coz kullanın.",
+            "yedek_oneri": ["satir_bol", "satir_rasm_coz", "bolge_yakinlastir"],
+        }
+    if kraken_model and Path(kraken_model).is_file():
+        try:
+            from PIL import Image
+            from kraken import rpred, blla
+            from kraken.lib import models
+            model = models.load_any(kraken_model)
+            im = Image.open(src_path).convert("RGB")
+            preds = list(rpred.rpred(model, im, blla.segment(im)))
+            raw_text = " ".join(p.prediction for p in preds if getattr(p, "prediction", ""))
+            token_entries = [{"text": tok, "confidence": float(sum(p.confidences) / len(p.confidences)) if getattr(p, "confidences", None) else 0.70} for p in preds for tok in (p.prediction or "").split()]
+            return {"durum": "ok", "backend": "kraken", "model": Path(kraken_model).name, "ham_metin": raw_text, "guven_kapisi": post_ocr_dogrula.gate_ocr_prior(token_entries, threshold=threshold, hat_turu=hat_turu)}
+        except Exception as exc:
+            return {"durum": "backend_hatasi", "backend": "kraken", "error": f"{type(exc).__name__}: {exc}"}
+    return {"durum": "yerel_model_bulunamadi", "OSMANLICA_KRAKEN_MODEL": kraken_model, "OSMANLICA_HTR_MODEL_PATH": vlm_model}
 
 
 def tool_takvim_cevir(args: Dict[str, Any]) -> Any:
@@ -833,10 +935,60 @@ TOOLS: List[Dict[str, Any]] = [
                 "backend": {"type": "string", "enum": ["auto", "opencv", "kraken"], "default": "auto"},
                 "sutun_algila": {"type": "boolean", "default": True},
                 "cift_gorunum": {"type": "boolean", "default": False},
+                "poligon_maske": {"type": "boolean", "default": True},
+                "hat_turu": {"type": "string", "description": "Varsa hat_atlasi.json kartını yanıta ekler"},
                 "satir_baslangic": {"type": "integer", "default": 1, "description": "1-indeksli başlangıç satır numarası"},
                 "satir_bitis": {"type": "integer", "description": "1-indeksli bitiş satır numarası"},
                 "outdir": {"type": "string"},
                 "max_inline_images": {"type": "integer", "default": 4},
+            },
+            "required": ["dosya_yolu"],
+        },
+    },
+    {
+        "name": "satir_rasm_coz",
+        "description": "Bir satırdaki Arap harfli ham kelime dizisini Beam-Search / Viterbi ile tam-eşleşme öncelikli bigram+trigram ve rasm puanlaması kullanarak ortak çözer.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "satir_arapca": {"type": "string"},
+                "hat_turu": {"type": "string", "default": "genel"},
+                "belge_turu": {"type": "string"},
+                "fon_kodu": {"type": "string"},
+                "yuzyil": {"type": "integer"},
+                "beam_width": {"type": "integer", "default": 12},
+                "per_token_k": {"type": "integer", "default": 15},
+            },
+            "required": ["satir_arapca"],
+        },
+    },
+    {
+        "name": "duzeltme_kaydet",
+        "description": "Onaylanan bir okuma düzeltmesini ayrı ve yazılabilir aktif öğrenme belleğine kaydeder.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dogru_latin": {"type": "string"},
+                "yanlis_okuma": {"type": "string", "default": ""},
+                "dogru_arapca": {"type": "string", "default": ""},
+                "rasm_iskelet": {"type": "string", "default": ""},
+                "hat_turu": {"type": "string", "default": "genel"},
+                "prev_latin": {"type": "string", "default": ""},
+                "next_latin": {"type": "string", "default": ""},
+                "notlar": {"type": "string", "default": ""},
+            },
+            "required": ["dogru_latin"],
+        },
+    },
+    {
+        "name": "satir_htr_oku",
+        "description": "Yapılandırılmışsa yerel uzman HTR modeliyle (Kraken/VLM) satırı okur ve güven-kapılı çıktı üretir.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dosya_yolu": {"type": "string"},
+                "hat_turu": {"type": "string", "default": "genel"},
+                "guven_esigi": {"type": "number", "default": 0.65},
             },
             "required": ["dosya_yolu"],
         },
@@ -882,6 +1034,9 @@ TOOLS: List[Dict[str, Any]] = [
 
 TOOL_HANDLERS = {
     "rasm_ara": tool_rasm_ara,
+    "satir_rasm_coz": tool_satir_rasm_coz,
+    "duzeltme_kaydet": tool_duzeltme_kaydet,
+    "satir_htr_oku": tool_satir_htr_oku,
     "takvim_cevir": tool_takvim_cevir,
     "yer_adi_ara": tool_yer_adi_ara,
     "ibare_ara": tool_ibare_ara,

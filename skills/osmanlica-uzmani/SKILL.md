@@ -101,5 +101,8 @@ Yerel sözlükte bulunmayan, yalnızca derlemde tanıklanmış (sözlük açıkl
   10. `siyakat_coz` *(siyâkat sayı ve miktar çözümleme)*
   11. `ebced_hesapla` *(ebced ve tarih düşürme hesabı)*
   12. `takvim_cevir` *(Hicrî–Rûmî–Milâdî dönüşüm ve çapraz tutarlılık)*
-- **Yerel CLI Araçları (`scripts/`):** `belge_hazirla.py`, `satir_bol.py`, `post_ocr_dogrula.py`, `rasm_ara.py`, `rasm_scoring_v252.py`, `yer_adi_ara.py`, `ibare_ara.py`, `olcu_sikke_fon.py`, `siyakat.py`, `ebced_hesapla.py`, `takvim_cevir.py`, `otonom_latinize.py`, `eval_metrics.py`
-- **Kılavuzlar (`references/`):** `1_Diplomatik_ve_Paleografya_El_Kitabi.md`, `transkripsiyon_ve_paleografya_kilavuzu.md`, `SISTEM_TALIMATI_PROMPT.md`, `siyakat/algoritma.md`, `siyakat/bitisik-yazim.md`, `siyakat/isaret-katalogu.md`, `siyakat/okuma-proseduru.md`
+  13. `satir_rasm_coz` *(satır-boyu Beam-Search / Viterbi rasm çözümleme + katmanlı FST)*
+  14. `duzeltme_kaydet` *(ayrı `feedback.db` aktif öğrenme düzeltme belleği)*
+  15. `satir_htr_oku` *(isteğe bağlı yerel HTR modeli + güven-kapılı çıktı)*
+- **Yerel CLI Araçları (`scripts/`):** `belge_hazirla.py` (`--arka-kusma-temizle`), `satir_bol.py` (`--poligon-maske`), `post_ocr_dogrula.py`, `rasm_ara.py`, `rasm_scoring_v252.py`, `feedback_memory.py`, `yer_adi_ara.py`, `ibare_ara.py`, `olcu_sikke_fon.py`, `siyakat.py`, `ebced_hesapla.py`, `takvim_cevir.py`, `otonom_latinize.py`, `eval_metrics.py`
+- **Kılavuzlar (`references/`):** `1_Diplomatik_ve_Paleografya_El_Kitabi.md`, `transkripsiyon_ve_paleografya_kilavuzu.md`, `SISTEM_TALIMATI_PROMPT.md`, `hat_atlasi.md`, `hat_atlasi.json`, `siyakat/algoritma.md`, `siyakat/bitisik-yazim.md`, `siyakat/isaret-katalogu.md`, `siyakat/okuma-proseduru.md`
