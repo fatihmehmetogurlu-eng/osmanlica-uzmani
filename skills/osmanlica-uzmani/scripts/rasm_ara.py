@@ -349,6 +349,8 @@ def _score_candidates(
     next2_latin=None,
     script_type="genel",
     century=None,
+    belge_turu=None,
+    fon_kodu=None,
 ):
     """v2.5.2 hat türüne duyarlı, katı rasm katmanı öncelikli puanlama motoruna yönlendirir."""
     from rasm_scoring_v252 import score_candidates_v252
@@ -365,6 +367,8 @@ def _score_candidates(
         next2_latin=next2_latin,
         script_type=script_type,
         century=century,
+        belge_turu=belge_turu,
+        fon_kodu=fon_kodu,
     )
 
 
@@ -383,6 +387,8 @@ def search_rasm(
     prev2_latin: str = None,
     next_latin: str = None,
     next2_latin: str = None,
+    belge_turu: str = None,
+    fon_kodu: str = None,
 ):
     db_path = find_db()
     if not os.path.exists(db_path):
@@ -436,6 +442,8 @@ def search_rasm(
                 "Latin Jokerli Eşleşme",
                 "Tam / Jokerli Eşleşme",
             )
+        from rasm_scoring_v252 import resolve_fon_prior
+        eff_century = century if century else resolve_fon_prior(fon_kodu).get("inferred_century")
         ranked = _score_candidates(
             conn,
             results,
@@ -447,7 +455,9 @@ def search_rasm(
             next_latin=next_latin,
             next2_latin=next2_latin,
             script_type=script_type,
-            century=century,
+            century=eff_century,
+            belge_turu=belge_turu,
+            fon_kodu=fon_kodu,
         )[:limit]
         conn.close()
         return {
@@ -455,7 +465,9 @@ def search_rasm(
             "sorgu_iskeleti": sql_like,
             "paleo_iskeleti": sql_like,
             "hat_turu": script_type,
-            "yuzyil": century,
+            "yuzyil": eff_century,
+            "belge_turu": belge_turu,
+            "fon_kodu": fon_kodu,
             "puanlayici_surumu": "v2.5.2",
             "gorsel_dogrulama_gerekli": True,
             "kalibre_olasilik_degil": True,
@@ -635,6 +647,8 @@ def search_rasm(
         except Exception:
             pass
 
+    from rasm_scoring_v252 import resolve_fon_prior
+    eff_century = century if century else resolve_fon_prior(fon_kodu).get("inferred_century")
     ranked = _score_candidates(
         conn,
         results,
@@ -646,7 +660,9 @@ def search_rasm(
         next_latin=next_latin,
         next2_latin=next2_latin,
         script_type=script_type,
-        century=century,
+        century=eff_century,
+        belge_turu=belge_turu,
+        fon_kodu=fon_kodu,
     )[:limit]
     conn.close()
     return {
@@ -655,7 +671,9 @@ def search_rasm(
         "paleo_iskeleti": to_paleo_twin(query),
         "paleo_esnek_aktif": paleo_flexible,
         "hat_turu": script_type,
-        "yuzyil": century,
+        "yuzyil": eff_century,
+        "belge_turu": belge_turu,
+        "fon_kodu": fon_kodu,
         "puanlayici_surumu": "v2.5.2",
         "gorsel_dogrulama_gerekli": True,
         "kalibre_olasilik_degil": True,
@@ -705,6 +723,8 @@ def main():
     parser.add_argument("--sonraki", help="Bağlamsal Bigram sıralaması için sonraki Osmanlıca kelime")
     parser.add_argument("--hat", default="genel", choices=["genel", "rika", "divani", "talik", "nesih", "siyakat", "matbu"], help="Hat türüne duyarlı paleografik karışıklık matrisi")
     parser.add_argument("--yuzyil", type=int, default=None, help="Dönemsel frekans desteği için yüzyıl (ör. 16, 18, 19)")
+    parser.add_argument("--belge-turu", default=None, help="Diplomatik belge türü önseli (ör. arzuhal, ferman, berat, huccet, defter)")
+    parser.add_argument("--fon", default=None, help="BOA fon kodu önseli (ör. DH.MKT, BEO, ŞD)")
     parser.add_argument("--limit", "-l", type=int, default=15, help="Maksimum sonuç sayısı")
     parser.add_argument("--json", action="store_true", help="JSON formatında çıktı ver")
 
@@ -720,6 +740,8 @@ def main():
         next_word=args.sonraki,
         script_type=args.hat,
         century=args.yuzyil,
+        belge_turu=args.belge_turu,
+        fon_kodu=args.fon,
     )
 
     if args.json:

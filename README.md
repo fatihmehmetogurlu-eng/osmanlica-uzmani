@@ -1,4 +1,4 @@
-# Osmanlıca Uzmanı (v2.5.2.3)
+# Osmanlıca Uzmanı (v2.6.0)
 
 **Osmanlıca Uzmanı**, kendi yapay zekâ modelinizle (Antigravity, Codex, Claude Code veya MCP destekli diğer istemcilerle) Osmanlı Türkçesi arşiv belgelerini, matbu metinleri ve el yazmalarını yüksek disiplinle okumanızı, transkribe etmenizi ve tarihsel olarak doğrulamanızı sağlayan açık kaynaklı bir uzmanlık becerisi ve yerel araç setidir.
 
@@ -64,7 +64,7 @@ ChatGPT'de yerel dosya sistemi üzerinden otomatik GitHub skill kurulumu her hes
 
 ## Kullanıcı Kendi Yapay Zekâ Modelini Nasıl Kullanır?
 
-Osmanlıca Uzmanı ayrı bir yapay zekâ API anahtarı istemez. Kendi kullandığınız yapay zekâ (Gemini, Claude, GPT/Codex vb.) görseli okur; bu paketteki `SKILL.md` 11 aşamalı okuma metodolojisini uygular ve **10 yerel MCP aracını** (`belge_hazirla`, `satir_bol`, `rasm_ara`, `bilgi_bankasi_ara`, `yer_adi_ara`, `ibare_ara`, `olcu_sikke_fon_ara`, `siyakat_coz`, `ebced_hesapla`, `takvim_cevir`) çağırarak okumayı doğrular.
+Osmanlıca Uzmanı ayrı bir yapay zekâ API anahtarı istemez. Kendi kullandığınız yapay zekâ (Gemini, Claude, GPT/Codex vb.) görseli okur; bu paketteki `SKILL.md` 11 aşamalı okuma metodolojisini uygular ve **12 yerel MCP aracını** (`belge_hazirla`, `satir_bol`, `bolge_yakinlastir`, `metin_dogrula`, `rasm_ara`, `bilgi_bankasi_ara`, `yer_adi_ara`, `ibare_ara`, `olcu_sikke_fon_ara`, `siyakat_coz`, `ebced_hesapla`, `takvim_cevir`) çağırarak okumayı doğrular.
 
 ## İnternet Olmadan Hangi Özellikler Çalışır?
 

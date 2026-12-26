@@ -1,10 +1,10 @@
 ---
 name: osmanlica-uzmani
 description: Osmanlı Türkçesi arşiv belgeleri (Rik'a, Divanî, Siyâkat, Ta'lîk, Nesih, Matbu) okuma, akademik transkripsiyon, diplomatika, siyâkat sayı çözümleme, ebced, Hicrî/Rûmî takvim dönüşümü ve tarihsel tutarlılık doğrulama becerisi.
-version: "2.5.2.3"
+version: "2.6.0"
 ---
 
-# Osmanlıca Uzmanı (v2.5.2.3) — Akademik Okuma ve Doğrulama Becerisi
+# Osmanlıca Uzmanı (v2.6.0) — Akademik Okuma ve Doğrulama Becerisi
 
 Bu beceri, kullanıcının mevcut yapay zekâ modelini (ek ücretli API gerektirmeden) yerel Osmanlıca bilgi bankası (`data/osmanlica_public_kb.db`), görüntü işleme, rasm iskeleti, morfoloji, diplomatika, siyâkat, ebced ve takvim araçlarıyla birleştirerek Osmanlıca belgeleri disiplinli ve denetlenebilir biçimde okumak için tasarlanmıştır.
 
@@ -49,11 +49,11 @@ Her belge okumasında aşağıdaki 11 adımı sırasıyla uygula:
 3. **Satır Numaralandırma:** `satir_bol` ile satırları üstten alta numaralandır (`[Satır 1]`, `[Satır 2]`, ...); derkenar ve başlıkları ayrı kimlikle (`[Derkenar 1]`, `[Üst Buyruldu]`) işaretle.
 4. **Birinci Transkripsiyon (Okuma A):** Görsel kanıta sadık kalarak ilk tam transkripsiyonu üret.
 5. **Şüpheli Satırları İşaretleme:** Okunamayan veya tereddütlü satırları belirle.
-6. **Görüntü İyileştirme ve Ek Kesit İncelemesi:** Zor bölgeleri `belge_hazirla` (`kesit_ids`, Sauvola/CLAHE) ve `satir_bol` (`satir_baslangic`, `satir_bitis`) ile yakınlaştırarak yeniden incele.
+6. **Görüntü İyileştirme ve Ek Kesit İncelemesi:** Zor bölgeleri `belge_hazirla` (`kesit_ids`, Sauvola/CLAHE, mühür kesiti), `satir_bol` (`sutun_algila=True`, `cift_gorunum=True`, isteğe bağlı `backend="kraken"`) ve şüpheli kelimeler için `bolge_yakinlastir` (`Orijinal + CLAHE + Sauvola` 3'lü panel + `rasm_adaylari`) ile yakınlaştırarak yeniden incele.
 7. **İkinci Kontrol (Dürüstlük Kuralı):** Gerçekten bağımsız ikinci bir model veya ayrı bir oturum çağrısı yapılabiliyorsa bağımsız **Okuma B** gerçekleştir. Bağımsız ikinci model çağrısı **yapılamıyorsa** bu adımı "bağımsız ikinci okuma" olarak tanımlama; **`harf gövdesi (rasm) odaklı öz-doğrulama geçişi`** olarak açıkça adlandır.
-8. **Kelime Düzeyinde Karşılaştırma:** İki okuma mevcutsa `scripts/post_ocr_dogrula.py --okuma-a ... --okuma-b ...` ile karşılaştır; uyuşmayan her kelimeyi otomatik şüpheli işaretle.
-9. **Rasm, Sözlük, Bigram ve Diplomatik Doğrulama:** Şüpheli kelimeleri `rasm_ara` (`--hat`, `--yuzyil`), `bilgi_bankasi_ara`, `yer_adi_ara`, `ibare_ara` ve `olcu_sikke_fon_ara` araçlarıyla doğrula. Metinsel rasm puanlayıcısı **tek başına kesin okuma kararı vermez**; yalnızca 5 kademeli aday durumu (*Güçlü metinsel aday*, *Muhtemel aday*, *Zayıf aday*, *Görsel doğrulama gerekli*, *Okunamadı*) üretir. Sıklık verisi, görsel olarak geçerli nadir bir okumayı tek başına elemez.
-10. **Morfoloji ve Tarihsel Tutarlılık Kontrolü:** `post_ocr_dogrula.py --metin ... --hicri-yil ...` ve `takvim_cevir` ile Osmanlıca izafet/ek uyumunu, Hicrî–Rûmî tarih dönüşümünü, padişah saltanat aralığını ve ricâl kronolojisini denetle. Tutarsızlık varsa gerekçesiyle bildir; **belgedeki özgün metni asla otomatik değiştirme.**
+8. **Kelime Düzeyinde Karşılaştırma:** İki okuma mevcutsa `metin_dogrula` MCP aracıyla (`okuma_a`, `okuma_b`) veya `scripts/post_ocr_dogrula.py --okuma-a ... --okuma-b ...` ile karşılaştır; uyuşmayan her kelimeyi otomatik şüpheli işaretle ve gerekirse `bolge_yakinlastir` ile yeniden incele.
+9. **Rasm, Sözlük, Bigram ve Diplomatik Doğrulama:** Şüpheli kelimeleri `rasm_ara` (`hat_turu`, `yuzyil`, `belge_turu`, `fon_kodu`), `bilgi_bankasi_ara`, `yer_adi_ara`, `ibare_ara` ve `olcu_sikke_fon_ara` araçlarıyla doğrula. Metinsel rasm puanlayıcısı **tek başına kesin okuma kararı vermez**; yalnızca 5 kademeli aday durumu (*Güçlü metinsel aday*, *Muhtemel aday*, *Zayıf aday*, *Görsel doğrulama gerekli*, *Okunamadı*) üretir. Sıklık verisi, görsel olarak geçerli nadir bir okumayı tek başına elemez.
+10. **Morfoloji ve Tarihsel Tutarlılık Kontrolü:** `metin_dogrula` MCP aracıyla (`metin`, `hicri_yil`) veya `post_ocr_dogrula.py --metin ... --hicri-yil ...` ve `takvim_cevir` ile Osmanlıca izafet/ek uyumunu, çift yönlü OOV önerilerini (`akilli_oneriler`), Hicrî–Rûmî tarih dönüşümünü, padişah saltanat aralığını ve ricâl kronolojisini denetle. Tutarsızlık varsa gerekçesiyle bildir; **belgedeki özgün metni asla otomatik değiştirme.**
 11. **Nihai Sunum ve Alternatifler:** Tüm satırlar incelendikten sonra okunan metni, şüpheli kelimelerin alternatif okumalarını ve çevrimiçi sözlük bağlantılarını yapılandırılmış biçimde sun.
 
 ---
@@ -81,18 +81,20 @@ Yerel sözlükte bulunmayan, yalnızca derlemde tanıklanmış (sözlük açıkl
 
 ---
 
-## 6. Araçlar (10 MCP Aracı + Yerel CLI)
+## 6. Araçlar (12 MCP Aracı + Yerel CLI)
 
-- **MCP Araçları (`osmanlica_mcp_server.py` — 10 araç):**
-  1. `belge_hazirla` *(eğim düzeltme, CLAHE, Sauvola, satır kılavuzu ve bindirmeli kesitler + MCP görüntü blokları)*
-  2. `satir_bol` *(düz/eğri satır numaralandırma, tekil satır kesitleri ve eksiksiz sayfalama + MCP görüntü blokları)*
-  3. `rasm_ara` *(hat türüne duyarlı, katı rasm katmanı öncelikli aday arama ve eksik harf bulanık geri kazanımı)*
-  4. `bilgi_bankasi_ara` *(açık sözlük, diplomatik kalıplar ve siyâkat araması)*
-  5. `yer_adi_ara` *(tarihî Osmanlı yer adları dizini)*
-  6. `ibare_ara` *(Osmanlıca ibare ve terkip araması)*
-  7. `olcu_sikke_fon_ara` *(BOA fon kodları, elkâb-ı resmiyye ve ölçü/sikke birimleri)*
-  8. `siyakat_coz` *(siyâkat sayı ve miktar çözümleme)*
-  9. `ebced_hesapla` *(ebced ve tarih düşürme hesabı)*
-  10. `takvim_cevir` *(Hicrî–Rûmî–Milâdî dönüşüm ve çapraz tutarlılık)*
+- **MCP Araçları (`osmanlica_mcp_server.py` — 12 araç):**
+  1. `belge_hazirla` *(eğim düzeltme, CLAHE, Sauvola, mühür kesiti, koşullu çapraz derkenar, satır kılavuzu ve yüksek çözünürlüklü MCP görüntü blokları)*
+  2. `satir_bol` *(çok sütunlu RTL algılama, vadi bölmeli yoğun satır ayırma, isteğe bağlı `backend="kraken"`, çift görünümlü `cift_gorunum=True` ve eksiksiz sayfalama)*
+  3. `bolge_yakinlastir` *(şüpheli kelime/bölge için 1.5×–4× büyütülmüş Orijinal + CLAHE + Sauvola 3'lü panel ve ilk 5 `rasm_adaylari`)*
+  4. `metin_dogrula` *(sözlük/OOV çift yönlü akıllı öneriler, morfoloji, ricâl/tarih tutarlılığı ve çift okuma konsensüs hizalama)*
+  5. `rasm_ara` *(hat türüne, yüzyıla, `belge_turu` ve `fon_kodu` önseline duyarlı, katı rasm katmanı öncelikli aday arama ve eksik harf bulanık geri kazanımı)*
+  6. `bilgi_bankasi_ara` *(açık sözlük, diplomatik kalıplar ve siyâkat araması)*
+  7. `yer_adi_ara` *(tarihî Osmanlı yer adları dizini)*
+  8. `ibare_ara` *(Osmanlıca ibare ve terkip araması)*
+  9. `olcu_sikke_fon_ara` *(BOA fon kodları, elkâb-ı resmiyye ve ölçü/sikke birimleri)*
+  10. `siyakat_coz` *(siyâkat sayı ve miktar çözümleme)*
+  11. `ebced_hesapla` *(ebced ve tarih düşürme hesabı)*
+  12. `takvim_cevir` *(Hicrî–Rûmî–Milâdî dönüşüm ve çapraz tutarlılık)*
 - **Yerel CLI Araçları (`scripts/`):** `belge_hazirla.py`, `satir_bol.py`, `post_ocr_dogrula.py`, `rasm_ara.py`, `rasm_scoring_v252.py`, `yer_adi_ara.py`, `ibare_ara.py`, `olcu_sikke_fon.py`, `siyakat.py`, `ebced_hesapla.py`, `takvim_cevir.py`, `otonom_latinize.py`, `eval_metrics.py`
 - **Kılavuzlar (`references/`):** `1_Diplomatik_ve_Paleografya_El_Kitabi.md`, `transkripsiyon_ve_paleografya_kilavuzu.md`, `SISTEM_TALIMATI_PROMPT.md`, `siyakat/algoritma.md`, `siyakat/bitisik-yazim.md`, `siyakat/isaret-katalogu.md`, `siyakat/okuma-proseduru.md`

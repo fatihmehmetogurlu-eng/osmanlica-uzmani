@@ -136,41 +136,206 @@ def detect_text_lines(pil_img):
     return [(m["y_top"], m["y_merkez"], m["y_bot"]) for m in curved]
 
 
-def detect_curved_text_lines(pil_img, num_strips=12):
+def detect_columns(thresh):
     """
-    Belgeyi önce otomatik Rik'a eğim analizinden geçirir; eğim >= 1.5° ise döndürülmüş uzayda
-    satır merkezlerini bulup orijinal koordinatlara geri taşır, ardından dikey dilimlerde
-    parçalı eğri taban çizgisini (piecewise curved baseline) takip eder.
+    Dikey mürekkep projeksiyonu kullanarak çok sütunlu (tahrir/tereke defteri, iki sütunlu kayıt)
+    sayfalarda temiz boşluk kanallarını (gutter) tespit eder.
+    Sütun aralıklarını Osmanlıca okuma yönüne göre SAĞDAN SOLA [(x0, x1), ...] döndürür.
+    Temiz bir çok sütunlu ayrım yoksa [(0, w)] döndürür.
     """
-    w, h = pil_img.size
-    if not HAS_CV2:
-        step = h // 16
-        return [
-            {
-                "satir_no": idx + 1,
-                "y_top": max(0, y - step // 2),
-                "y_merkez": y,
-                "y_bot": min(h, y + step // 2),
-                "egim_derece": 0.0,
-                "sefine_kivrimi_px": 0,
-                "curve_points": [(int(w * 0.08), y), (int(w * 0.92), y)],
-            }
-            for idx, y in enumerate(range(step, h - step // 2, step))
-        ]
+    h, w = thresh.shape
+    if w < 120 or h < 80:
+        return [(0, w)]
 
-    _, thresh = _build_clean_binary(pil_img)
+    y1, y2 = int(h * 0.05), int(h * 0.95)
+    body = thresh[y1:y2, :]
+    bh = max(1, body.shape[0])
+
+    # Kelime içi boşlukların sahte sütun kanalı yaratmaması için hafif yatay kapama uygula
+    k_w = max(7, int(w * 0.016))
+    h_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (k_w, 3))
+    bridged = cv2.morphologyEx(body, cv2.MORPH_CLOSE, h_kernel)
+
+    raw_col_ink = np.sum(body > 0, axis=0).astype(np.float32)
+    col_ink = np.sum(bridged > 0, axis=0).astype(np.float32)
+    win = max(5, int(w * 0.008) | 1)
+    smooth = np.convolve(col_ink, np.ones(win, dtype=np.float32) / win, mode="same")
+
+    nonzero = smooth[smooth > 0]
+    if len(nonzero) < int(w * 0.18):
+        return [(0, w)]
+    med_ink = float(np.median(nonzero))
+
+    gutter_thresh = min(bh * 0.008, max(2.0, med_ink * 0.10))
+    min_gutter_w = max(12, int(w * 0.03))
+    min_col_w = int(w * 0.20)
+
+    is_empty = smooth <= gutter_thresh
+    ink_xs = np.where(raw_col_ink > max(2.0, med_ink * 0.10))[0]
+    if len(ink_xs) < min_col_w:
+        return [(0, w)]
+    left_bound, right_bound = int(ink_xs[0]), int(ink_xs[-1])
+
+    split_points = []
+    run_start = None
+    for x in range(left_bound, right_bound + 1):
+        if is_empty[x]:
+            if run_start is None:
+                run_start = x
+        else:
+            if run_start is not None:
+                run_w = x - run_start
+                if run_w >= min_gutter_w:
+                    split_points.append((run_start + x) // 2)
+                run_start = None
+
+    if not split_points:
+        ruling_mask = raw_col_ink > (bh * 0.65)
+        r_start = None
+        for x in range(left_bound + min_col_w, max(left_bound + min_col_w, right_bound - min_col_w)):
+            if ruling_mask[x]:
+                if r_start is None:
+                    r_start = x
+            else:
+                if r_start is not None:
+                    if (x - r_start) <= max(14, int(w * 0.02)):
+                        split_points.append((r_start + x) // 2)
+                    r_start = None
+
+    if not split_points:
+        return [(0, w)]
+
+    edges = [0] + sorted(split_points) + [w]
+    cols_ltr = []
+    for i in range(len(edges) - 1):
+        cx0, cx1 = edges[i], edges[i + 1]
+        if (cx1 - cx0) < min_col_w:
+            continue
+        sub_ink = int(np.count_nonzero(body[:, cx0:cx1]))
+        if sub_ink > bh * 1.5:
+            cols_ltr.append((cx0, cx1))
+
+    if len(cols_ltr) <= 1:
+        return [(0, w)]
+
+    return sorted(cols_ltr, key=lambda c: c[0], reverse=True)
+
+
+def _refine_merged_peaks(proj, h, peaks):
+    """Yoğun/birleşmiş Divânî veya Ta'lîk satır bandını iç projeksiyon vadisiyle ayırır."""
+    if len(peaks) < 2:
+        return peaks
+    gaps = [peaks[i + 1] - peaks[i] for i in range(len(peaks) - 1)]
+    med_gap = float(np.median(gaps))
+    if med_gap < 16:
+        return peaks
+
+    win = max(5, int(h * 0.008) | 1)
+    smooth = np.convolve(proj, np.ones(win, dtype=np.float32) / win, mode="same")
+
+    refined = [peaks[0]]
+    for i in range(len(peaks) - 1):
+        p_cur, p_next = peaks[i], peaks[i + 1]
+        gap = p_next - p_cur
+        if gap > 1.85 * med_gap:
+            mid1 = p_cur + int(gap * 0.25)
+            mid2 = p_next - int(gap * 0.25)
+            if mid2 > mid1 + 6:
+                seg = smooth[mid1:mid2]
+                valley_val = float(np.min(seg))
+                min_idxs = np.where(seg <= valley_val + 1e-6)[0]
+                valley_rel = int(min_idxs[len(min_idxs) // 2])
+                flank = min(float(smooth[p_cur]), float(smooth[p_next]))
+                if flank > 0 and valley_val < flank * 0.65:
+                    refined.append(int(mid1 + valley_rel))
+        refined.append(p_next)
+    return sorted(set(refined))
+
+
+def _detect_lines_kraken(pil_img):
+    """İsteğe bağlı Kraken (blla) satır/baseline bölütleme arka ucu."""
+    from kraken import blla  # type: ignore[import-not-found]
+
+    w, h = pil_img.size
+    seg = blla.segment(pil_img.convert("RGB"))
+    lines_raw = getattr(seg, "lines", None)
+    if lines_raw is None and isinstance(seg, dict):
+        lines_raw = seg.get("lines", [])
+    if not lines_raw:
+        return []
+
+    parsed = []
+    for ln in lines_raw:
+        baseline = ln.get("baseline", []) if isinstance(ln, dict) else getattr(ln, "baseline", [])
+        boundary = ln.get("boundary", []) if isinstance(ln, dict) else getattr(ln, "boundary", [])
+        pts = [(int(round(p[0])), int(round(p[1]))) for p in (baseline or [])]
+        if len(pts) < 2 and boundary:
+            xs = [p[0] for p in boundary]
+            ys = [p[1] for p in boundary]
+            ym = int(round((min(ys) + max(ys)) / 2.0))
+            pts = [(int(min(xs)), ym), (int(max(xs)), ym)]
+        if len(pts) < 2:
+            continue
+        pts.sort(key=lambda p: p[0])
+        if boundary:
+            by = [int(round(p[1])) for p in boundary]
+            y_top = max(0, min(by))
+            y_bot = min(h, max(by))
+        else:
+            all_y = [p[1] for p in pts]
+            y_top = max(0, min(all_y) - 18)
+            y_bot = min(h, max(all_y) + 18)
+        cx_avg = sum(p[0] for p in pts) / len(pts)
+        all_y = [p[1] for p in pts]
+        yc = int(round(sum(all_y) / len(all_y)))
+        y_left, y_right = pts[0][1], pts[-1][1]
+        dx = max(1, pts[-1][0] - pts[0][0])
+        dy = y_right - y_left
+        parsed.append({
+            "cx_avg": cx_avg,
+            "y_top": int(y_top),
+            "y_merkez": int(yc),
+            "y_bot": int(y_bot),
+            "y_bas_sag": int(y_right),
+            "y_son_sol": int(y_left),
+            "sefine_kivrimi_px": int(dy),
+            "egim_derece": round(math.degrees(math.atan2(dy, dx)), 2),
+            "genel_egim_derece": 0.0,
+            "curve_points": pts,
+            "backend": "kraken",
+        })
+
+    col_bucket_w = max(1, int(w * 0.35))
+    parsed.sort(key=lambda item: (-(int(item["cx_avg"]) // col_bucket_w), item["y_merkez"]))
+
+    out = []
+    seen_buckets = {}
+    for idx, item in enumerate(parsed, start=1):
+        bkey = int(item["cx_avg"]) // col_bucket_w
+        if bkey not in seen_buckets:
+            seen_buckets[bkey] = len(seen_buckets) + 1
+        item["satir_no"] = idx
+        item["sutun_no"] = seen_buckets[bkey]
+        item.pop("cx_avg", None)
+        out.append(item)
+    return out
+
+
+def _detect_curved_lines_in_region(thresh, x_off, y_h, w_full, num_strips=12, sutun_no=1):
+    h, rw = thresh.shape
     best_angle = _estimate_skew_angle(thresh)
 
     use_rotated = abs(best_angle) >= 1.5
     if use_rotated:
-        M = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), best_angle, 1.0)
+        M = cv2.getRotationMatrix2D((rw / 2.0, h / 2.0), best_angle, 1.0)
         M_inv = cv2.invertAffineTransform(M)
-        work_thresh = cv2.warpAffine(thresh, M, (w, h), flags=cv2.INTER_NEAREST, borderValue=0)
+        work_thresh = cv2.warpAffine(thresh, M, (rw, h), flags=cv2.INTER_NEAREST, borderValue=0)
     else:
         M_inv = None
         work_thresh = thresh
 
-    x1, x2 = int(w * 0.05), int(w * 0.95)
+    pad_x = max(4, int(rw * 0.05))
+    x1, x2 = pad_x, max(pad_x + 8, rw - pad_x)
     roi = work_thresh[:, x1:x2]
     kernel_w = max(12, int((x2 - x1) * 0.035))
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (kernel_w, 2))
@@ -180,44 +345,43 @@ def detect_curved_text_lines(pil_img, num_strips=12):
     min_dist = max(16, int(h * 0.017))
     peaks, _ = _find_1d_peaks(proj, h, min_dist, min_thresh_ratio=0.20)
 
-    # Gürültü/leke tepelerini filtrele (medyan satır yoğunluğunun %12'sinden az olanları ele)
     if peaks:
         peak_vals = [float(proj[p]) for p in peaks]
         med_val = float(np.median(peak_vals))
         peaks = [p for p in peaks if proj[p] >= max(12.0, med_val * 0.12)]
 
-    # Orijinal görüntüde dikey dilim profilleri
+    peaks = _refine_merged_peaks(proj, h, peaks)
+
     win = max(7, int(h * 0.012) | 1)
     kernel_1d = np.ones(win, dtype=np.float32) / win
 
     curved_metadata = []
-    for idx, yc_rot in enumerate(peaks):
+    for idx_p, yc_rot in enumerate(peaks):
         half_h = min_dist // 2 + 5
-        y_top_rot = max(0, (peaks[idx - 1] + yc_rot) // 2 if idx > 0 and (yc_rot - peaks[idx - 1]) < half_h * 2.4 else yc_rot - half_h)
-        y_bot_rot = min(h, (yc_rot + peaks[idx + 1]) // 2 if idx + 1 < len(peaks) and (peaks[idx + 1] - yc_rot) < half_h * 2.4 else yc_rot + half_h)
+        y_top_rot = max(0, (peaks[idx_p - 1] + yc_rot) // 2 if idx_p > 0 and (yc_rot - peaks[idx_p - 1]) < half_h * 2.4 else yc_rot - half_h)
+        y_bot_rot = min(h, (yc_rot + peaks[idx_p + 1]) // 2 if idx_p + 1 < len(peaks) and (peaks[idx_p + 1] - yc_rot) < half_h * 2.4 else yc_rot + half_h)
 
-        # Döndürülmüş uzayda bu satırın yatay mürekkep aralığını bul
         band_rot = work_thresh[y_top_rot:y_bot_rot, :]
         col_sum = np.sum(band_rot > 0, axis=0)
         ink_cols = np.where(col_sum > 0)[0]
         if len(ink_cols) > 0:
             rx_min, rx_max = int(ink_cols[0]), int(ink_cols[-1])
         else:
-            rx_min, rx_max = int(w * 0.08), int(w * 0.92)
+            rx_min, rx_max = int(rw * 0.08), int(rw * 0.92)
 
         if use_rotated and M_inv is not None:
             pt_left = M_inv @ np.array([rx_min, yc_rot, 1.0], dtype=np.float64)
             pt_right = M_inv @ np.array([rx_max, yc_rot, 1.0], dtype=np.float64)
-            x_left_orig = max(int(w * 0.04), min(int(w * 0.96), int(round(pt_left[0]))))
+            x_left_orig = max(0, min(rw - 1, int(round(pt_left[0]))))
             y_left_orig = max(0, min(h - 1, int(round(pt_left[1]))))
-            x_right_orig = max(int(w * 0.04), min(int(w * 0.96), int(round(pt_right[0]))))
+            x_right_orig = max(0, min(rw - 1, int(round(pt_right[0]))))
             y_right_orig = max(0, min(h - 1, int(round(pt_right[1]))))
             if x_left_orig > x_right_orig:
                 x_left_orig, x_right_orig = x_right_orig, x_left_orig
                 y_left_orig, y_right_orig = y_right_orig, y_left_orig
         else:
-            x_left_orig, y_left_orig = max(int(w * 0.05), rx_min), int(yc_rot)
-            x_right_orig, y_right_orig = min(int(w * 0.95), rx_max), int(yc_rot)
+            x_left_orig, y_left_orig = max(0, rx_min), int(yc_rot)
+            x_right_orig, y_right_orig = min(rw - 1, rx_max), int(yc_rot)
 
         span_w = max(24, x_right_orig - x_left_orig)
         strip_w = max(12, span_w // num_strips)
@@ -243,10 +407,10 @@ def detect_curved_text_lines(pil_img, num_strips=12):
                 cy = int(round(0.55 * local_y + 0.45 * y_pred))
             else:
                 cy = y_pred
-            pts_ltr.append((int(cx), int(cy)))
+            pts_ltr.append((int(x_off + cx), int(cy)))
 
         if not pts_ltr:
-            pts_ltr = [(x_left_orig, y_left_orig), (x_right_orig, y_right_orig)]
+            pts_ltr = [(int(x_off + x_left_orig), int(y_left_orig)), (int(x_off + x_right_orig), int(y_right_orig))]
 
         y_right = pts_ltr[-1][1]
         y_left = pts_ltr[0][1]
@@ -257,10 +421,11 @@ def detect_curved_text_lines(pil_img, num_strips=12):
         all_y = [p[1] for p in pts_ltr]
         yc_orig = int(round(sum(all_y) / len(all_y)))
         poly_top = max(0, min(all_y) - half_band)
-        poly_bot = min(h, max(all_y) + half_band)
+        poly_bot = min(y_h, max(all_y) + half_band)
 
         curved_metadata.append({
-            "satir_no": idx + 1,
+            "satir_no": 0,
+            "sutun_no": int(sutun_no),
             "y_top": int(poly_top),
             "y_merkez": int(yc_orig),
             "y_bot": int(poly_bot),
@@ -270,9 +435,73 @@ def detect_curved_text_lines(pil_img, num_strips=12):
             "egim_derece": slope_deg,
             "genel_egim_derece": round(best_angle, 2),
             "curve_points": pts_ltr,
+            "backend": "opencv",
         })
-
     return curved_metadata
+
+
+_detect_columns_fn = detect_columns
+
+
+def detect_curved_text_lines(pil_img, num_strips=12, backend="auto", detect_columns=True):
+    """
+    Belgeyi otomatik olarak sütunlara (RTL) ayırır, eğim analizi yapar ve parçalı eğri taban
+    çizgisini takip eder. `backend`: 'auto' | 'opencv' | 'kraken'.
+    """
+    w, h = pil_img.size
+    eff_backend = (backend or "auto").strip().lower()
+
+    if eff_backend == "kraken":
+        try:
+            return _detect_lines_kraken(pil_img)
+        except ImportError as exc:
+            raise RuntimeError(
+                "kraken paketi kurulu değil; 'pip install kraken' ile kurun veya backend='opencv' kullanın."
+            ) from exc
+
+    if eff_backend == "auto":
+        try:
+            k_res = _detect_lines_kraken(pil_img)
+            if k_res:
+                return k_res
+        except ImportError:
+            pass
+        except Exception:
+            pass
+
+    if not HAS_CV2:
+        step = h // 16
+        return [
+            {
+                "satir_no": idx + 1,
+                "sutun_no": 1,
+                "y_top": max(0, y - step // 2),
+                "y_merkez": y,
+                "y_bot": min(h, y + step // 2),
+                "egim_derece": 0.0,
+                "sefine_kivrimi_px": 0,
+                "genel_egim_derece": 0.0,
+                "curve_points": [(int(w * 0.08), y), (int(w * 0.92), y)],
+                "backend": "opencv",
+            }
+            for idx, y in enumerate(range(step, h - step // 2, step))
+        ]
+
+    _, thresh = _build_clean_binary(pil_img)
+    columns = _detect_columns_fn(thresh) if detect_columns else [(0, w)]
+
+    all_meta = []
+    for col_idx, (cx0, cx1) in enumerate(columns, start=1):
+        sub_thresh = thresh[:, cx0:cx1]
+        col_lines = _detect_curved_lines_in_region(
+            sub_thresh, x_off=cx0, y_h=h, w_full=w, num_strips=num_strips, sutun_no=col_idx
+        )
+        all_meta.extend(col_lines)
+
+    for idx, meta in enumerate(all_meta, start=1):
+        meta["satir_no"] = idx
+
+    return all_meta
 
 
 def extract_curved_line_crop(pil_img, line_meta, pad=8):
@@ -392,6 +621,8 @@ def main():
     parser.add_argument("--outdir", "-o", default="./ciktilar/satirlar", help="Çıktı klasörü")
     parser.add_argument("--kes", action="store_true", help="Her satırı ayrı bir görüntü dosyası olarak da kaydet")
     parser.add_argument("--egri-duzlestir", action="store_true", default=True, help="Yukarı kıvrılan Divânî/Rik'a satırları düzleştirerek kes")
+    parser.add_argument("--backend", default="auto", choices=["auto", "opencv", "kraken"], help="Satır bölütleme motoru (varsayılan: auto)")
+    parser.add_argument("--tek-sutun", action="store_true", help="Çok sütunlu RTL ayrıştırmayı devre dışı bırak")
 
     args = parser.parse_args()
     if not os.path.exists(args.girdi):
@@ -400,7 +631,7 @@ def main():
 
     os.makedirs(args.outdir, exist_ok=True)
     img = ImageOps.exif_transpose(Image.open(args.girdi)).convert("RGB")
-    curved_meta = detect_curved_text_lines(img)
+    curved_meta = detect_curved_text_lines(img, backend=args.backend, detect_columns=not args.tek_sutun)
     lines = [(m["y_top"], m["y_merkez"], m["y_bot"]) for m in curved_meta]
     annotated, _ = create_numbered_lines_image(img, lines)
 

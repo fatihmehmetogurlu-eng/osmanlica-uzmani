@@ -130,9 +130,20 @@ def prepare_document_bundle(input_path: str, outdir: str, page_num: int = 0, rot
     return manifest
 
 
-def segment_document_lines(input_path: str, outdir: str, page_num: int = 0, cut_lines: bool = True, straighten_curved: bool = True):
+def segment_document_lines(
+    input_path: str,
+    outdir: str,
+    page_num: int = 0,
+    cut_lines: bool = True,
+    straighten_curved: bool = True,
+    backend: str = "auto",
+    detect_columns: bool = True,
+    dual_view: bool = False,
+):
     """
     Programatik satır numaralandırma ve tekil satır bölütleme API'si (MCP `satir_bol` için).
+    Çok sütunlu RTL tespiti, isteğe bağlı Kraken arka ucu ve çift görünümlü (CLAHE + Sauvola)
+    satır kesiti üretimini destekler.
     """
     resolved = _resolve_unicode_path(str(input_path))
     img = load_image(resolved, page_num=page_num)
@@ -140,7 +151,7 @@ def segment_document_lines(input_path: str, outdir: str, page_num: int = 0, cut_
 
     from satir_bol import create_numbered_lines_image, detect_curved_text_lines, extract_curved_line_crop
 
-    curved_meta = detect_curved_text_lines(img)
+    curved_meta = detect_curved_text_lines(img, backend=backend, detect_columns=detect_columns)
     lines = [(m["y_top"], m["y_merkez"], m["y_bot"]) for m in curved_meta]
     annotated, _ = create_numbered_lines_image(img, lines)
 
@@ -150,6 +161,8 @@ def segment_document_lines(input_path: str, outdir: str, page_num: int = 0, cut_
         chk.verify()
 
     genel_egim = curved_meta[0].get("genel_egim_derece", 0.0) if curved_meta else 0.0
+    used_backend = curved_meta[0].get("backend", backend) if curved_meta else backend
+    sutun_sayisi = len({int(m.get("sutun_no", 1)) for m in curved_meta}) if curved_meta else 1
     satir_dosyalari = []
     if cut_lines:
         for idx, cmeta in enumerate(curved_meta, start=1):
@@ -162,7 +175,7 @@ def segment_document_lines(input_path: str, outdir: str, page_num: int = 0, cut_
                 line_crop = ImageEnhance.Contrast(img.crop((0, pad_top, w, pad_bot))).enhance(1.5)
             fname = f"satir_{idx:02d}.jpg"
             fpath = os.path.join(outdir, fname)
-            line_crop.save(fpath, "JPEG", quality=90)
+            line_crop.save(fpath, "JPEG", quality=93)
             with Image.open(fpath) as chk:
                 chk.verify()
             row = dict(cmeta)
@@ -171,12 +184,24 @@ def segment_document_lines(input_path: str, outdir: str, page_num: int = 0, cut_
             row["tam_yol"] = os.path.abspath(fpath)
             row["boyut"] = [line_crop.width, line_crop.height]
             row["dogrulandi"] = True
+            if dual_view:
+                sauv_crop = apply_sauvola(line_crop)
+                sfname = f"satir_{idx:02d}_sauvola.jpg"
+                sfpath = os.path.join(outdir, sfname)
+                sauv_crop.save(sfpath, "JPEG", quality=93)
+                with Image.open(sfpath) as chk:
+                    chk.verify()
+                row["sauvola_dosya"] = sfname
+                row["sauvola_tam_yol"] = os.path.abspath(sfpath)
             satir_dosyalari.append(row)
 
     result = {
         "girdi": os.path.abspath(resolved),
         "orijinal_boyut": [img.width, img.height],
         "genel_egim_derece": genel_egim,
+        "backend": used_backend,
+        "sutun_sayisi": sutun_sayisi,
+        "cift_gorunum": bool(dual_view),
         "satir_sayisi": len(lines),
         "kilavuz_gorsel": os.path.abspath(guide_path),
         "satirlar": satir_dosyalari if cut_lines else curved_meta,
@@ -186,6 +211,95 @@ def segment_document_lines(input_path: str, outdir: str, page_num: int = 0, cut_
         json.dump(result, f, ensure_ascii=False, indent=2)
     result["manifest_yolu"] = os.path.abspath(manifest_path)
     return result
+
+
+def zoom_region_triptych(
+    input_path: str,
+    outdir: str,
+    x1_pct: float = 0.0,
+    y1_pct: float = 0.0,
+    x2_pct: float = 100.0,
+    y2_pct: float = 100.0,
+    page_num: int = 0,
+    scale: float = 3.0,
+):
+    """
+    Seçilen bölgeyi (yüzde koordinatlı) 1.5x–4.0x büyütür ve yan yana/alt alta
+    (1) Orijinal, (2) CLAHE, (3) Sauvola 3'lü panel (triptych) görseli olarak üretir.
+    """
+    from PIL import ImageDraw, ImageFont
+
+    resolved = _resolve_unicode_path(str(input_path))
+    img = load_image(resolved, page_num=page_num)
+    os.makedirs(outdir, exist_ok=True)
+
+    x1p = max(0.0, min(99.0, float(x1_pct)))
+    y1p = max(0.0, min(99.0, float(y1_pct)))
+    x2p = max(x1p + 1.0, min(100.0, float(x2_pct)))
+    y2p = max(y1p + 1.0, min(100.0, float(y2_pct)))
+    eff_scale = max(1.5, min(4.0, float(scale)))
+
+    w, h = img.size
+    bx1 = int(round(w * x1p / 100.0))
+    by1 = int(round(h * y1p / 100.0))
+    bx2 = max(bx1 + 8, min(w, int(round(w * x2p / 100.0))))
+    by2 = max(by1 + 8, min(h, int(round(h * y2p / 100.0))))
+
+    crop = img.crop((bx1, by1, bx2, by2))
+    target_w = max(16, int(round(crop.width * eff_scale)))
+    target_h = max(16, int(round(crop.height * eff_scale)))
+    if max(target_w, target_h) > 2800:
+        ratio = 2800.0 / float(max(target_w, target_h))
+        target_w = max(16, int(round(target_w * ratio)))
+        target_h = max(16, int(round(target_h * ratio)))
+
+    p_orig = crop.resize((target_w, target_h), Image.LANCZOS).convert("RGB")
+    p_clahe = apply_clahe(p_orig).convert("RGB")
+    p_sauv = apply_sauvola(p_orig).convert("RGB")
+
+    panels = [("Orijinal", p_orig), ("CLAHE", p_clahe), ("Sauvola", p_sauv)]
+    header_h = 26
+    gap = 8
+    try:
+        font = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", 15)
+    except Exception:
+        try:
+            font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 15)
+        except Exception:
+            font = ImageFont.load_default()
+
+    vertical = target_w >= target_h * 1.3
+    if vertical:
+        cw = target_w
+        ch = 3 * (header_h + target_h) + 2 * gap
+    else:
+        cw = 3 * target_w + 2 * gap
+        ch = header_h + target_h
+
+    canvas = Image.new("RGB", (cw, ch), (240, 236, 226))
+    draw = ImageDraw.Draw(canvas)
+    for idx, (label, panel) in enumerate(panels):
+        px, py = (0, idx * (header_h + target_h + gap)) if vertical else (idx * (target_w + gap), 0)
+        draw.rectangle([(px, py), (px + target_w, py + header_h)], fill=(45, 55, 72))
+        draw.text((px + 8, py + 5), label, fill=(255, 248, 230), font=font)
+        canvas.paste(panel, (px, py + header_h))
+
+    fname = "zoom_triptych.jpg"
+    fpath = os.path.join(outdir, fname)
+    canvas.save(fpath, "JPEG", quality=94)
+    with Image.open(fpath) as chk:
+        chk.verify()
+
+    return {
+        "dosya": fname,
+        "tam_yol": os.path.abspath(fpath),
+        "boyut": [canvas.width, canvas.height],
+        "orijinal_boyut": [w, h],
+        "bolge_yuzde": [round(x1p, 2), round(y1p, 2), round(x2p, 2), round(y2p, 2)],
+        "olcek": round(eff_scale, 2),
+        "duzen": "dikey" if vertical else "yatay",
+        "dogrulandi": True,
+    }
 
 
 def detect_and_deskew(img):
@@ -404,7 +518,7 @@ def extract_seal_crop(img):
         return None
 
 
-def create_paleographic_crops(img, deskew_angle=0.0):
+def create_paleographic_crops(img, deskew_angle=0.0, force_diagonal=False):
     """
     Belgeyi paleografik analiz için parçalara ayırır:
     1. Tam görünüm
@@ -504,25 +618,35 @@ def create_paleographic_crops(img, deskew_angle=0.0):
         "image": apply_clahe(s3)
     })
 
-    # 5. Çapraz Derkenar Döndürmesi (+55°)
-    rot_p55 = img.rotate(55, expand=True, resample=Image.BICUBIC, fillcolor=(245, 242, 235))
-    rot_p55 = ImageEnhance.Contrast(rot_p55).enhance(1.45)
-    crops.append({
-        "id": "07_capraz_derkenar_arti55",
-        "title": "7. Çapraz Hülâsa / Derkenar Okuma (+55° Döndürülmüş)",
-        "desc": "Sağ-alttan sol-üste eğimli satırları yataylaştırır",
-        "image": rot_p55
-    })
+    # 4b. Mühür / Pençe / İmza Mikro-Kesiti (3x-4x)
+    seal_crop = extract_seal_crop(img)
+    if seal_crop is not None:
+        crops.append({
+            "id": "06b_muhur_imza_kesiti",
+            "title": "6b. Mühür / Pençe / İmza Mikro-Kesiti (3x-4x)",
+            "desc": "Alt bölgedeki mühür, imza veya pençe için büyütülmüş ve CLAHE ile keskinleştirilmiş kesit",
+            "image": seal_crop
+        })
 
-    # 6. Ters Çapraz Döndürme (-55°)
-    rot_m55 = img.rotate(-55, expand=True, resample=Image.BICUBIC, fillcolor=(245, 242, 235))
-    rot_m55 = ImageEnhance.Contrast(rot_m55).enhance(1.45)
-    crops.append({
-        "id": "08_ters_capraz_eksi55",
-        "title": "8. Ters Çapraz Notlar (-55° Döndürülmüş)",
-        "desc": "Sol-alttan sağ-üste eğimli derkenar ve kenar havaleleri",
-        "image": rot_m55
-    })
+    # 5. Çapraz Derkenar Döndürmeleri (yalnızca tespit edilirse veya force_diagonal=True)
+    if force_diagonal or has_diagonal_margin_text(img):
+        rot_p55 = img.rotate(55, expand=True, resample=Image.BICUBIC, fillcolor=(245, 242, 235))
+        rot_p55 = ImageEnhance.Contrast(rot_p55).enhance(1.45)
+        crops.append({
+            "id": "07_capraz_derkenar_arti55",
+            "title": "7. Çapraz Hülâsa / Derkenar Okuma (+55° Döndürülmüş)",
+            "desc": "Sağ-alttan sol-üste eğimli satırları yataylaştırır",
+            "image": rot_p55
+        })
+
+        rot_m55 = img.rotate(-55, expand=True, resample=Image.BICUBIC, fillcolor=(245, 242, 235))
+        rot_m55 = ImageEnhance.Contrast(rot_m55).enhance(1.45)
+        crops.append({
+            "id": "08_ters_capraz_eksi55",
+            "title": "8. Ters Çapraz Notlar (-55° Döndürülmüş)",
+            "desc": "Sol-alttan sağ-üste eğimli derkenar ve kenar havaleleri",
+            "image": rot_m55
+        })
 
     return crops
 

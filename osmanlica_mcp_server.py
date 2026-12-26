@@ -76,7 +76,7 @@ def _table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
     return row is not None
 
 
-# --- Araç Uygulamaları (8 Araç) ---
+# --- Araç Uygulamaları (12 Araç) ---
 
 def tool_rasm_ara(args: Dict[str, Any]) -> Any:
     import rasm_ara
@@ -100,6 +100,8 @@ def tool_rasm_ara(args: Dict[str, Any]) -> Any:
         prev2_latin=args.get("prev2_latin") or None,
         next_latin=args.get("next_latin") or None,
         next2_latin=args.get("next2_latin") or None,
+        belge_turu=args.get("belge_turu") or None,
+        fon_kodu=args.get("fon_kodu") or None,
     )
     if isinstance(_res, dict):
         _res.setdefault("cevrimici_lugat_url", lugatim_url(query))
@@ -189,7 +191,7 @@ def _validate_safe_image_path(raw_path: str) -> Path:
     return resolved
 
 
-def _encode_image_for_mcp(img_path: Path, max_edge: int = 1200, quality: int = 82) -> Dict[str, Any]:
+def _encode_image_for_mcp(img_path: Path, max_edge: int = 1800, quality: int = 92) -> Dict[str, Any]:
     """Görüntüyü yapay zekânın doğrudan görebileceği MCP image content bloğuna dönüştürür."""
     from PIL import Image
 
@@ -261,6 +263,7 @@ def tool_belge_hazirla(args: Dict[str, Any]) -> Any:
             "01b_numarali_satir_kilavuzu",
             "01c_sauvola_temiz_kagit",
             "02_ust_antet_serlevha",
+            "06b_muhur_imza_kesiti",
             "03_ana_metin_ve_derkenar",
             "04_serit_1_ust",
         ]
@@ -323,6 +326,9 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
     sayfa = int(args.get("sayfa", 0))
     kes = bool(args.get("kes", True))
     egri_duzlestir = bool(args.get("egri_duzlestir", True))
+    backend = str(args.get("backend", "auto") or "auto")
+    sutun_algila = bool(args.get("sutun_algila", True))
+    cift_gorunum = bool(args.get("cift_gorunum", False))
     max_inline = max(0, min(6, int(args.get("max_inline_images", 4))))
     satir_bas = max(1, int(args.get("satir_baslangic", 1)))
     satir_bit = int(args["satir_bitis"]) if args.get("satir_bitis") is not None else None
@@ -330,7 +336,14 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
     outdir = _validate_safe_output_dir(str(args.get("outdir", "")), prefix="osmanlica_satir_")
 
     res = belge_hazirla.segment_document_lines(
-        str(src_path), str(outdir), page_num=sayfa, cut_lines=kes, straighten_curved=egri_duzlestir
+        str(src_path),
+        str(outdir),
+        page_num=sayfa,
+        cut_lines=kes,
+        straighten_curved=egri_duzlestir,
+        backend=backend,
+        detect_columns=sutun_algila,
+        dual_view=cift_gorunum,
     )
     all_lines = res.get("satirlar", [])
     total_lines = len(all_lines)
@@ -339,7 +352,7 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
     mcp_images = []
     shown_line_nos = []
     if max_inline >= 1 and satir_bas == 1 and res.get("kilavuz_gorsel"):
-        mcp_images.append(_encode_image_for_mcp(Path(res["kilavuz_gorsel"])))
+        mcp_images.append(_encode_image_for_mcp(Path(res["kilavuz_gorsel"]), max_edge=1800, quality=92))
 
     for s in all_lines:
         sno = int(s.get("satir_no", 0))
@@ -348,8 +361,10 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
         if len(mcp_images) >= max_inline:
             break
         if s.get("tam_yol"):
-            mcp_images.append(_encode_image_for_mcp(Path(s["tam_yol"]), max_edge=1000))
+            mcp_images.append(_encode_image_for_mcp(Path(s["tam_yol"]), max_edge=2000, quality=92))
             shown_line_nos.append(sno)
+        if cift_gorunum and s.get("sauvola_tam_yol") and len(mcp_images) < max_inline:
+            mcp_images.append(_encode_image_for_mcp(Path(s["sauvola_tam_yol"]), max_edge=2000, quality=92))
 
     src_sha = _file_sha256(src_path)
     line_key = (str(src_path), src_sha, sayfa, kes, egri_duzlestir)
@@ -364,6 +379,9 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
         "dosya_sha256": src_sha,
         "orijinal_boyut": res["orijinal_boyut"],
         "genel_egim_derece": res["genel_egim_derece"],
+        "backend": res.get("backend", backend),
+        "sutun_sayisi": res.get("sutun_sayisi", 1),
+        "cift_gorunum": bool(cift_gorunum),
         "satir_sayisi": total_lines,
         "inline_gorsel_sayisi": len(mcp_images),
         "gosterilen_satirlar": shown_line_nos,
@@ -385,7 +403,9 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
         "satirlar": [
             {
                 "satir_no": s.get("satir_no"),
+                "sutun_no": s.get("sutun_no", 1),
                 "dosya": s.get("dosya"),
+                **({"sauvola_dosya": s.get("sauvola_dosya")} if s.get("sauvola_dosya") else {}),
                 "y_top": s.get("y_top"),
                 "y_bot": s.get("y_bot"),
                 "boyut": s.get("boyut"),
@@ -572,6 +592,90 @@ def tool_bilgi_bankasi_ara(args: Dict[str, Any]) -> Any:
     return out
 
 
+def tool_metin_dogrula(args: Dict[str, Any]) -> Any:
+    import post_ocr_dogrula
+
+    metin = str(args.get("metin", "") or "").strip()
+    okuma_a = str(args.get("okuma_a", "") or "").strip()
+    okuma_b = str(args.get("okuma_b", "") or "").strip()
+    hicri_yil = int(args["hicri_yil"]) if args.get("hicri_yil") else 0
+
+    if not metin and not (okuma_a and okuma_b):
+        return {"error": "metin veya (okuma_a ve okuma_b) parametreleri gerekli."}
+
+    out: Dict[str, Any] = {}
+    if okuma_a and okuma_b:
+        out["konsensus"] = post_ocr_dogrula.align_dual_readings(okuma_a, okuma_b)
+    if metin:
+        out["dogrulama"] = post_ocr_dogrula.verify_transcription(metin, hicri_yil=hicri_yil)
+    return out
+
+
+def tool_bolge_yakinlastir(args: Dict[str, Any]) -> Any:
+    import re as _re
+    import belge_hazirla
+
+    src_path = _validate_safe_image_path(str(args.get("dosya_yolu", "")))
+    sayfa = int(args.get("sayfa", 0))
+    x1_yuzde = float(args.get("x1_yuzde", 0.0))
+    y1_yuzde = float(args.get("y1_yuzde", 0.0))
+    x2_yuzde = float(args.get("x2_yuzde", 100.0))
+    y2_yuzde = float(args.get("y2_yuzde", 100.0))
+    olcek = float(args.get("olcek", 3.0))
+    outdir = _validate_safe_output_dir(str(args.get("outdir", "")), prefix="osmanlica_zoom_")
+
+    zoom_res = belge_hazirla.zoom_region_triptych(
+        str(src_path),
+        str(outdir),
+        x1_pct=x1_yuzde,
+        y1_pct=y1_yuzde,
+        x2_pct=x2_yuzde,
+        y2_pct=y2_yuzde,
+        page_num=sayfa,
+        scale=olcek,
+    )
+    img_blk = _encode_image_for_mcp(Path(zoom_res["tam_yol"]), max_edge=2200, quality=94)
+
+    out: Dict[str, Any] = {
+        "durum": "HAZIR",
+        "dosya": zoom_res["dosya"],
+        "boyut": zoom_res["boyut"],
+        "orijinal_boyut": zoom_res["orijinal_boyut"],
+        "bolge_yuzde": zoom_res["bolge_yuzde"],
+        "olcek": zoom_res["olcek"],
+        "duzen": zoom_res["duzen"],
+        "cikti_klasoru": str(outdir),
+        "paneller": ["Orijinal", "CLAHE", "Sauvola"],
+        "_mcp_images": [img_blk],
+    }
+
+    supheli = str(args.get("supheli_kelime", "") or "").strip()
+    if supheli:
+        import rasm_ara
+        from osmanlica_core import lugatim_url
+
+        is_arabic = bool(_re.search(r"[\u0600-\u06FF]", supheli))
+        prev_k = args.get("onceki_kelime") or None
+        next_k = args.get("sonraki_kelime") or None
+        rres = rasm_ara.search_rasm(
+            supheli,
+            search_latin=not is_arabic,
+            paleo_flexible=is_arabic,
+            limit=5,
+            prev_word=prev_k if (prev_k and _re.search(r"[\u0600-\u06FF]", str(prev_k))) else None,
+            next_word=next_k if (next_k and _re.search(r"[\u0600-\u06FF]", str(next_k))) else None,
+            prev_latin=prev_k if (prev_k and not _re.search(r"[\u0600-\u06FF]", str(prev_k))) else None,
+            next_latin=next_k if (next_k and not _re.search(r"[\u0600-\u06FF]", str(next_k))) else None,
+            script_type=str(args.get("hat_turu") or "genel"),
+            belge_turu=args.get("belge_turu") or None,
+            fon_kodu=args.get("fon_kodu") or None,
+        )
+        out["supheli_kelime"] = supheli
+        out["rasm_adaylari"] = rres.get("sonuclar", [])[:5]
+        out["cevrimici_lugat_url"] = lugatim_url(supheli)
+    return out
+
+
 TOOLS: List[Dict[str, Any]] = [
     {
         "name": "rasm_ara",
@@ -726,10 +830,50 @@ TOOLS: List[Dict[str, Any]] = [
                 "sayfa": {"type": "integer", "default": 0},
                 "kes": {"type": "boolean", "default": True},
                 "egri_duzlestir": {"type": "boolean", "default": True},
+                "backend": {"type": "string", "enum": ["auto", "opencv", "kraken"], "default": "auto"},
+                "sutun_algila": {"type": "boolean", "default": True},
+                "cift_gorunum": {"type": "boolean", "default": False},
                 "satir_baslangic": {"type": "integer", "default": 1, "description": "1-indeksli başlangıç satır numarası"},
                 "satir_bitis": {"type": "integer", "description": "1-indeksli bitiş satır numarası"},
                 "outdir": {"type": "string"},
                 "max_inline_images": {"type": "integer", "default": 4},
+            },
+            "required": ["dosya_yolu"],
+        },
+    },
+    {
+        "name": "metin_dogrula",
+        "description": "Transkripsiyon metnini sözlük/OOV (çift yönlü bigram + benzerlik), morfoloji ve ricâl/tarih tutarlılığı açısından doğrular; iki okuma verilirse kelime düzeyinde konsensüs hizalar.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "metin": {"type": "string", "description": "Doğrulanacak transkripsiyon metni"},
+                "okuma_a": {"type": "string", "description": "Çift okuma konsensüs için 1. okuma"},
+                "okuma_b": {"type": "string", "description": "Çift okuma konsensüs için 2. okuma"},
+                "hicri_yil": {"type": "integer", "description": "Kronoloji tutarlılık kontrolü için Hicrî yıl"},
+            },
+        },
+    },
+    {
+        "name": "bolge_yakinlastir",
+        "description": "Belirli bir belge veya satır bölgesini 1.5x–4x büyütüp Orijinal + CLAHE + Sauvola 3'lü panel (triptych) olarak döndürür; şüpheli kelime verilirse rasm adaylarını da ekler.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dosya_yolu": {"type": "string", "description": "Yerel belge veya satır kesiti dosya yolu"},
+                "x1_yuzde": {"type": "number", "default": 0},
+                "y1_yuzde": {"type": "number", "default": 0},
+                "x2_yuzde": {"type": "number", "default": 100},
+                "y2_yuzde": {"type": "number", "default": 100},
+                "sayfa": {"type": "integer", "default": 0},
+                "olcek": {"type": "number", "default": 3.0},
+                "outdir": {"type": "string"},
+                "supheli_kelime": {"type": "string"},
+                "onceki_kelime": {"type": "string"},
+                "sonraki_kelime": {"type": "string"},
+                "hat_turu": {"type": "string", "default": "genel"},
+                "belge_turu": {"type": "string"},
+                "fon_kodu": {"type": "string"},
             },
             "required": ["dosya_yolu"],
         },
@@ -747,6 +891,8 @@ TOOL_HANDLERS = {
     "bilgi_bankasi_ara": tool_bilgi_bankasi_ara,
     "belge_hazirla": tool_belge_hazirla,
     "satir_bol": tool_satir_bol,
+    "metin_dogrula": tool_metin_dogrula,
+    "bolge_yakinlastir": tool_bolge_yakinlastir,
 }
 
 

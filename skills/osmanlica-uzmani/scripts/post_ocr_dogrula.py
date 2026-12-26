@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import math
 import os
 import re
 import sqlite3
@@ -518,15 +519,65 @@ def verify_transcription(text: str, hicri_yil: int = 0, db_path: Optional[str] =
                         (prev2_w, prev_w),
                     ).fetchall()
                     bg_cands.extend([f"{r['w3']} (trigram:{r['frekans']})" for r in trows])
+                cand_pool: Dict[str, Dict[str, Any]] = {}
                 if "latin_bigram" in existing_tables and prev_w:
                     rows = c.execute(
-                        "SELECT sonraki, frekans FROM latin_bigram WHERE onceki = ? ORDER BY frekans DESC LIMIT 5",
+                        "SELECT sonraki, frekans FROM latin_bigram WHERE onceki = ? ORDER BY frekans DESC LIMIT 30",
                         (prev_w,),
                     ).fetchall()
-                    for r in rows:
+                    for r in rows[:5]:
                         lbl = f"{r['sonraki']} ({r['frekans']})"
                         if lbl not in bg_cands:
                             bg_cands.append(lbl)
+                    for r in rows:
+                        cw = normalize_tr(r["sonraki"])
+                        if len(cw) < 2:
+                            continue
+                        entry = cand_pool.setdefault(cw, {"freq": 0, "left": False, "right": False, "src": set()})
+                        entry["freq"] += int(r["frekans"] or 0)
+                        entry["left"] = True
+                        entry["src"].add("sol_bigram")
+                if "latin_bigram" in existing_tables and next_w:
+                    rrows = c.execute(
+                        "SELECT onceki, frekans FROM latin_bigram WHERE sonraki = ? ORDER BY frekans DESC LIMIT 30",
+                        (next_w,),
+                    ).fetchall()
+                    for r in rrows:
+                        cw = normalize_tr(r["onceki"])
+                        if len(cw) < 2:
+                            continue
+                        entry = cand_pool.setdefault(cw, {"freq": 0, "left": False, "right": False, "src": set()})
+                        entry["freq"] += int(r["frekans"] or 0)
+                        entry["right"] = True
+                        entry["src"].add("sag_bigram")
+                if len(nw) >= 4:
+                    try:
+                        import rasm_ara as _ra
+                        rres = _ra.search_rasm(w, search_latin=True, limit=5)
+                        for sr in (rres.get("sonuclar") or [])[:5]:
+                            cw = normalize_tr(sr.get("kelime_latin") or "")
+                            if len(cw) < 2:
+                                continue
+                            entry = cand_pool.setdefault(cw, {"freq": 0, "left": False, "right": False, "src": set()})
+                            entry["src"].add("rasm_sozluk")
+                    except Exception:
+                        pass
+
+                max_log_f = max((math.log1p(v["freq"]) for v in cand_pool.values()), default=1.0) or 1.0
+                akilli_oneriler = []
+                for cw, meta in cand_pool.items():
+                    sim = difflib.SequenceMatcher(None, nw, cw).ratio()
+                    freq_norm = math.log1p(meta["freq"]) / max_log_f if meta["freq"] > 0 else 0.0
+                    ctx_bonus = 1.0 if (meta["left"] and meta["right"]) else (0.5 if (meta["left"] or meta["right"]) else 0.0)
+                    skor = round(0.60 * sim + 0.25 * freq_norm + 0.15 * ctx_bonus, 4)
+                    akilli_oneriler.append({
+                        "aday": cw,
+                        "skor": skor,
+                        "benzerlik": round(sim, 3),
+                        "frekans": meta["freq"],
+                        "kaynak": sorted(meta["src"]),
+                    })
+                akilli_oneriler.sort(key=lambda x: x["skor"], reverse=True)
                 oov_list.append(
                     {
                         "kelime": w,
@@ -534,6 +585,7 @@ def verify_transcription(text: str, hicri_yil: int = 0, db_path: Optional[str] =
                         "onceki": prev_w,
                         "sonraki": next_w,
                         "baglam_onerileri": bg_cands[:6],
+                        "akilli_oneriler": akilli_oneriler[:5],
                         "lugatim_url": lugatim_url(w),
                         "not": "Nadir veya özel isim olabilir; görsel kanıt varsa otomatik elenmez.",
                     }

@@ -51,9 +51,59 @@ MAX_SOZLUK_PUAN = 8.0
 MAX_FREKANS_PUAN = 10.0
 MAX_DONEM_PUAN = 4.0
 MAX_BAGLAM_PUAN = 25.0
+MAX_PRIOR_PUAN = 4.0
 MAX_TOTAL_AUX = (
-    MAX_PALEO_PUAN + MAX_SOZLUK_PUAN + MAX_FREKANS_PUAN + MAX_DONEM_PUAN + MAX_BAGLAM_PUAN
-)  # 62.0 < 100.0
+    MAX_PALEO_PUAN + MAX_SOZLUK_PUAN + MAX_FREKANS_PUAN + MAX_DONEM_PUAN + MAX_BAGLAM_PUAN + MAX_PRIOR_PUAN
+)  # 66.0 < 100.0
+
+BELGE_TURU_TERMS: Dict[str, FrozenSet[str]] = {
+    "arzuhal": frozenset({"maruz", "bendeleri", "istida", "merhamet", "inayet", "lutf", "arz", "huzur", "emr", "ferman", "hazretleri", "devletlu", "atufetlu", "saadetlu"}),
+    "ferman": frozenset({"nisan", "tugra", "hukum", "buyurdum", "emr", "serfsudur", "mucibince", "amel", "mukteza", "seref", "padisah", "sultan", "humayun", "alamet", "itimat"}),
+    "berat": frozenset({"nisan", "tevcih", "berat", "mukarrer", "mutasarrif", "cihet", "vezife", "vazife", "ulufe", "yevmiye", "hazine", "padisah", "humayun", "tugra"}),
+    "huccet": frozenset({"meclis", "ser", "kadi", "naib", "ikrar", "beyan", "suhud", "hal", "mahkemesi", "malik", "mulk", "bina", "hudud", "satan", "mubayaa", "ilam"}),
+    "muhimme": frozenset({"hukum", "yazildi", "mucibince", "kadi", "beylerbeyi", "sancakbeyi", "emr", "serif", "buyurdum", "ihmal", "tenbih", "teftis", "tezkire"}),
+    "irade": frozenset({"irade", "seniyye", "hazreti", "padisah", "sadaret", "mabeyn", "arz", "maruzat", "mucibince", "seref", "sudur", "mazbata", "sura", "tezkire"}),
+    "buyruldu": frozenset({"mucibince", "amel", "oluna", "ikiza", "iktiza", "buyruldu", "havale", "defterdar", "kalem", "kayd", "derkenar", "sabik", "muceb"}),
+    "defter": frozenset({"karye", "nahiye", "kaza", "sancak", "liva", "hane", "mucerred", "hasil", "yakin", "yekun", "ceman", "minha", "baki", "akce", "gurus", "kile", "donum", "osr"}),
+    "kitabe": frozenset({"huve", "baki", "vefat", "merhum", "magfur", "ruhuna", "fatiha", "tarih", "sene", "insas", "tamir", "bina", "hayrat", "sahib", "muhacir"}),
+}
+
+_STOPWORDS_PRIOR = frozenset({"ile", "icin", "olan", "olarak", "dair", "veya", "gibi", "bu", "bir", "ve", "de", "da", "ise", "kadar", "uzere"})
+
+
+def resolve_fon_prior(fon_kodu: Optional[str]) -> Dict[str, Any]:
+    """BOA fon kodunu `olcu_sikke_fon.BOA_FONLAR` üzerinden eşleştirir."""
+    out: Dict[str, Any] = {"fon_key": None, "inferred_century": None, "domain_terms": set()}
+    if not fon_kodu or not str(fon_kodu).strip():
+        return out
+    try:
+        from olcu_sikke_fon import BOA_FONLAR
+    except Exception:
+        return out
+
+    raw = str(fon_kodu).strip().upper()
+    matched_key = raw if raw in BOA_FONLAR else None
+    if not matched_key:
+        for key in sorted(BOA_FONLAR.keys(), key=len, reverse=True):
+            if raw == key or raw.startswith(key + ".") or raw.startswith(key + " "):
+                matched_key = key
+                break
+    if not matched_key:
+        return out
+
+    meta = BOA_FONLAR[matched_key]
+    out["fon_key"] = matched_key
+    donem_str = str(meta.get("donem") or "")
+    years = [int(y) for y in re.findall(r"(1[4-9]\d{2}|20\d{2})", donem_str)]
+    if years:
+        y_min, y_max = min(years), max(years)
+        if (y_max - y_min) <= 120:
+            out["inferred_century"] = int(((y_min + y_max) / 2.0) // 100) + 1
+
+    blob = " ".join([str(meta.get("ad") or ""), str(meta.get("kurum") or ""), str(meta.get("aciklama") or "")])
+    norm_blob = _norm_latin_simple(blob)
+    out["domain_terms"] = {t for t in re.findall(r"[a-z]{4,}", norm_blob) if t not in _STOPWORDS_PRIOR}
+    return out
 
 # Aynı rasm (noktasız harf gövdesi) grupları
 _RASM_GROUPS: Tuple[FrozenSet[str], ...] = (
@@ -314,6 +364,8 @@ def score_candidates_v252(
     next2_latin: Optional[str] = None,
     script_type: str = "genel",
     century: Optional[int] = None,
+    belge_turu: Optional[str] = None,
+    fon_kodu: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """
     v2.5.2 Hat türüne duyarlı, katı rasm katmanı öncelikli ve indeksli çoklu-bağlam sıralayıcısı.
@@ -354,6 +406,12 @@ def score_candidates_v252(
     st = (script_type or "genel").strip().lower()
     if st not in SCRIPT_CONFUSION_COSTS:
         st = "genel"
+
+    fon_prior = resolve_fon_prior(fon_kodu)
+    eff_century = century if century else fon_prior.get("inferred_century")
+    bt_key = _norm_latin_simple(belge_turu or "")
+    bt_terms = BELGE_TURU_TERMS.get(bt_key, frozenset())
+    fon_terms = fon_prior.get("domain_terms") or set()
 
     scored: List[Dict[str, Any]] = []
     for raw_item in results:
@@ -405,10 +463,10 @@ def score_candidates_v252(
 
         # 4. Dönemsel kelime frekansı (yüzyıl-normalize ppm, <= 4.0)
         donem_puan = 0.0
-        if has_donem and cand_lat and century:
+        if has_donem and cand_lat and eff_century:
             drow = c.execute(
                 "SELECT ppm_frekans FROM donem_kelime_frekans WHERE norm_kelime = ? AND yuzyil = ? LIMIT 1",
-                (cand_lat, int(century)),
+                (cand_lat, int(eff_century)),
             ).fetchone()
             if drow and drow[0]:
                 donem_puan = min(MAX_DONEM_PUAN, round(0.8 * math.log1p(float(drow[0])), 2))
@@ -510,11 +568,31 @@ def score_candidates_v252(
                 ib_fts_puan += 5.0
                 ctx_matched = True
 
+        # 6. Belge Türü ve Fon Kodu Önseli (<= 4.0; toplam aux < 100.0 korunur)
+        prior_puan = 0.0
+        if bt_terms or fon_terms:
+            meaning_norm = _norm_latin_simple(anlam)
+            cand_matched_bt = any(
+                (t in cand_lat or cand_lat == t) for t in bt_terms if len(t) >= 4
+            ) if cand_lat and bt_terms else False
+            if not cand_matched_bt and meaning_norm and bt_terms:
+                cand_matched_bt = any(f" {t} " in f" {meaning_norm} " for t in bt_terms if len(t) >= 4)
+            cand_matched_fon = any(
+                (t in cand_lat or (meaning_norm and f" {t} " in f" {meaning_norm} "))
+                for t in fon_terms
+                if len(t) >= 5
+            ) if fon_terms else False
+            if cand_matched_bt:
+                prior_puan += 2.5
+            if cand_matched_fon:
+                prior_puan += 1.5
+            prior_puan = min(MAX_PRIOR_PUAN, round(prior_puan, 2))
+
         baglam_puan = min(
             MAX_BAGLAM_PUAN,
             round(ar_bg_puan + rasm_bg_puan + lat_bg_puan + lat_tg_puan + ib_fts_puan, 2),
         )
-        aux_total = round(paleo_puan + sozluk_puan + frekans_puan + donem_puan + baglam_puan, 2)
+        aux_total = round(paleo_puan + sozluk_puan + frekans_puan + donem_puan + baglam_puan + prior_puan, 2)
         total_score = round(rasm_base + aux_total, 2)
 
         if ctx_matched and "[Bağlam Destekli]" not in str(item.get("eslesme_tipi", "")):
@@ -534,6 +612,7 @@ def score_candidates_v252(
             "frekans_puani": frekans_puan,
             "donem_puani": donem_puan,
             "baglam_puani": baglam_puan,
+            "prior_puani": prior_puan,
             "baglam_alt_bilesenler": {
                 "arapca_bigram": round(ar_bg_puan, 2),
                 "rasm_bigram": round(rasm_bg_puan, 2),
