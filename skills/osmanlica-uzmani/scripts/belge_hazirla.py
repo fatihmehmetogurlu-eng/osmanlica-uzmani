@@ -227,18 +227,29 @@ def segment_document_lines(
     detect_columns: bool = True,
     dual_view: bool = False,
     polygon_mask: bool = True,
+    lossless_crops: bool = True,
 ):
     """
     Programatik satır numaralandırma ve tekil satır bölütleme API'si (MCP `satir_bol` için).
-    Çok sütunlu RTL tespiti, isteğe bağlı Kraken arka ucu, poligon kuyruk maskeleme ve
-    çift görünümlü (CLAHE + Sauvola) satır kesiti üretimini destekler.
+    Çok sütunlu RTL tespiti, isteğe bağlı Kraken arka ucu, poligon kuyruk maskeleme,
+    kayıpsız PNG satır kesiti, QC bayrakları ve çift görünümlü (CLAHE + Sauvola) satır kesiti üretimini destekler.
     """
     resolved = _resolve_unicode_path(str(input_path))
     img = load_image(resolved, page_num=page_num)
     os.makedirs(outdir, exist_ok=True)
 
-    from satir_bol import _apply_polygon_mask, create_numbered_lines_image, detect_curved_text_lines, extract_curved_line_crop
+    from satir_bol import (
+        _apply_polygon_mask,
+        assess_line_crop_quality,
+        create_numbered_lines_image,
+        detect_curved_text_lines,
+        detect_page_stamp_regions,
+        extract_curved_line_crop,
+        extract_raw_line_crop,
+        summarize_line_qc,
+    )
 
+    stamp_regions = detect_page_stamp_regions(img)
     curved_meta = detect_curved_text_lines(img, backend=backend, detect_columns=detect_columns)
     lines = [(m["y_top"], m["y_merkez"], m["y_bot"]) for m in curved_meta]
     annotated, _ = create_numbered_lines_image(img, lines)
@@ -251,24 +262,50 @@ def segment_document_lines(
     genel_egim = curved_meta[0].get("genel_egim_derece", 0.0) if curved_meta else 0.0
     used_backend = curved_meta[0].get("backend", backend) if curved_meta else backend
     sutun_sayisi = len({int(m.get("sutun_no", 1)) for m in curved_meta}) if curved_meta else 1
+    ext = "png" if lossless_crops else "jpg"
     satir_dosyalari = []
     if cut_lines:
         for idx, cmeta in enumerate(curved_meta, start=1):
+            raw_crop, orig_bbox = extract_raw_line_crop(img, cmeta, pad=8)
+            raw_fname = f"satir_{idx:02d}_ham.png"
+            raw_fpath = os.path.join(outdir, raw_fname)
+            raw_crop.save(raw_fpath, "PNG")
+            with Image.open(raw_fpath) as chk:
+                chk.verify()
+
+            transforms = []
+            if polygon_mask:
+                transforms.append("poligon_maske")
             if straighten_curved:
                 line_crop = extract_curved_line_crop(img, cmeta, pad=8, polygon_mask=polygon_mask)
+                transforms.extend(["egri_duzlestirme", "kontrast_1.45"])
             else:
                 work_img = _apply_polygon_mask(img, cmeta, pad=8) if polygon_mask else img
                 w, h = work_img.size
                 pad_top = max(0, cmeta["y_top"] - 8)
                 pad_bot = min(h, cmeta["y_bot"] + 8)
                 line_crop = ImageEnhance.Contrast(work_img.crop((0, pad_top, w, pad_bot))).enhance(1.5)
-            fname = f"satir_{idx:02d}.jpg"
+                transforms.append("kontrast_1.50")
+
+            fname = f"satir_{idx:02d}.{ext}"
             fpath = os.path.join(outdir, fname)
-            line_crop.save(fpath, "JPEG", quality=93)
+            if lossless_crops:
+                line_crop.save(fpath, "PNG")
+            else:
+                line_crop.save(fpath, "JPEG", quality=93)
             with Image.open(fpath) as chk:
                 chk.verify()
             row = dict(cmeta)
             row["satir_no"] = idx
+            row["orijinal_sayfa_bbox_px"] = orig_bbox
+            row["ham_dosya"] = raw_fname
+            row["ham_tam_yol"] = os.path.abspath(raw_fpath)
+            row["uygulanan_donusumler"] = transforms
+            row.update(
+                assess_line_crop_quality(
+                    line_crop, row, img.size, all_lines=curved_meta, stamp_regions=stamp_regions
+                )
+            )
             row["dosya"] = fname
             row["tam_yol"] = os.path.abspath(fpath)
             row["boyut"] = [line_crop.width, line_crop.height]
@@ -276,15 +313,20 @@ def segment_document_lines(
             row["dogrulandi"] = True
             if dual_view:
                 sauv_crop = apply_sauvola(line_crop)
-                sfname = f"satir_{idx:02d}_sauvola.jpg"
+                sfname = f"satir_{idx:02d}_sauvola.{ext}"
                 sfpath = os.path.join(outdir, sfname)
-                sauv_crop.save(sfpath, "JPEG", quality=93)
+                if lossless_crops:
+                    sauv_crop.save(sfpath, "PNG")
+                else:
+                    sauv_crop.save(sfpath, "JPEG", quality=93)
                 with Image.open(sfpath) as chk:
                     chk.verify()
                 row["sauvola_dosya"] = sfname
                 row["sauvola_tam_yol"] = os.path.abspath(sfpath)
             satir_dosyalari.append(row)
 
+    out_rows = satir_dosyalari if cut_lines else curved_meta
+    qc_ozeti = summarize_line_qc(out_rows)
     result = {
         "girdi": os.path.abspath(resolved),
         "orijinal_boyut": [img.width, img.height],
@@ -293,9 +335,12 @@ def segment_document_lines(
         "sutun_sayisi": sutun_sayisi,
         "cift_gorunum": bool(dual_view),
         "poligon_maske": bool(polygon_mask),
+        "kesit_formati": ext,
+        "sayfa_damga_bolgeleri": stamp_regions,
+        "qc_ozeti": qc_ozeti,
         "satir_sayisi": len(lines),
         "kilavuz_gorsel": os.path.abspath(guide_path),
-        "satirlar": satir_dosyalari if cut_lines else curved_meta,
+        "satirlar": out_rows,
     }
     manifest_path = os.path.join(outdir, "satirlar_manifest.json")
     with open(manifest_path, "w", encoding="utf-8") as f:

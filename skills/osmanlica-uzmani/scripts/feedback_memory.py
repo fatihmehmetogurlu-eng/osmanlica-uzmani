@@ -3,7 +3,7 @@
 """
 Aktif Öğrenme, Doğrulanmış Düzeltme ve Görsel Paleografya Hafızası (feedback_memory.py — v2.9.0)
 
-`osmanlica_kb.db` daima salt-okunur kalır. Kullanıcı veya uzman tarafından onaylanan
+`osmanlica_public_kb.db` daima salt-okunur kalır. Kullanıcı veya uzman tarafından onaylanan
 okuma düzeltmeleri ve gerçek el yazısı kelime kesitleri ayrı, yazılabilir bir SQLite
 dosyasında tutulur:
   - `OSMANLICA_FEEDBACK_DB` ortam değişkeni (varsa)
@@ -38,6 +38,35 @@ _MIGRATION_COLUMNS = (
     ("uzman_kimligi", "TEXT DEFAULT ''"),
     ("onay_tarihi", "TEXT DEFAULT ''"),
     ("kaynak_lisans", "TEXT DEFAULT 'private_local'"),
+    ("transkripsiyon_standardi", "TEXT DEFAULT 'akademik_genel'"),
+    ("veri_kullanim_izni", "TEXT DEFAULT 'local_only'"),
+    ("izin_yetkilisi", "TEXT DEFAULT ''"),
+    ("izin_degisiklik_tarihi", "TEXT DEFAULT ''"),
+    ("revizyon_no", "INTEGER DEFAULT 1"),
+)
+
+VALID_DATA_USAGE_PERMISSIONS = (
+    "local_only",
+    "local_training_only",
+    "research_export",
+    "public_cc_by",
+)
+
+_PERMISSION_RANK: Dict[str, int] = {
+    "local_only": 0,
+    "local_training_only": 1,
+    "research_export": 2,
+    "public_cc_by": 3,
+}
+
+EXPORT_TARGET_PERMISSIONS: Dict[str, set[str]] = {
+    "local_training": {"local_training_only", "research_export", "public_cc_by"},
+    "research_share": {"research_export", "public_cc_by"},
+    "public_release": {"public_cc_by"},
+}
+
+_NEW_UNIQUE_CLAUSE = (
+    "UNIQUE(dogru_latin, rasm_iskelet, hat_turu, prev_latin, next_latin, belge_id, gorsel_phash)"
 )
 
 
@@ -48,14 +77,124 @@ def default_feedback_db_path() -> Path:
     return (Path.home() / ".osmanlica_uzmani" / "feedback.db").resolve()
 
 
+def _rebuild_corrections_for_scoped_unique(conn: sqlite3.Connection) -> None:
+    """
+    Eski UNIQUE(dogru_latin, rasm_iskelet, hat_turu, prev_latin, next_latin) kısıtını
+    belge_id ve gorsel_phash içeren yeni bileşik anahtara güvenle taşır.
+    Tüm mevcut satırlar, id değerleri ve correction_revisions geçmişi korunur.
+    """
+    tbl_row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='corrections'"
+    ).fetchone()
+    tbl_sql = (tbl_row[0] or "") if tbl_row else ""
+    if "belge_id, gorsel_phash" in tbl_sql.replace("\n", " ").replace("  ", " "):
+        return
+
+    cols_info = conn.execute("PRAGMA table_info(corrections)").fetchall()
+    existing_cols = [r[1] for r in cols_info]
+
+    with conn:
+        conn.execute(
+            f"""
+            CREATE TABLE corrections_v2 (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                yanlis_okuma TEXT DEFAULT '',
+                dogru_latin TEXT NOT NULL,
+                dogru_arapca TEXT DEFAULT '',
+                rasm_iskelet TEXT DEFAULT '',
+                hat_turu TEXT DEFAULT 'genel',
+                prev_latin TEXT DEFAULT '',
+                next_latin TEXT DEFAULT '',
+                notlar TEXT DEFAULT '',
+                frekans INTEGER DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                kelime_gorsel_yolu TEXT DEFAULT '',
+                gorsel_phash TEXT DEFAULT '',
+                belge_id TEXT DEFAULT '',
+                belge_turu TEXT DEFAULT '',
+                fon_kodu TEXT DEFAULT '',
+                tarih_donem TEXT DEFAULT '',
+                bbox_json TEXT DEFAULT '',
+                uzman_onayi INTEGER DEFAULT 0,
+                uzman_kimligi TEXT DEFAULT '',
+                onay_tarihi TEXT DEFAULT '',
+                kaynak_lisans TEXT DEFAULT 'private_local',
+                transkripsiyon_standardi TEXT DEFAULT 'akademik_genel',
+                veri_kullanim_izni TEXT DEFAULT 'local_only',
+                izin_yetkilisi TEXT DEFAULT '',
+                izin_degisiklik_tarihi TEXT DEFAULT '',
+                revizyon_no INTEGER DEFAULT 1,
+                {_NEW_UNIQUE_CLAUSE}
+            )
+            """
+        )
+        new_cols = {r[1] for r in conn.execute("PRAGMA table_info(corrections_v2)").fetchall()}
+        copy_cols = [c for c in existing_cols if c in new_cols]
+        col_list = ", ".join(copy_cols)
+        select_exprs = []
+        for c in copy_cols:
+            if c in ("belge_id", "gorsel_phash", "rasm_iskelet", "prev_latin", "next_latin"):
+                select_exprs.append(f"COALESCE({c}, '')")
+            else:
+                select_exprs.append(c)
+        sel_list = ", ".join(select_exprs)
+        conn.execute(f"INSERT INTO corrections_v2 ({col_list}) SELECT {sel_list} FROM corrections")
+        conn.execute("DROP TABLE corrections")
+        conn.execute("ALTER TABLE corrections_v2 RENAME TO corrections")
+
+
 def _migrate_schema(conn: sqlite3.Connection) -> None:
     existing = {r[1] for r in conn.execute("PRAGMA table_info(corrections)").fetchall()}
     for col_name, col_def in _MIGRATION_COLUMNS:
         if col_name not in existing:
             conn.execute(f"ALTER TABLE corrections ADD COLUMN {col_name} {col_def}")
+    conn.commit()
+    _rebuild_corrections_for_scoped_unique(conn)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_corr_rasm ON corrections(rasm_iskelet)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_corr_latin ON corrections(dogru_latin)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_corr_yanlis ON corrections(yanlis_okuma)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_corr_phash ON corrections(gorsel_phash)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_corr_fon ON corrections(fon_kodu)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_corr_onay ON corrections(uzman_onayi)")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS correction_revisions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            correction_id INTEGER NOT NULL,
+            revizyon_no INTEGER NOT NULL,
+            yanlis_okuma TEXT DEFAULT '',
+            dogru_latin TEXT NOT NULL,
+            dogru_arapca TEXT DEFAULT '',
+            kelime_gorsel_yolu TEXT DEFAULT '',
+            gorsel_phash TEXT DEFAULT '',
+            belge_id TEXT DEFAULT '',
+            bbox_json TEXT DEFAULT '',
+            uzman_onayi INTEGER DEFAULT 0,
+            uzman_kimligi TEXT DEFAULT '',
+            onay_tarihi TEXT DEFAULT '',
+            transkripsiyon_standardi TEXT DEFAULT 'akademik_genel',
+            veri_kullanim_izni TEXT DEFAULT 'local_only',
+            izin_yetkilisi TEXT DEFAULT '',
+            izin_degisiklik_tarihi TEXT DEFAULT '',
+            notlar TEXT DEFAULT '',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    rev_existing = {r[1] for r in conn.execute("PRAGMA table_info(correction_revisions)").fetchall()}
+    for col_name, col_def in (
+        ("kelime_gorsel_yolu", "TEXT DEFAULT ''"),
+        ("gorsel_phash", "TEXT DEFAULT ''"),
+        ("belge_id", "TEXT DEFAULT ''"),
+        ("bbox_json", "TEXT DEFAULT ''"),
+        ("onay_tarihi", "TEXT DEFAULT ''"),
+        ("izin_yetkilisi", "TEXT DEFAULT ''"),
+        ("izin_degisiklik_tarihi", "TEXT DEFAULT ''"),
+    ):
+        if col_name not in rev_existing:
+            conn.execute(f"ALTER TABLE correction_revisions ADD COLUMN {col_name} {col_def}")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_corr_rev_cid ON correction_revisions(correction_id)")
     conn.commit()
 
 
@@ -85,7 +224,23 @@ def _connect(db_path: Optional[Path] = None, readonly: bool = False) -> Optional
             frekans INTEGER DEFAULT 1,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE(dogru_latin, rasm_iskelet, hat_turu, prev_latin, next_latin)
+            kelime_gorsel_yolu TEXT DEFAULT '',
+            gorsel_phash TEXT DEFAULT '',
+            belge_id TEXT DEFAULT '',
+            belge_turu TEXT DEFAULT '',
+            fon_kodu TEXT DEFAULT '',
+            tarih_donem TEXT DEFAULT '',
+            bbox_json TEXT DEFAULT '',
+            uzman_onayi INTEGER DEFAULT 0,
+            uzman_kimligi TEXT DEFAULT '',
+            onay_tarihi TEXT DEFAULT '',
+            kaynak_lisans TEXT DEFAULT 'private_local',
+            transkripsiyon_standardi TEXT DEFAULT 'akademik_genel',
+            veri_kullanim_izni TEXT DEFAULT 'local_only',
+            izin_yetkilisi TEXT DEFAULT '',
+            izin_degisiklik_tarihi TEXT DEFAULT '',
+            revizyon_no INTEGER DEFAULT 1,
+            UNIQUE(dogru_latin, rasm_iskelet, hat_turu, prev_latin, next_latin, belge_id, gorsel_phash)
         )
         """
     )
@@ -179,6 +334,10 @@ def record_correction(
     uzman_onayi: bool = False,
     uzman_kimligi: str = "",
     kaynak_lisans: str = "private_local",
+    transkripsiyon_standardi: str = "akademik_genel",
+    veri_kullanim_izni: str = "local_only",
+    izin_onayi: bool = False,
+    izin_yetkilisi: str = "",
 ) -> Dict[str, Any]:
     import datetime as _dt
 
@@ -188,7 +347,18 @@ def record_correction(
     u_kimlik = (uzman_kimligi or "").strip()
     if uzman_onayi and not u_kimlik:
         raise ValueError("uzman_onayi=True için uzman_kimligi zorunludur (kendi tahminini öğrenme koruması).")
+    izin = (veri_kullanim_izni or "local_only").strip()
+    if izin not in VALID_DATA_USAGE_PERMISSIONS:
+        raise ValueError(
+            f"Geçersiz veri_kullanim_izni: '{izin}'. Geçerli değerler: {', '.join(VALID_DATA_USAGE_PERMISSIONS)}"
+        )
     onay_tarihi = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds") if uzman_onayi else ""
+    now_utc = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
+    # Uzman onayı ile veri kullanım izni tamamen ayrı yetkilerdir:
+    # uzman_onayi=True tek başına izin yükseltmeye YETMEZ; açık izin_onayi ve izin_yetkilisi zorunludur.
+    perm_authorizer = (izin_yetkilisi or "").strip()
+    perm_authorized = bool(izin_onayi and perm_authorizer)
+    izin_yukseltme_reddedildi = False
 
     hat = _norm_key(hat_turu) or "genel"
     p_lat = _norm_key(prev_latin)
@@ -196,6 +366,13 @@ def record_correction(
     y_ok = (yanlis_okuma or "").strip()
     d_ar = (dogru_arapca or "").strip()
     rasm = (rasm_iskelet or "").strip()
+    b_id = (belge_id or "").strip()
+    b_turu = (belge_turu or "").strip()
+    f_kodu = (fon_kodu or "").strip()
+    t_donem = (tarih_donem or "").strip()
+    not_str = (notlar or "").strip()
+    lisans_str = (kaynak_lisans or "private_local").strip()
+    std_str = (transkripsiyon_standardi or "akademik_genel").strip()
 
     if not rasm and d_ar:
         try:
@@ -217,69 +394,242 @@ def record_correction(
     conn = _connect(target_path, readonly=False)
     assert conn is not None
     try:
-        conn.execute(
-            """
-            INSERT INTO corrections (
-                yanlis_okuma, dogru_latin, dogru_arapca, rasm_iskelet,
-                hat_turu, prev_latin, next_latin, notlar, frekans,
-                kelime_gorsel_yolu, gorsel_phash, belge_id, belge_turu,
-                fon_kodu, tarih_donem, bbox_json, uzman_onayi, uzman_kimligi, onay_tarihi, kaynak_lisans
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(dogru_latin, rasm_iskelet, hat_turu, prev_latin, next_latin)
-            DO UPDATE SET
-                frekans = frekans + 1,
-                yanlis_okuma = CASE WHEN excluded.yanlis_okuma != '' THEN excluded.yanlis_okuma ELSE corrections.yanlis_okuma END,
-                dogru_arapca = CASE WHEN excluded.dogru_arapca != '' THEN excluded.dogru_arapca ELSE corrections.dogru_arapca END,
-                notlar = CASE WHEN excluded.notlar != '' THEN excluded.notlar ELSE corrections.notlar END,
-                kelime_gorsel_yolu = CASE WHEN excluded.kelime_gorsel_yolu != '' THEN excluded.kelime_gorsel_yolu ELSE corrections.kelime_gorsel_yolu END,
-                gorsel_phash = CASE WHEN excluded.gorsel_phash != '' THEN excluded.gorsel_phash ELSE corrections.gorsel_phash END,
-                belge_id = CASE WHEN excluded.belge_id != '' THEN excluded.belge_id ELSE corrections.belge_id END,
-                belge_turu = CASE WHEN excluded.belge_turu != '' THEN excluded.belge_turu ELSE corrections.belge_turu END,
-                fon_kodu = CASE WHEN excluded.fon_kodu != '' THEN excluded.fon_kodu ELSE corrections.fon_kodu END,
-                tarih_donem = CASE WHEN excluded.tarih_donem != '' THEN excluded.tarih_donem ELSE corrections.tarih_donem END,
-                bbox_json = CASE WHEN excluded.bbox_json != '' THEN excluded.bbox_json ELSE corrections.bbox_json END,
-                uzman_onayi = MAX(COALESCE(corrections.uzman_onayi, 0), excluded.uzman_onayi),
-                uzman_kimligi = CASE WHEN excluded.uzman_kimligi != '' THEN excluded.uzman_kimligi ELSE corrections.uzman_kimligi END,
-                onay_tarihi = CASE WHEN excluded.onay_tarihi != '' THEN excluded.onay_tarihi ELSE corrections.onay_tarihi END,
-                kaynak_lisans = CASE WHEN excluded.kaynak_lisans != '' THEN excluded.kaynak_lisans ELSE corrections.kaynak_lisans END,
-                updated_at = CURRENT_TIMESTAMP
-            """,
-            (
-                y_ok,
-                d_lat,
-                d_ar,
-                rasm,
-                hat,
-                p_lat,
-                n_lat,
-                (notlar or "").strip(),
-                saved_crop,
-                phash,
-                (belge_id or "").strip(),
-                (belge_turu or "").strip(),
-                (fon_kodu or "").strip(),
-                (tarih_donem or "").strip(),
-                bbox_json,
-                onay_int,
-                u_kimlik,
-                onay_tarihi,
-                (kaynak_lisans or "private_local").strip(),
-            ),
-        )
-        conn.commit()
-        row = conn.execute(
-            """
-            SELECT * FROM corrections
-            WHERE dogru_latin=? AND rasm_iskelet=? AND hat_turu=? AND prev_latin=? AND next_latin=?
-            """,
-            (d_lat, rasm, hat, p_lat, n_lat),
-        ).fetchone()
+        with conn:
+            existing_row = conn.execute(
+                """
+                SELECT * FROM corrections
+                WHERE dogru_latin=? AND rasm_iskelet=? AND hat_turu=? AND prev_latin=? AND next_latin=?
+                  AND COALESCE(belge_id, '')=? AND COALESCE(gorsel_phash, '')=?
+                """,
+                (d_lat, rasm, hat, p_lat, n_lat, b_id, phash),
+            ).fetchone()
+
+            if existing_row is None:
+                if _PERMISSION_RANK[izin] > _PERMISSION_RANK["local_only"] and not perm_authorized:
+                    eff_izin = "local_only"
+                    eff_izin_yetkilisi = ""
+                    eff_izin_tarihi = ""
+                    izin_yukseltme_reddedildi = True
+                else:
+                    eff_izin = izin
+                    eff_izin_yetkilisi = perm_authorizer if eff_izin != "local_only" else ""
+                    eff_izin_tarihi = now_utc if eff_izin != "local_only" else ""
+                cur = conn.execute(
+                    """
+                    INSERT INTO corrections (
+                        yanlis_okuma, dogru_latin, dogru_arapca, rasm_iskelet,
+                        hat_turu, prev_latin, next_latin, notlar, frekans,
+                        kelime_gorsel_yolu, gorsel_phash, belge_id, belge_turu,
+                        fon_kodu, tarih_donem, bbox_json, uzman_onayi, uzman_kimligi, onay_tarihi, kaynak_lisans,
+                        transkripsiyon_standardi, veri_kullanim_izni, izin_yetkilisi, izin_degisiklik_tarihi, revizyon_no
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                    """,
+                    (
+                        y_ok,
+                        d_lat,
+                        d_ar,
+                        rasm,
+                        hat,
+                        p_lat,
+                        n_lat,
+                        not_str,
+                        saved_crop,
+                        phash,
+                        b_id,
+                        b_turu,
+                        f_kodu,
+                        t_donem,
+                        bbox_json,
+                        onay_int,
+                        u_kimlik,
+                        onay_tarihi,
+                        lisans_str,
+                        std_str,
+                        eff_izin,
+                        eff_izin_yetkilisi,
+                        eff_izin_tarihi,
+                    ),
+                )
+                cid = int(cur.lastrowid)
+                rev_no = 1
+            else:
+                ex = dict(existing_row)
+                cid = int(ex["id"])
+                rev_no = int(ex.get("revizyon_no") or 1) + 1
+                new_y_ok = y_ok if y_ok != "" else str(ex.get("yanlis_okuma") or "")
+                new_d_ar = d_ar if d_ar != "" else str(ex.get("dogru_arapca") or "")
+                new_crop = saved_crop if saved_crop != "" else str(ex.get("kelime_gorsel_yolu") or "")
+                new_phash = phash if phash != "" else str(ex.get("gorsel_phash") or "")
+                new_b_id = b_id if b_id != "" else str(ex.get("belge_id") or "")
+                new_b_turu = b_turu if b_turu != "" else str(ex.get("belge_turu") or "")
+                new_f_kodu = f_kodu if f_kodu != "" else str(ex.get("fon_kodu") or "")
+                new_t_donem = t_donem if t_donem != "" else str(ex.get("tarih_donem") or "")
+                new_bbox = bbox_json if bbox_json != "" else str(ex.get("bbox_json") or "")
+                new_not = not_str if not_str != "" else str(ex.get("notlar") or "")
+
+                content_changed = (
+                    new_d_ar != str(ex.get("dogru_arapca") or "")
+                    or new_y_ok != str(ex.get("yanlis_okuma") or "")
+                    or new_crop != str(ex.get("kelime_gorsel_yolu") or "")
+                    or new_phash != str(ex.get("gorsel_phash") or "")
+                    or new_b_id != str(ex.get("belge_id") or "")
+                    or new_bbox != str(ex.get("bbox_json") or "")
+                )
+
+                old_perm = str(ex.get("veri_kullanim_izni") or "local_only").strip()
+                if old_perm not in _PERMISSION_RANK:
+                    old_perm = "local_only"
+                old_rank = _PERMISSION_RANK[old_perm]
+                new_rank = _PERMISSION_RANK[izin]
+                if new_rank > old_rank:
+                    if perm_authorized:
+                        eff_izin = izin
+                        eff_izin_yetkilisi = perm_authorizer
+                        eff_izin_tarihi = now_utc
+                    else:
+                        # Yetkisiz izin yükseltme engellenir (fail-closed)
+                        eff_izin = old_perm
+                        eff_izin_yetkilisi = str(ex.get("izin_yetkilisi") or "")
+                        eff_izin_tarihi = str(ex.get("izin_degisiklik_tarihi") or "")
+                        izin_yukseltme_reddedildi = True
+                elif new_rank < old_rank:
+                    # Daraltma / izin geri çekme her zaman güvenlidir
+                    eff_izin = izin
+                    eff_izin_yetkilisi = perm_authorizer or "system_revoke"
+                    eff_izin_tarihi = now_utc
+                else:
+                    eff_izin = old_perm
+                    eff_izin_yetkilisi = str(ex.get("izin_yetkilisi") or "")
+                    eff_izin_tarihi = str(ex.get("izin_degisiklik_tarihi") or "")
+
+                if uzman_onayi:
+                    new_onay = 1
+                    new_u_kimlik = u_kimlik
+                    new_onay_tarihi = onay_tarihi
+                elif content_changed:
+                    # Onaysız içerik/kanıt değişikliğinde önceki uzman onayı ASLA taşınmaz.
+                    new_onay = 0
+                    new_u_kimlik = ""
+                    new_onay_tarihi = ""
+                else:
+                    new_onay = int(ex.get("uzman_onayi") or 0)
+                    new_u_kimlik = str(ex.get("uzman_kimligi") or "")
+                    new_onay_tarihi = str(ex.get("onay_tarihi") or "")
+
+                conn.execute(
+                    """
+                    UPDATE corrections
+                    SET frekans = frekans + 1,
+                        revizyon_no = ?,
+                        yanlis_okuma = ?,
+                        dogru_arapca = ?,
+                        notlar = ?,
+                        kelime_gorsel_yolu = ?,
+                        gorsel_phash = ?,
+                        belge_id = ?,
+                        belge_turu = ?,
+                        fon_kodu = ?,
+                        tarih_donem = ?,
+                        bbox_json = ?,
+                        uzman_onayi = ?,
+                        uzman_kimligi = ?,
+                        onay_tarihi = ?,
+                        kaynak_lisans = ?,
+                        transkripsiyon_standardi = ?,
+                        veri_kullanim_izni = ?,
+                        izin_yetkilisi = ?,
+                        izin_degisiklik_tarihi = ?,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                    """,
+                    (
+                        rev_no,
+                        new_y_ok,
+                        new_d_ar,
+                        new_not,
+                        new_crop,
+                        new_phash,
+                        new_b_id,
+                        new_b_turu,
+                        new_f_kodu,
+                        new_t_donem,
+                        new_bbox,
+                        new_onay,
+                        new_u_kimlik,
+                        new_onay_tarihi,
+                        lisans_str,
+                        std_str,
+                        eff_izin,
+                        eff_izin_yetkilisi,
+                        eff_izin_tarihi,
+                        cid,
+                    ),
+                )
+
+            row = conn.execute("SELECT * FROM corrections WHERE id = ?", (cid,)).fetchone()
+            row_dict = dict(row) if row else {}
+            conn.execute(
+                """
+                INSERT INTO correction_revisions (
+                    correction_id, revizyon_no, yanlis_okuma, dogru_latin, dogru_arapca,
+                    kelime_gorsel_yolu, gorsel_phash, belge_id, bbox_json,
+                    uzman_onayi, uzman_kimligi, onay_tarihi, transkripsiyon_standardi,
+                    veri_kullanim_izni, izin_yetkilisi, izin_degisiklik_tarihi, notlar
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    cid,
+                    rev_no,
+                    str(row_dict.get("yanlis_okuma") or ""),
+                    str(row_dict.get("dogru_latin") or ""),
+                    str(row_dict.get("dogru_arapca") or ""),
+                    str(row_dict.get("kelime_gorsel_yolu") or ""),
+                    str(row_dict.get("gorsel_phash") or ""),
+                    str(row_dict.get("belge_id") or ""),
+                    str(row_dict.get("bbox_json") or ""),
+                    int(row_dict.get("uzman_onayi") or 0),
+                    str(row_dict.get("uzman_kimligi") or ""),
+                    str(row_dict.get("onay_tarihi") or ""),
+                    str(row_dict.get("transkripsiyon_standardi") or "akademik_genel"),
+                    str(row_dict.get("veri_kullanim_izni") or "local_only"),
+                    str(row_dict.get("izin_yetkilisi") or ""),
+                    str(row_dict.get("izin_degisiklik_tarihi") or ""),
+                    str(row_dict.get("notlar") or ""),
+                ),
+            )
         return {
             "durum": "kaydedildi",
             "db_yolu": str(target_path),
             "gorsel_kaydedildi": bool(saved_crop),
-            "kayit": dict(row) if row else {},
+            "revizyon_no": int(row_dict.get("revizyon_no") or rev_no),
+            "transkripsiyon_standardi": str(row_dict.get("transkripsiyon_standardi") or std_str),
+            "veri_kullanim_izni": str(row_dict.get("veri_kullanim_izni") or eff_izin),
+            "izin_yukseltme_reddedildi": bool(izin_yukseltme_reddedildi),
+            "kayit": row_dict,
         }
+    finally:
+        conn.close()
+
+
+def get_correction_revisions(
+    correction_id: int,
+    db_path: Optional[Path] = None,
+) -> List[Dict[str, Any]]:
+    """Belirli bir düzeltme kaydının revizyon geçmişini kronolojik olarak döndürür."""
+    conn = _connect(db_path, readonly=True)
+    if conn is None:
+        return []
+    try:
+        tbl = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='correction_revisions'"
+        ).fetchone()
+        if not tbl:
+            return []
+        rows = conn.execute(
+            "SELECT * FROM correction_revisions WHERE correction_id=? ORDER BY revizyon_no ASC, id ASC",
+            (int(correction_id),),
+        ).fetchall()
+        return [dict(r) for r in rows]
     finally:
         conn.close()
 
@@ -300,7 +650,7 @@ def lookup_feedback_boosts(
         return {}
     try:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(corrections)").fetchall()}
-        onay_filter = "AND COALESCE(uzman_onayi, 1) = 1" if "uzman_onayi" in cols else ""
+        onay_filter = "AND COALESCE(uzman_onayi, 0) = 1" if "uzman_onayi" in cols else ""
         hat = _norm_key(hat_turu) or "genel"
         p_lat = _norm_key(prev_latin)
         n_lat = _norm_key(next_latin)
@@ -318,7 +668,7 @@ def lookup_feedback_boosts(
                 (rasm,),
             ).fetchall()
         else:
-            where = "WHERE COALESCE(uzman_onayi, 1) = 1" if "uzman_onayi" in cols else ""
+            where = "WHERE COALESCE(uzman_onayi, 0) = 1" if "uzman_onayi" in cols else ""
             rows = conn.execute(
                 f"""
                 SELECT dogru_latin, hat_turu, prev_latin, next_latin, frekans
@@ -448,27 +798,47 @@ def search_visual_examples(
         conn.close()
 
 
-def export_htr_dataset(out_jsonl: Path, db_path: Optional[Path] = None) -> Dict[str, Any]:
+def export_htr_dataset(
+    out_jsonl: Path,
+    db_path: Optional[Path] = None,
+    export_target: str = "local_training",
+) -> Dict[str, Any]:
     """
-    Yalnızca uzman onaylı (`uzman_onayi=1`) ve gerçek görsel kesitine sahip kayıtları
-    standart JSONL eğitim kümesi olarak dışa aktarır.
+    Yalnızca uzman onaylı (`uzman_onayi=1`), gerçek görsel kesitine sahip ve
+    `veri_kullanim_izni` seçilen `export_target` amacıyla uyumlu kayıtları JSONL olarak dışa aktarır.
     """
+    if export_target not in EXPORT_TARGET_PERMISSIONS:
+        raise ValueError(
+            f"Geçersiz export_target: '{export_target}'. "
+            f"Geçerli değerler: {', '.join(sorted(EXPORT_TARGET_PERMISSIONS.keys()))}"
+        )
+    allowed_perms = EXPORT_TARGET_PERMISSIONS[export_target]
+
     conn = _connect(db_path, readonly=True)
     if conn is None:
-        return {"exported": 0, "output_jsonl": str(out_jsonl)}
+        return {
+            "exported": 0,
+            "skipped_by_permission": 0,
+            "skipped_unapproved": 0,
+            "export_target": export_target,
+            "output_jsonl": str(out_jsonl),
+        }
     try:
-        rows = conn.execute(
-            """
-            SELECT * FROM corrections
-            WHERE COALESCE(uzman_onayi, 1) = 1 AND kelime_gorsel_yolu != ''
-            ORDER BY id ASC
-            """
-        ).fetchall()
+        rows = conn.execute("SELECT * FROM corrections ORDER BY id ASC").fetchall()
         out_records: List[Dict[str, Any]] = []
+        skipped_unapproved = 0
+        skipped_by_permission = 0
         for r in rows:
             d = dict(r)
+            if int(d.get("uzman_onayi") or 0) != 1:
+                skipped_unapproved += 1
+                continue
             img_p = Path(str(d.get("kelime_gorsel_yolu") or ""))
             if not img_p.is_file():
+                continue
+            perm = str(d.get("veri_kullanim_izni") or "local_only").strip()
+            if perm not in allowed_perms:
+                skipped_by_permission += 1
                 continue
             out_records.append(
                 {
@@ -482,13 +852,22 @@ def export_htr_dataset(out_jsonl: Path, db_path: Optional[Path] = None) -> Dict[
                     "reference_arabic": d.get("dogru_arapca") or "",
                     "verified_by_expert": True,
                     "source_license": d.get("kaynak_lisans") or "private_local",
+                    "veri_kullanim_izni": perm,
+                    "transkripsiyon_standardi": d.get("transkripsiyon_standardi") or "akademik_genel",
+                    "revizyon_no": int(d.get("revizyon_no") or 1),
                 }
             )
         out_jsonl.parent.mkdir(parents=True, exist_ok=True)
         with out_jsonl.open("w", encoding="utf-8") as f:
             for rec in out_records:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        return {"exported": len(out_records), "output_jsonl": str(out_jsonl)}
+        return {
+            "exported": len(out_records),
+            "skipped_by_permission": skipped_by_permission,
+            "skipped_unapproved": skipped_unapproved,
+            "export_target": export_target,
+            "output_jsonl": str(out_jsonl),
+        }
     finally:
         conn.close()
 

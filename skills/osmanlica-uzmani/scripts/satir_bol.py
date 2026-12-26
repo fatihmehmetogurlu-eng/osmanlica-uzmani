@@ -669,6 +669,289 @@ def create_numbered_lines_image(pil_img, lines=None):
     return canvas, lines
 
 
+def detect_page_stamp_regions(pil_img):
+    """
+    Sayfa düzeyinde çerçeveli arşiv damgalarını (ör. BOA alt damga kutusu) yatay ve dikey
+    çizgi morfolojisiyle tespit eder. Tam sayfa kenarlığını ve geniş tabloları dışlar.
+    """
+    if not HAS_CV2:
+        return []
+    gray = np.asarray(pil_img.convert("L"), dtype=np.uint8)
+    page_h, page_w = gray.shape[:2]
+    if page_h < 100 or page_w < 100:
+        return []
+
+    bw = cv2.adaptiveThreshold(
+        gray, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 25, 12
+    )
+    h_kw = max(25, page_w // 30)
+    v_kh = max(18, page_h // 80)
+    h_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (h_kw, 1))
+    v_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (1, v_kh))
+
+    h_lines = cv2.morphologyEx(bw, cv2.MORPH_OPEN, h_kernel)
+    v_lines = cv2.morphologyEx(bw, cv2.MORPH_OPEN, v_kernel)
+    grid = cv2.bitwise_or(h_lines, v_lines)
+    grid = cv2.dilate(grid, cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5)), iterations=1)
+
+    contours, _ = cv2.findContours(grid, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    regions = []
+    for cnt in contours:
+        x, y, box_w, box_h = cv2.boundingRect(cnt)
+        # Sayfa çerçevesini veya çok küçük / tam genişlikteki tabloları dışla
+        if box_w < 0.08 * page_w or box_w > 0.45 * page_w:
+            continue
+        if box_h < 0.02 * page_h or box_h > 0.18 * page_h:
+            continue
+        if x <= 5 or (x + box_w) >= page_w - 5 or y <= 5 or (y + box_h) >= page_h - 5:
+            continue
+        h_roi = h_lines[y:y + box_h, x:x + box_w]
+        v_roi = v_lines[y:y + box_h, x:x + box_w]
+        h_cols = float((h_roi > 0).any(axis=0).mean())
+        v_rows = float((v_roi > 0).any(axis=1).mean())
+        if h_cols >= 0.40 and v_rows >= 0.35:
+            regions.append({
+                "bbox_px": [int(x), int(y), int(x + box_w), int(y + box_h)],
+                "tur": "cerceveli_arsiv_damgasi",
+                "h_cizgi_orani": round(h_cols, 3),
+                "v_cizgi_orani": round(v_rows, 3),
+            })
+    regions.sort(key=lambda r: (r["bbox_px"][1], r["bbox_px"][0]))
+    return regions
+
+
+def extract_raw_line_crop(pil_img, line_meta, pad=8):
+    """
+    Orijinal görüntüden hiçbir maskeleme, eğri düzeltme veya kontrast değişikliği yapmadan
+    kayıpsız ham kesit alır ve orijinal sayfa koordinat kutusunu [x1, y1, x2, y2] döndürür.
+    """
+    w, h = pil_img.size
+    pts = line_meta.get("curve_points") or []
+    y_top = max(0, int(line_meta.get("y_top", 0)) - int(pad))
+    y_bot = min(h, int(line_meta.get("y_bot", h)) + int(pad))
+    if y_bot <= y_top:
+        y_top, y_bot = 0, min(h, 1)
+    if len(pts) >= 2:
+        x1 = max(0, min(int(p[0]) for p in pts) - 24)
+        x2 = min(w, max(int(p[0]) for p in pts) + 24)
+    else:
+        x1, x2 = 0, w
+    if x2 <= x1:
+        x1, x2 = 0, w
+    bbox = [int(x1), int(y_top), int(x2), int(y_bot)]
+    return pil_img.crop((x1, y_top, x2, y_bot)), bbox
+
+
+def assess_line_crop_quality(line_crop, line_meta, page_size, all_lines=None, stamp_regions=None):
+    """
+    Tekil satır kesiti için bölge türü (ana metin / başlık veya tarih / mühür veya damga / boşluk)
+    ve kalite kontrol bayraklarını (kenar kırpma, komşu satır taşması, eksik mürekkep, sayfa damgası) hesaplar.
+    """
+    page_w, page_h = int(page_size[0]), int(page_size[1])
+    gray = np.asarray(line_crop.convert("L"), dtype=np.float32)
+    h, w = gray.shape[:2] if gray.ndim == 2 else (0, 0)
+    if h == 0 or w == 0:
+        return {
+            "bolge_turu": "bos_veya_gurultu",
+            "qc_durum": "metin_disi",
+            "qc_uyarilari": ["eksik_murekkep", "metin_disi_bolge"],
+            "murekkep_orani": 0.0,
+        }
+
+    p50 = float(np.percentile(gray, 50))
+    thr = min(180.0, max(90.0, p50 - 25.0))
+    ink = gray < thr
+    ink_ratio = float(ink.mean())
+    std_val = float(gray.std())
+    aspect = float(w) / float(max(1, h))
+    width_ratio = float(w) / float(max(1, page_w))
+    y_center = float(line_meta.get("y_merkez", (int(line_meta.get("y_top", 0)) + int(line_meta.get("y_bot", h))) / 2.0))
+
+    # Önce sayfa düzeyinde tespit edilen çerçeveli arşiv damgalarıyla çakışma kontrolü
+    damga_kutusu = None
+    damga_cakisma_bilgisi = None
+    stamp_is_pure = False
+    if stamp_regions:
+        orig_box = line_meta.get("orijinal_sayfa_bbox_px")
+        if orig_box and len(orig_box) == 4:
+            lx1, ly1, lx2, ly2 = [int(v) for v in orig_box]
+        else:
+            lx1, ly1, lx2, ly2 = 0, int(line_meta.get("y_top", 0)), page_w, int(line_meta.get("y_bot", h))
+        lw = max(1, lx2 - lx1)
+        lh = max(1, ly2 - ly1)
+        for reg in stamp_regions:
+            rx1, ry1, rx2, ry2 = reg["bbox_px"]
+            ov_y = min(ly2, ry2) - max(ly1, ry1)
+            ov_x = min(lx2, rx2) - max(lx1, rx1)
+            if ov_y > 0 and ov_x > 0 and (ov_y / float(lh)) >= 0.30:
+                ov_x_ratio = ov_x / float(lw)
+                ov_y_ratio = ov_y / float(lh)
+                ov_area_ratio = (ov_x * ov_y) / float(lw * lh)
+                sx1 = max(0, min(w, int(round((rx1 - lx1) * (w / float(lw))))))
+                sx2 = max(sx1, min(w, int(round((rx2 - lx1) * (w / float(lw))))))
+                outside_cols = []
+                if sx1 > 0:
+                    outside_cols.append(ink[:, :sx1])
+                if sx2 < w:
+                    outside_cols.append(ink[:, sx2:])
+                if outside_cols and sum(c.shape[1] for c in outside_cols) > 20:
+                    outside_concat = np.concatenate(outside_cols, axis=1)
+                    outside_ink_ratio = float(outside_concat.mean())
+                    outside_dark_cols_ratio = float(outside_concat.any(axis=0).mean())
+                    # Tek başına %55 yatay örtüşme eşiğiyle satırı dışlama:
+                    # damga dışında seyrek de olsa mürekkep/yazı varsa incelemeye bırak.
+                    stamp_is_pure = bool(outside_ink_ratio < 0.012 and outside_dark_cols_ratio < 0.04)
+                else:
+                    outside_ink_ratio = 0.0
+                    outside_dark_cols_ratio = 0.0
+                    stamp_is_pure = True
+                damga_kutusu = list(reg["bbox_px"])
+                damga_cakisma_bilgisi = {
+                    "damga_kutusu": damga_kutusu,
+                    "yatay_ortusme_orani": round(ov_x_ratio, 3),
+                    "dikey_ortusme_orani": round(ov_y_ratio, 3),
+                    "alan_ortusme_orani": round(ov_area_ratio, 3),
+                    "damga_disi_murekkep_orani": round(outside_ink_ratio, 4),
+                    "damga_disi_murekkep_sutun_orani": round(outside_dark_cols_ratio, 4),
+                }
+                break
+
+    ink_cols = np.where(ink.any(axis=0))[0]
+    ink_rows = np.where(ink.any(axis=1))[0]
+    if ink_cols.size > 0 and ink_rows.size > 0:
+        ink_w = int(ink_cols[-1] - ink_cols[0] + 1)
+        ink_h = int(ink_rows[-1] - ink_rows[0] + 1)
+        ink_aspect = float(ink_w) / float(max(1, ink_h))
+        ink_width_ratio = float(ink_w) / float(max(1, page_w))
+        max_row_ink_run = float(ink.mean(axis=1).max())
+    else:
+        ink_w = 0
+        ink_h = 0
+        ink_aspect = 0.0
+        ink_width_ratio = 0.0
+        max_row_ink_run = 0.0
+
+    if damga_kutusu is not None and stamp_is_pure:
+        bolge_turu = "muhur_veya_damga"
+    elif damga_kutusu is not None and not stamp_is_pure:
+        # Damga gerçek yazının bir kısmına basıyor: satırı otomatik dışlama!
+        bolge_turu = "ana_metin"
+    elif ink_ratio < 0.006 or w < 16 or h < 10 or std_val < 10.0:
+        bolge_turu = "bos_veya_gurultu"
+    elif (aspect < 2.2 and ink_ratio >= 0.04) or (
+        ink_aspect < 2.5
+        and ink_width_ratio < 0.30
+        and ink_ratio >= 0.015
+        and (y_center > 0.72 * page_h or y_center < 0.16 * page_h)
+    ) or (
+        y_center > 0.72 * page_h
+        and ink_width_ratio < 0.42
+        and ink_aspect < 4.5
+        and max_row_ink_run >= 0.18
+    ):
+        bolge_turu = "muhur_veya_damga"
+    elif width_ratio < 0.45 and (y_center < 0.14 * page_h or y_center > 0.85 * page_h):
+        bolge_turu = "baslik_veya_tarih"
+    else:
+        bolge_turu = "ana_metin"
+
+    uyarilar = []
+    if damga_kutusu is not None:
+        if stamp_is_pure:
+            uyarilar.append("sayfa_duzeyi_damga_bolgesi")
+        else:
+            uyarilar.append("damga_metin_cakismasi")
+    if bolge_turu != "bos_veya_gurultu":
+        edge_w = min(2, w)
+        right_ratio = float(ink[:, w - edge_w:w].any(axis=1).mean())
+        left_ratio = float(ink[:, 0:edge_w].any(axis=1).mean())
+        if right_ratio >= 0.15:
+            uyarilar.append("sag_kenar_kirpilmis")
+        if left_ratio >= 0.15:
+            uyarilar.append("sol_kenar_kirpilmis")
+
+        edge_h = min(2, h)
+        top_ratio = float(ink[0:edge_h, :].any(axis=0).mean())
+        bot_ratio = float(ink[h - edge_h:h, :].any(axis=0).mean())
+        neighbor_overlap = False
+        line_tilt = abs(float(line_meta.get("egim_derece") or line_meta.get("genel_egim_derece") or 0.0))
+        if all_lines:
+            cur_no = line_meta.get("satir_no")
+            cur_top = int(line_meta.get("y_top", 0))
+            cur_bot = int(line_meta.get("y_bot", cur_top + h))
+            cur_h = max(1, cur_bot - cur_top)
+            for other in all_lines:
+                if other is line_meta or (cur_no is not None and other.get("satir_no") == cur_no):
+                    continue
+                if other.get("sutun_no", 1) != line_meta.get("sutun_no", 1):
+                    continue
+                o_top = int(other.get("y_top", 0))
+                o_bot = int(other.get("y_bot", 0))
+                o_yc = float(other.get("y_merkez", (o_top + o_bot) / 2.0))
+                if line_tilt < 1.5:
+                    ov = min(cur_bot, o_bot) - max(cur_top, o_top)
+                    if ov > 0 and (ov / float(cur_h)) > 0.25:
+                        neighbor_overlap = True
+                        break
+                elif abs(y_center - o_yc) < 0.55 * float(h):
+                    neighbor_overlap = True
+                    break
+        if top_ratio >= 0.12 or bot_ratio >= 0.12 or neighbor_overlap:
+            uyarilar.append("komsu_satir_karismasi")
+
+    if ink_ratio < 0.012 or std_val < 12.0:
+        uyarilar.append("eksik_murekkep")
+
+    if bolge_turu in ("bos_veya_gurultu", "muhur_veya_damga"):
+        uyarilar.append("metin_disi_bolge")
+
+    if "metin_disi_bolge" in uyarilar:
+        qc_durum = "metin_disi"
+    elif uyarilar:
+        qc_durum = "inceleme_gerekli"
+    else:
+        qc_durum = "temiz"
+
+    out_qc = {
+        "bolge_turu": bolge_turu,
+        "qc_durum": qc_durum,
+        "qc_uyarilari": uyarilar,
+        "murekkep_orani": round(ink_ratio, 4),
+    }
+    if damga_kutusu is not None:
+        out_qc["damga_kutusu"] = damga_kutusu
+        if damga_cakisma_bilgisi is not None:
+            out_qc["damga_cakisma_bilgisi"] = damga_cakisma_bilgisi
+    return out_qc
+
+
+def summarize_line_qc(lines_meta):
+    """Satır QC sonuçlarının özet dağılımını döndürür."""
+    bolge_dagilimi = {}
+    uyari_dagilimi = {}
+    temiz = inceleme = metin_disi = 0
+    for m in lines_meta or []:
+        durum = m.get("qc_durum", "temiz")
+        if durum == "metin_disi":
+            metin_disi += 1
+        elif durum == "inceleme_gerekli":
+            inceleme += 1
+        else:
+            temiz += 1
+        bt = m.get("bolge_turu", "ana_metin")
+        bolge_dagilimi[bt] = bolge_dagilimi.get(bt, 0) + 1
+        for u in m.get("qc_uyarilari") or []:
+            uyari_dagilimi[u] = uyari_dagilimi.get(u, 0) + 1
+    return {
+        "toplam_satir": len(lines_meta or []),
+        "temiz_sayisi": temiz,
+        "inceleme_gerekli_sayisi": inceleme,
+        "metin_disi_sayisi": metin_disi,
+        "bolge_dagilimi": bolge_dagilimi,
+        "uyari_dagilimi": uyari_dagilimi,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="Osmanlıca Belge Satır Bölütleme, Eğri Satır Takibi ve Görsel Numaralandırma Aracı (v3)")
     parser.add_argument("girdi", help="Belge görseli yolu (JPG, PNG)")
@@ -679,6 +962,7 @@ def main():
     parser.add_argument("--tek-sutun", action="store_true", help="Çok sütunlu RTL ayrıştırmayı devre dışı bırak")
     parser.add_argument("--poligon-maske", dest="poligon_maske", action="store_true", default=True, help="Komşu satır kuyruklarını poligon/koridor maskesiyle temizle (varsayılan: açık)")
     parser.add_argument("--no-poligon-maske", dest="poligon_maske", action="store_false", help="Poligon maskelemeyi kapat")
+    parser.add_argument("--format", dest="kesit_formati", default="png", choices=["png", "jpg"], help="Kesilen satır görsel formatı (varsayılan: kayıpsız png)")
 
     args = parser.parse_args()
     if not os.path.exists(args.girdi):
@@ -687,6 +971,7 @@ def main():
 
     os.makedirs(args.outdir, exist_ok=True)
     img = ImageOps.exif_transpose(Image.open(args.girdi)).convert("RGB")
+    stamp_regions = detect_page_stamp_regions(img)
     curved_meta = detect_curved_text_lines(img, backend=args.backend, detect_columns=not args.tek_sutun)
     lines = [(m["y_top"], m["y_merkez"], m["y_bot"]) for m in curved_meta]
     annotated, _ = create_numbered_lines_image(img, lines)
@@ -703,22 +988,57 @@ def main():
 
     satir_dosyalari = []
     if args.kes:
+        ext = "png" if args.kesit_formati == "png" else "jpg"
         for idx, cmeta in enumerate(curved_meta, start=1):
+            raw_crop, orig_bbox = extract_raw_line_crop(img, cmeta, pad=8)
+            raw_fname = f"satir_{idx:02d}_ham.png"
+            raw_fpath = os.path.join(args.outdir, raw_fname)
+            raw_crop.save(raw_fpath, "PNG")
+
+            transforms = []
+            if args.poligon_maske:
+                transforms.append("poligon_maske")
             if args.egri_duzlestir:
                 line_crop = extract_curved_line_crop(img, cmeta, pad=8, polygon_mask=args.poligon_maske)
+                transforms.extend(["egri_duzlestirme", "kontrast_1.45"])
             else:
                 work_img = _apply_polygon_mask(img, cmeta, pad=8) if args.poligon_maske else img
                 w, h = work_img.size
                 pad_top = max(0, cmeta["y_top"] - 8)
                 pad_bot = min(h, cmeta["y_bot"] + 8)
                 line_crop = ImageEnhance.Contrast(work_img.crop((0, pad_top, w, pad_bot))).enhance(1.5)
-            fname = f"satir_{idx:02d}.jpg"
+                transforms.append("kontrast_1.50")
+
+            fname = f"satir_{idx:02d}.{ext}"
             fpath = os.path.join(args.outdir, fname)
-            line_crop.save(fpath, "JPEG", quality=90)
+            if ext == "png":
+                line_crop.save(fpath, "PNG")
+            else:
+                line_crop.save(fpath, "JPEG", quality=93)
+
+            cmeta["orijinal_sayfa_bbox_px"] = orig_bbox
+            cmeta["ham_dosya"] = raw_fname
+            cmeta["uygulanan_donusumler"] = transforms
+            qc = assess_line_crop_quality(
+                line_crop, cmeta, img.size, all_lines=curved_meta, stamp_regions=stamp_regions
+            )
+            cmeta.update(qc)
             cmeta["dosya"] = fname
             cmeta["poligon_maske"] = bool(args.poligon_maske)
             satir_dosyalari.append(cmeta)
-        print(f"Kesilen Tekil Satır Görseli: {len(satir_dosyalari)} adet (Eğri/Meyilli Satır Düzleştirme: Aktif)")
+        qc_ozeti = summarize_line_qc(satir_dosyalari)
+        print(
+            f"Kesilen Tekil Satır Görseli: {len(satir_dosyalari)} adet "
+            f"(Format: {ext.upper()}, Ham PNG + İşlenmiş)"
+        )
+        print(
+            f"QC Özeti                   : temiz={qc_ozeti['temiz_sayisi']}, "
+            f"inceleme={qc_ozeti['inceleme_gerekli_sayisi']}, "
+            f"metin_disi={qc_ozeti['metin_disi_sayisi']}, "
+            f"damga_bolgesi={len(stamp_regions)}"
+        )
+    else:
+        qc_ozeti = summarize_line_qc(curved_meta)
 
     manifest_path = os.path.join(args.outdir, "satirlar_manifest.json")
     with open(manifest_path, "w", encoding="utf-8") as f:
@@ -726,6 +1046,9 @@ def main():
             "girdi": os.path.abspath(args.girdi),
             "genel_egim_derece": genel_egim,
             "satir_sayisi": len(lines),
+            "kesit_formati": args.kesit_formati,
+            "sayfa_damga_bolgeleri": stamp_regions,
+            "qc_ozeti": qc_ozeti,
             "kilavuz_gorsel": os.path.abspath(guide_path),
             "satirlar": curved_meta,
         }, f, ensure_ascii=False, indent=2)

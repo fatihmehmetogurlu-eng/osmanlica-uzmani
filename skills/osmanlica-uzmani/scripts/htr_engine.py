@@ -55,6 +55,68 @@ def align_token_probs_to_words(
     return entries
 
 
+def align_qwen_tagged_token_probs(
+    token_texts: Sequence[str],
+    token_probs: Sequence[float],
+    fallback_conf: float = 0.70,
+) -> Dict[str, List[Dict[str, Any]]]:
+    """
+    Qwen çıktısındaki `<arab>...</arab>` ve `<latn>...</latn>` etiketlerini kelime olasılıklarından
+    tamamen arındırarak Arapça, Latin ve birincil (Arabic -> Latin -> etiketsiz ham) kelime listeleri döndürür.
+    """
+    if not token_texts:
+        return {"primary": [], "arabic": [], "latin": []}
+
+    full_text = "".join(token_texts)
+    char_probs: List[float] = []
+    for idx, t in enumerate(token_texts):
+        p = float(token_probs[idx]) if idx < len(token_probs) else float(fallback_conf)
+        p = max(0.0, min(1.0, p))
+        char_probs.extend([p] * len(t))
+
+    def _slice_words(start: int, end: int) -> List[Dict[str, Any]]:
+        seg = full_text[start:end]
+        out: List[Dict[str, Any]] = []
+        for m in re.finditer(r"\S+", seg):
+            w_start = start + m.start()
+            w_end = start + m.end()
+            sl = char_probs[w_start:w_end]
+            conf = (sum(sl) / len(sl)) if sl else float(fallback_conf)
+            out.append({"text": m.group(0), "confidence": round(conf, 4)})
+        return out
+
+    m_ar = re.search(r"<arab>(.*?)</arab>", full_text, flags=re.S)
+    m_lat = re.search(r"<latn>(.*?)</latn>", full_text, flags=re.S)
+    ar_entries = _slice_words(m_ar.start(1), m_ar.end(1)) if m_ar else []
+    lat_entries = _slice_words(m_lat.start(1), m_lat.end(1)) if m_lat else []
+
+    if ar_entries:
+        primary = ar_entries
+    elif lat_entries:
+        primary = lat_entries
+    else:
+        # Etiketler yoksa veya yarımsa tüm XML etiket parçalarını dışarıda bırak.
+        primary = []
+        tag_spans = [m.span() for m in re.finditer(r"</?(?:arab|latn)>", full_text)]
+        for m in re.finditer(r"\S+", full_text):
+            ws, we = m.start(), m.end()
+            # Token içinde kalan etiket karakterlerini temizle
+            keep_chars = []
+            keep_probs = []
+            for ci in range(ws, we):
+                if any(ts <= ci < te for ts, te in tag_spans):
+                    continue
+                keep_chars.append(full_text[ci])
+                keep_probs.append(char_probs[ci] if ci < len(char_probs) else float(fallback_conf))
+            word = "".join(keep_chars).strip()
+            if not word:
+                continue
+            conf = (sum(keep_probs) / len(keep_probs)) if keep_probs else float(fallback_conf)
+            primary.append({"text": word, "confidence": round(conf, 4)})
+
+    return {"primary": primary, "arabic": ar_entries, "latin": lat_entries}
+
+
 def resolve_htr_python(script_dir: Optional[Path] = None) -> Optional[Path]:
     env_py = os.environ.get("OSMANLICA_HTR_PYTHON", "").strip()
     if env_py:
@@ -212,6 +274,139 @@ def run_azra(
     }
 
 
+def run_qwen_lora(
+    image_paths: Sequence[Path],
+    adapter_dir: str,
+    device_arg: str = "auto",
+    max_new_tokens: int = 220,
+) -> Dict[str, Any]:
+    """Colab/Kaggle'da eğitilen Qwen2.5-VL-3B Chain-of-Paleography LoRA adaptörüyle çıkarım."""
+    import torch
+    from peft import PeftModel
+    from PIL import Image
+    from qwen_vl_utils import process_vision_info
+    from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
+
+    ad_path = Path(adapter_dir).expanduser().resolve()
+    cfg_path = ad_path / "adapter_config.json"
+    if not cfg_path.is_file():
+        return {"durum": "yerel_model_bulunamadi", "backend": "qwen_lora", "error": f"adapter_config.json yok: {ad_path}"}
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    base_model_id = str(cfg.get("base_model_name_or_path") or "Qwen/Qwen2.5-VL-3B-Instruct")
+    local_only = os.environ.get("OSMANLICA_HF_OFFLINE", "").strip().lower() in ("1", "true", "yes")
+    device, dtype = _select_torch_device_and_dtype(device_arg)
+    prompt = (
+        "Bu Osmanlıca satır görüntüsünü iki aşamada aktar: "
+        "Önce gördüğün Arap harfli ham metni <arab>...</arab> içinde, "
+        "ardından TTK/TDV Latin çeviriyazısını <latn>...</latn> içinde yaz."
+    )
+
+    t_load0 = time.perf_counter()
+    processor = AutoProcessor.from_pretrained(str(ad_path), min_pixels=128 * 28 * 28, max_pixels=512 * 28 * 28)
+    base_model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+        base_model_id, dtype=dtype, local_files_only=local_only
+    )
+    model = PeftModel.from_pretrained(base_model, str(ad_path))
+    model = model.to(device)
+    model.eval()
+    if device == "mps":
+        torch.mps.synchronize()
+    load_sec = time.perf_counter() - t_load0
+
+    results: List[Dict[str, Any]] = []
+    for img_path in image_paths:
+        im = Image.open(img_path).convert("RGB")
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image", "image": im},
+                    {"type": "text", "text": prompt},
+                ],
+            }
+        ]
+        text_input = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        image_inputs, _ = process_vision_info(messages)
+        inputs = processor(text=[text_input], images=image_inputs, padding=True, return_tensors="pt").to(device)
+
+        if device == "mps":
+            torch.mps.synchronize()
+        t0 = time.perf_counter()
+        with torch.inference_mode():
+            gen_out = model.generate(
+                **inputs,
+                max_new_tokens=max_new_tokens,
+                do_sample=False,
+                pad_token_id=processor.tokenizer.pad_token_id,
+                eos_token_id=processor.tokenizer.eos_token_id,
+                return_dict_in_generate=True,
+                output_scores=True,
+            )
+        if device == "mps":
+            torch.mps.synchronize()
+        dt = time.perf_counter() - t0
+
+        input_len = inputs.input_ids.shape[1]
+        seq_ids = gen_out.sequences[0, input_len:]
+        scores = list(getattr(gen_out, "scores", None) or [])
+        raw_out = processor.decode(seq_ids, skip_special_tokens=True, clean_up_tokenization_spaces=False).strip()
+
+        m_ar = re.search(r"<arab>(.*?)</arab>", raw_out, flags=re.S)
+        m_lat = re.search(r"<latn>(.*?)</latn>", raw_out, flags=re.S)
+        ham_ar = m_ar.group(1).strip() if m_ar else ""
+        ham_lat = m_lat.group(1).strip() if m_lat else ""
+        ham_metin = ham_ar or ham_lat or raw_out
+
+        eos_id = processor.tokenizer.eos_token_id
+        tok_texts: List[str] = []
+        tok_probs: List[float] = []
+        for idx, tid in enumerate(seq_ids.tolist()):
+            if eos_id is not None and tid == eos_id:
+                break
+            piece = processor.tokenizer.decode([tid], skip_special_tokens=True, clean_up_tokenization_spaces=False)
+            prob = 0.70
+            if idx < len(scores):
+                try:
+                    probs = torch.softmax(scores[idx][0].float(), dim=-1)
+                    prob = float(probs[tid].item())
+                except Exception:
+                    prob = 0.70
+            tok_texts.append(piece)
+            tok_probs.append(prob)
+        tagged_entries = align_qwen_tagged_token_probs(tok_texts, tok_probs, fallback_conf=0.70)
+        token_entries = tagged_entries["primary"]
+        token_entries_ar = tagged_entries["arabic"]
+        token_entries_lat = tagged_entries["latin"]
+        if not token_entries and ham_metin:
+            token_entries = [{"text": w, "confidence": 0.70} for w in ham_metin.split()]
+
+        results.append(
+            {
+                "dosya": img_path.name,
+                "ham_metin": ham_metin,
+                "ham_arapca": ham_ar,
+                "ham_latin": ham_lat,
+                "ham_cikti": raw_out,
+                "token_entries": token_entries,
+                "token_entries_arabic": token_entries_ar,
+                "token_entries_latin": token_entries_lat,
+                "seconds": round(dt, 3),
+                "new_tokens": len(tok_texts),
+            }
+        )
+
+    return {
+        "durum": "ok",
+        "backend": "qwen_lora",
+        "base_model": base_model_id,
+        "model": str(ad_path.name),
+        "device": device,
+        "dtype": str(dtype),
+        "load_seconds": round(load_sec, 2),
+        "results": results,
+    }
+
+
 def run_kraken(image_paths: Sequence[Path], model_path: str) -> Dict[str, Any]:
     from PIL import Image
     from kraken import blla, rpred
@@ -312,7 +507,7 @@ def run_htr_subprocess(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Osmanlıca yerel HTR motoru (v2.8.0)")
-    parser.add_argument("--backend", choices=["auto", "azra", "kraken"], default="auto")
+    parser.add_argument("--backend", choices=["auto", "azra", "qwen_lora", "kraken"], default="auto")
     parser.add_argument("--device", choices=["auto", "mps", "cpu", "cuda"], default="auto")
     parser.add_argument("--model", default="", help="Model yolu veya Hugging Face kimliği")
     parser.add_argument("--images", nargs="+", type=Path, required=True, help="Satır görsel yolları")
@@ -328,13 +523,18 @@ def main() -> int:
     backend = args.backend
     if backend == "auto":
         k_model = os.environ.get("OSMANLICA_KRAKEN_MODEL", "").strip()
-        if args.model.endswith(".mlmodel") or (k_model and Path(k_model).is_file() and not os.environ.get("OSMANLICA_HTR_MODEL_PATH", "").strip()):
+        if args.model and (Path(args.model) / "adapter_config.json").is_file():
+            backend = "qwen_lora"
+        elif args.model.endswith(".mlmodel") or (k_model and Path(k_model).is_file() and not os.environ.get("OSMANLICA_HTR_MODEL_PATH", "").strip()):
             backend = "kraken"
         else:
             backend = "azra"
 
     try:
-        if backend == "kraken":
+        if backend == "qwen_lora":
+            ad_path = args.model or os.environ.get("OSMANLICA_HTR_MODEL_PATH", "").strip()
+            out = run_qwen_lora(imgs, ad_path, device_arg=args.device, max_new_tokens=max(args.max_new_tokens, 220))
+        elif backend == "kraken":
             k_path = args.model or os.environ.get("OSMANLICA_KRAKEN_MODEL", "").strip()
             if not k_path or not Path(k_path).is_file():
                 print(json.dumps({"durum": "yerel_model_bulunamadi", "backend": "kraken", "model": k_path}, ensure_ascii=False))

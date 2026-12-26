@@ -22,17 +22,30 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 
 
 def _resolve_db_path() -> Optional[Path]:
-    from osmanlica_core import resolve_kb_path
-    try:
+    env_profile = os.environ.get("OSMANLICA_PROFILE", "").strip()
+    if env_profile == "public_local" or os.environ.get("OSMANLICA_PUBLIC_ONLY", "").strip() in ("1", "true", "yes"):
+        from osmanlica_core import resolve_kb_path
         p = resolve_kb_path(profile="public_local", base_dir=SCRIPT_DIR)
         return p if p.is_file() else None
-    except PermissionError:
-        raise
+    env_p = os.environ.get("OSMANLICA_DB_PATH", "").strip()
+    candidates: List[Path] = []
+    if env_p:
+        candidates.append(Path(env_p).expanduser())
+    candidates.extend([
+        SCRIPT_DIR / "osmanlica_public_kb.db",
+        SCRIPT_DIR.parent.parent.parent / "data" / "osmanlica_public_kb.db",
+        Path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "data", "osmanlica_public_kb.db")),
+    ])
+    for c in candidates:
+        if c.is_file():
+            return c.resolve()
+    return None
 
 
 def _resolve_scripts_dir() -> Optional[Path]:
     candidates = [
         SCRIPT_DIR if (SCRIPT_DIR / "rasm_ara.py").is_file() else None,
+        SCRIPT_DIR / "osmanlica-uzmani" / "scripts",
         SCRIPT_DIR / "skills" / "osmanlica-uzmani" / "scripts",
     ]
     for c in candidates:
@@ -64,7 +77,13 @@ def _to_jsonable(obj: Any) -> Any:
 
 def _connect_db() -> sqlite3.Connection:
     from osmanlica_core import open_kb_readonly
-    conn = open_kb_readonly(profile="public_local", base_dir=SCRIPT_DIR)
+    env_profile = os.environ.get("OSMANLICA_PROFILE", "").strip()
+    if env_profile == "public_local" or os.environ.get("OSMANLICA_PUBLIC_ONLY", "").strip() in ("1", "true", "yes"):
+        conn = open_kb_readonly(profile="public_local", base_dir=SCRIPT_DIR)
+    else:
+        if DB_PATH is None:
+            raise FileNotFoundError("osmanlica_public_kb.db bulunamadı.")
+        conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -398,6 +417,7 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
         detect_columns=sutun_algila,
         dual_view=cift_gorunum,
         polygon_mask=poligon_maske,
+        lossless_crops=True if kayipsiz is None else bool(kayipsiz),
     )
     all_lines = res.get("satirlar", [])
     total_lines = len(all_lines)
@@ -436,6 +456,9 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
         "backend": res.get("backend", backend),
         "sutun_sayisi": res.get("sutun_sayisi", 1),
         "cift_gorunum": bool(cift_gorunum),
+        "kesit_formati": res.get("kesit_formati", "png"),
+        "sayfa_damga_bolgeleri": res.get("sayfa_damga_bolgeleri", []),
+        "qc_ozeti": res.get("qc_ozeti"),
         "satir_sayisi": total_lines,
         "inline_gorsel_sayisi": len(mcp_images),
         "gosterilen_satirlar": shown_line_nos,
@@ -463,6 +486,14 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
                 "y_top": s.get("y_top"),
                 "y_bot": s.get("y_bot"),
                 "boyut": s.get("boyut"),
+                "bolge_turu": s.get("bolge_turu"),
+                "qc_durum": s.get("qc_durum"),
+                "qc_uyarilari": s.get("qc_uyarilari", []),
+                "murekkep_orani": s.get("murekkep_orani"),
+                "ham_dosya": s.get("ham_dosya"),
+                "orijinal_sayfa_bbox_px": s.get("orijinal_sayfa_bbox_px"),
+                "uygulanan_donusumler": s.get("uygulanan_donusumler", []),
+                "damga_kutusu": s.get("damga_kutusu"),
                 "dogrulandi": s.get("dogrulandi", True),
             }
             for s in all_lines
@@ -519,6 +550,10 @@ def tool_duzeltme_kaydet(args: Dict[str, Any]) -> Any:
         uzman_onayi=bool(args.get("uzman_onayi", False)),
         uzman_kimligi=str(args.get("uzman_kimligi", "") or ""),
         kaynak_lisans=str(args.get("kaynak_lisans", "private_local") or "private_local"),
+        transkripsiyon_standardi=str(args.get("transkripsiyon_standardi", "akademik_genel") or "akademik_genel"),
+        veri_kullanim_izni=str(args.get("veri_kullanim_izni", "local_only") or "local_only"),
+        izin_onayi=bool(args.get("izin_onayi", False)),
+        izin_yetkilisi=str(args.get("izin_yetkilisi", "") or ""),
     )
 
 
@@ -569,8 +604,12 @@ def tool_satir_htr_oku(args: Dict[str, Any]) -> Any:
     htr_py = htr_engine.resolve_htr_python(script_dir=SCRIPT_DIR)
     use_kraken = False
     use_azra = False
+    use_qwen_lora = False
+    default_lora_dir = SCRIPT_DIR / "models" / "osmanlica_qwen25vl_lora_final"
     if backend_req == "kraken":
         use_kraken = True
+    elif backend_req == "qwen_lora":
+        use_qwen_lora = True
     elif backend_req == "azra":
         use_azra = True
     else:
@@ -581,7 +620,7 @@ def tool_satir_htr_oku(args: Dict[str, Any]) -> Any:
         elif kraken_model and Path(kraken_model).is_file():
             use_kraken = True
 
-    if not use_kraken and not use_azra:
+    if not use_kraken and not use_azra and not use_qwen_lora:
         return {
             "durum": "yerel_model_yapilandirilmadi",
             "dosya": src_path.name,
@@ -632,26 +671,38 @@ def tool_satir_htr_oku(args: Dict[str, Any]) -> Any:
                 "backend": "kraken",
                 "model": Path(kraken_model).name,
                 "ham_metin": raw_text,
-                "guven_kapisi": post_ocr_dogrula.gate_ocr_prior(token_entries, threshold=threshold, hat_turu=hat_turu),
+                "gorsel_kanit_ayrimi": {
+                    "ham_htr_metni": raw_text,
+                    "gorsel_kesit_yolu": str(src_path),
+                    "insan_dogrulamasi_degildir": True,
+                    "kalibre_edildi": False,
+                    "metinsel_destek_notu": "HTR çıktısı insan onaylı görsel kanıt değildir; sözlük ve rasm adayları yalnızca metinsel destektir.",
+                },
+                "guven_kapisi": post_ocr_dogrula.gate_ocr_prior(
+                    token_entries, threshold=threshold, hat_turu=hat_turu, gorsel_kesit_yolu=str(src_path)
+                ),
             }
             return _attach_rasm(raw_text, out)
         except Exception as exc:
             return {"durum": "backend_hatasi", "backend": "kraken", "error": f"{type(exc).__name__}: {exc}"}
 
-    # Azra / VLM via isolated .venv_htr subprocess
+    # Azra / Qwen2.5-VL LoRA via isolated .venv_htr subprocess
+    target_backend = "qwen_lora" if use_qwen_lora else "azra"
+    target_model = vlm_model or (str(default_lora_dir) if use_qwen_lora else "")
     if htr_py is None:
         return {
             "durum": "yerel_model_bulunamadi",
-            "backend": "azra",
-            "OSMANLICA_HTR_MODEL_PATH": vlm_model,
+            "backend": target_backend,
+            "OSMANLICA_HTR_MODEL_PATH": target_model,
             "mesaj": ".venv_htr/bin/python veya OSMANLICA_HTR_PYTHON bulunamadı.",
         }
     res = htr_engine.run_htr_subprocess(
         [src_path],
-        backend="azra",
+        backend=target_backend,
         device=cihaz,
-        model_path=vlm_model or None,
+        model_path=target_model or None,
         script_dir=SCRIPT_DIR,
+        timeout=600 if use_qwen_lora else 180,
     )
     if res.get("durum") != "ok" or not res.get("results"):
         return res
@@ -660,14 +711,27 @@ def tool_satir_htr_oku(args: Dict[str, Any]) -> Any:
     token_entries = list(first.get("token_entries") or [])
     out = {
         "durum": "ok",
-        "backend": "azra",
+        "backend": target_backend,
         "model": res.get("model"),
+        **({"base_model": res.get("base_model")} if res.get("base_model") else {}),
         "device": res.get("device"),
         "dtype": res.get("dtype"),
         "load_seconds": res.get("load_seconds"),
         "seconds": first.get("seconds"),
         "ham_metin": raw_text,
-        "guven_kapisi": post_ocr_dogrula.gate_ocr_prior(token_entries, threshold=threshold, hat_turu=hat_turu),
+        **({"ham_arapca": first.get("ham_arapca")} if first.get("ham_arapca") else {}),
+        **({"ham_latin": first.get("ham_latin")} if first.get("ham_latin") else {}),
+        **({"ham_cikti": first.get("ham_cikti")} if first.get("ham_cikti") else {}),
+        "gorsel_kanit_ayrimi": {
+            "ham_htr_metni": raw_text,
+            "gorsel_kesit_yolu": str(src_path),
+            "insan_dogrulamasi_degildir": True,
+            "kalibre_edildi": False,
+            "metinsel_destek_notu": "HTR çıktısı insan onaylı görsel kanıt değildir; sözlük ve rasm adayları yalnızca metinsel destektir.",
+        },
+        "guven_kapisi": post_ocr_dogrula.gate_ocr_prior(
+            token_entries, threshold=threshold, hat_turu=hat_turu, gorsel_kesit_yolu=str(src_path)
+        ),
     }
     return _attach_rasm(raw_text, out)
 
@@ -1166,6 +1230,10 @@ TOOLS: List[Dict[str, Any]] = [
                 "uzman_onayi": {"type": "boolean", "default": False, "description": "Varsayılan false (kendi tahminini öğrenmeme koruması); true ise uzman_kimligi zorunludur"},
                 "uzman_kimligi": {"type": "string", "default": "", "description": "uzman_onayi=true için doğrulayan uzman kimliği"},
                 "kaynak_lisans": {"type": "string", "default": "private_local"},
+                "transkripsiyon_standardi": {"type": "string", "default": "akademik_genel", "description": "Transkripsiyon standardı (ör. akademik_genel, BOA, TDV)"},
+                "veri_kullanim_izni": {"type": "string", "default": "local_only", "description": "Veri kullanım izni (local_only, local_training_only, research_export, public_cc_by)"},
+                "izin_onayi": {"type": "boolean", "default": False, "description": "local_only dışındaki bir izne yükseltme için açık izin onayı (uzman_onayi'dan ayrıdır)"},
+                "izin_yetkilisi": {"type": "string", "default": "", "description": "izin_onayi=true için izni veren yetkili kimliği"},
             },
             "required": ["dogru_latin"],
         },
@@ -1198,7 +1266,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "dosya_yolu": {"type": "string"},
                 "hat_turu": {"type": "string", "default": "genel"},
                 "guven_esigi": {"type": "number", "default": 0.65},
-                "backend": {"type": "string", "enum": ["auto", "azra", "kraken"], "default": "auto"},
+                "backend": {"type": "string", "enum": ["auto", "azra", "qwen_lora", "kraken"], "default": "auto"},
                 "cihaz": {"type": "string", "enum": ["auto", "mps", "cpu", "cuda"], "default": "auto"},
                 "rasm_coz": {"type": "boolean", "default": True},
             },

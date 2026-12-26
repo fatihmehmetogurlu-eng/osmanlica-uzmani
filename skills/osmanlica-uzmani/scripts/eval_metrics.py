@@ -920,6 +920,600 @@ def check_train_test_leakage(
     )["leaks"]
 
 
+# --- Faz 1A: Varlık Kategorisi, Güven Kalibrasyonu ve İki Aşamalı (Arapça/Latin) Ölçüm ---
+
+_OTTOMAN_MONTHS = {
+    "muharrem",
+    "safer",
+    "rebiulevvel",
+    "rebiulahir",
+    "cemaziyelevvel",
+    "cemaziyelula",
+    "cemaziyelahir",
+    "cemaziyelahire",
+    "receb",
+    "recep",
+    "saban",
+    "ramazan",
+    "sevval",
+    "zilkade",
+    "zilhicce",
+    "kanunuevvel",
+    "kanunusani",
+    "subat",
+    "mart",
+    "nisan",
+    "mayis",
+    "haziran",
+    "temmuz",
+    "agustos",
+    "eylul",
+    "tesrinievvel",
+    "tesrinisani",
+}
+
+_AMOUNT_UNITS = {
+    "kurus",
+    "gurus",
+    "para",
+    "akce",
+    "kese",
+    "lira",
+    "dirhem",
+    "kiyye",
+    "okka",
+    "kile",
+    "donum",
+    "arsin",
+}
+
+_PROPER_ANCHORS = {
+    "pasa",
+    "efendi",
+    "bey",
+    "aga",
+    "han",
+    "kazasi",
+    "vilayeti",
+    "sancagi",
+    "nahiyesi",
+    "karyesi",
+    "mahallesi",
+}
+
+_TR_FOLD_MAP = str.maketrans(
+    {
+        "ç": "c",
+        "ğ": "g",
+        "ı": "i",
+        "ö": "o",
+        "ş": "s",
+        "ü": "u",
+    }
+)
+
+
+def _fold_entity_token(text: str) -> str:
+    s = turkish_lower(text or "")
+    s = s.translate(_DIACRITIC_MAP).translate(_TR_FOLD_MAP)
+    s = _RE_AYN_HAMZA.sub("", s)
+    s = _RE_PUNCT.sub(" ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _extract_dates_list(text: str) -> List[str]:
+    norm = _fold_entity_token(text)
+    if not norm:
+        return []
+    found: List[str] = []
+    # fî <gün> ... sene <yıl> ifadelerini de yakala
+    for m in re.finditer(r"\bfi\s+\d{1,2}\s+[a-z]+\s+sene\s+\d{3,4}\b", norm):
+        found.append(m.group(0))
+    for tok in norm.split():
+        if re.fullmatch(r"\d{3,4}", tok):
+            val = int(tok)
+            if 1000 <= val <= 2099:
+                found.append(tok)
+        elif tok in _OTTOMAN_MONTHS:
+            found.append(tok)
+    return found
+
+
+def _extract_numbers_list(text: str) -> List[str]:
+    norm = _fold_entity_token(text)
+    if not norm:
+        return []
+    toks = norm.split()
+    found: List[str] = []
+    for i, tok in enumerate(toks):
+        if re.fullmatch(r"\d+(?:[.,]\d+)?", tok):
+            found.append(tok)
+        if tok in _AMOUNT_UNITS:
+            if i > 0 and toks[i - 1] not in _AMOUNT_UNITS:
+                found.append(f"{toks[i - 1]} {tok}")
+            else:
+                found.append(tok)
+    return found
+
+
+def _extract_proper_names_list(text: str) -> List[str]:
+    if not text:
+        return []
+    raw_lines = [ln.strip() for ln in unicodedata.normalize("NFC", text).splitlines() if ln.strip()]
+    found: List[str] = []
+    for ln in raw_lines:
+        raw_toks = [re.sub(r'^["“”(\[]+|["“”.,;:!?)\]]+$', "", t) for t in ln.split()]
+        raw_toks = [t for t in raw_toks if t]
+        # "Devlet-i Aliyye" kalıbını ayrıca yakala
+        folded_line = _fold_entity_token(ln)
+        if "devlet i aliyye" in folded_line or "devlet-i aliyye" in turkish_lower(ln):
+            found.append("devlet i aliyye")
+        for idx, tok in enumerate(raw_toks):
+            folded = _fold_entity_token(tok)
+            if not folded:
+                continue
+            prev_ends_sent = idx == 0 or raw_toks[idx - 1].endswith((".", "!", "?", ":"))
+            first_ch = tok[0]
+            is_upper = first_ch.isupper() and first_ch.isalpha()
+            if folded in _PROPER_ANCHORS:
+                if idx > 0:
+                    prev_f = _fold_entity_token(raw_toks[idx - 1])
+                    if prev_f:
+                        found.append(f"{prev_f} {folded}")
+                    else:
+                        found.append(folded)
+                else:
+                    found.append(folded)
+            elif is_upper and not prev_ends_sent and folded not in _OTTOMAN_MONTHS:
+                found.append(folded)
+    return found
+
+
+def _multiset_overlap_metrics(ref_items: Sequence[str], hyp_items: Sequence[str]) -> Dict[str, Any]:
+    from collections import Counter
+
+    ref_norm = [_fold_entity_token(x) for x in ref_items if _fold_entity_token(x)]
+    hyp_norm = [_fold_entity_token(x) for x in hyp_items if _fold_entity_token(x)]
+    rc = Counter(ref_norm)
+    hc = Counter(hyp_norm)
+    matched = sum((rc & hc).values())
+    r_cnt = len(ref_norm)
+    h_cnt = len(hyp_norm)
+    if r_cnt == 0:
+        return {
+            "ref_count": 0,
+            "hyp_count": h_cnt,
+            "matched": 0,
+            "precision_pct": None,
+            "recall_pct": None,
+            "f1_pct": None,
+            "error_rate_pct": None,
+        }
+    prec = (100.0 * matched / h_cnt) if h_cnt > 0 else 0.0
+    rec = 100.0 * matched / r_cnt
+    f1 = (2.0 * prec * rec / (prec + rec)) if (prec + rec) > 0 else 0.0
+    f1_r = round(f1, 2)
+    return {
+        "ref_count": r_cnt,
+        "hyp_count": h_cnt,
+        "matched": matched,
+        "precision_pct": round(prec, 2),
+        "recall_pct": round(rec, 2),
+        "f1_pct": f1_r,
+        "error_rate_pct": round(100.0 - f1_r, 2),
+    }
+
+
+def _match_explicit_entities_in_text(entities: Sequence[str], hyp_text: str) -> Dict[str, Any]:
+    """
+    Açıkça etiketlenmiş referans varlıklarını tahmin metni içinde bire bir (tüketerek) eşleştirir.
+    Tek bir tahmin belirteci birden fazla referans varlığına sayılamaz.
+    Tahmin varlıkları ayrı etiketlenmediği için precision/F1 uydurulmaz; yalnızca recall raporlanır.
+    """
+    hyp_tokens = [t for t in _fold_entity_token(hyp_text).split() if t]
+    clean_refs = [_fold_entity_token(x) for x in entities if _fold_entity_token(x)]
+    r_cnt = len(clean_refs)
+    if r_cnt == 0:
+        return {
+            "ref_count": 0,
+            "hyp_count": None,
+            "matched": 0,
+            "precision_pct": None,
+            "recall_pct": None,
+            "f1_pct": None,
+            "error_rate_pct": None,
+            "metric_limitation": None,
+        }
+
+    # Uzun ifadeleri önce eşleştir (ör. "ahmed pasa" > "ahmed") ve kullanılan indeksleri tüket.
+    used = [False] * len(hyp_tokens)
+    matched = 0
+    ordered_refs = sorted(clean_refs, key=lambda s: (-len(s.split()), -len(s)))
+    for ent in ordered_refs:
+        ent_toks = ent.split()
+        elen = len(ent_toks)
+        if elen == 0 or elen > len(hyp_tokens):
+            continue
+        for i in range(len(hyp_tokens) - elen + 1):
+            if any(used[i + k] for k in range(elen)):
+                continue
+            if hyp_tokens[i:i + elen] == ent_toks:
+                for k in range(elen):
+                    used[i + k] = True
+                matched += 1
+                break
+
+    rec = round(100.0 * matched / r_cnt, 2)
+    return {
+        "ref_count": r_cnt,
+        "hyp_count": None,
+        "matched": matched,
+        "precision_pct": None,
+        "recall_pct": rec,
+        "f1_pct": None,
+        "error_rate_pct": None,
+        "metric_limitation": (
+            "Tahmin varlıkları ayrı etiketlenmediği için yalnızca referans yakalama oranı (recall) "
+            "ölçülebilir; precision/F1 hesaplanmaz."
+        ),
+    }
+
+
+def compute_entity_category_metrics(
+    ref_text: str,
+    hyp_text: str,
+    ref_entities: Optional[Dict[str, Sequence[str]]] = None,
+) -> Dict[str, Any]:
+    """Tarih, sayı/miktar ve özel ad kategorilerinde ayrı doğruluk ve hata oranı hesaplar."""
+    ent_map = ref_entities if isinstance(ref_entities, dict) else {}
+
+    if ent_map.get("dates") is not None:
+        dates_res = _match_explicit_entities_in_text(ent_map.get("dates") or [], hyp_text)
+    else:
+        dates_res = _multiset_overlap_metrics(_extract_dates_list(ref_text), _extract_dates_list(hyp_text))
+
+    if ent_map.get("numbers") is not None:
+        numbers_res = _match_explicit_entities_in_text(ent_map.get("numbers") or [], hyp_text)
+    else:
+        numbers_res = _multiset_overlap_metrics(_extract_numbers_list(ref_text), _extract_numbers_list(hyp_text))
+
+    if ent_map.get("proper_names") is not None:
+        names_res = _match_explicit_entities_in_text(ent_map.get("proper_names") or [], hyp_text)
+    else:
+        names_res = _multiset_overlap_metrics(
+            _extract_proper_names_list(ref_text), _extract_proper_names_list(hyp_text)
+        )
+
+    return {
+        "dates": dates_res,
+        "numbers": numbers_res,
+        "proper_names": names_res,
+    }
+
+
+def _wilson_ci_95_pct(successes: int, total: int) -> Tuple[float, float]:
+    import math
+
+    if total <= 0:
+        return 0.0, 0.0
+    z = 1.959963984540054
+    p = successes / total
+    denom = 1.0 + (z * z) / total
+    center = (p + (z * z) / (2.0 * total)) / denom
+    half = (z * math.sqrt((p * (1.0 - p) + (z * z) / (4.0 * total)) / total)) / denom
+    return round(max(0.0, (center - half) * 100.0), 2), round(min(100.0, (center + half) * 100.0), 2)
+
+
+def _clean_calibration_records(
+    word_records: Sequence[Dict[str, Any]],
+) -> Tuple[List[Tuple[float, float]], int, List[str]]:
+    import math
+
+    cleaned: List[Tuple[float, float]] = []
+    rejected = 0
+    reasons: List[str] = []
+    for idx, rec in enumerate(word_records or []):
+        if not isinstance(rec, dict):
+            rejected += 1
+            if len(reasons) < 10:
+                reasons.append(f"row_{idx}:not_dict")
+            continue
+        raw_conf = rec.get("confidence")
+        raw_corr = rec.get("correct")
+        if raw_conf is None or isinstance(raw_conf, bool):
+            rejected += 1
+            if len(reasons) < 10:
+                reasons.append(f"row_{idx}:invalid_confidence")
+            continue
+        try:
+            conf = float(raw_conf)
+        except (TypeError, ValueError):
+            rejected += 1
+            if len(reasons) < 10:
+                reasons.append(f"row_{idx}:non_numeric_confidence")
+            continue
+        if math.isnan(conf) or math.isinf(conf):
+            rejected += 1
+            if len(reasons) < 10:
+                reasons.append(f"row_{idx}:nan_or_inf_confidence")
+            continue
+        if isinstance(raw_corr, bool):
+            corr = 1.0 if raw_corr else 0.0
+        elif isinstance(raw_corr, int) and raw_corr in (0, 1):
+            corr = float(raw_corr)
+        else:
+            rejected += 1
+            if len(reasons) < 10:
+                reasons.append(f"row_{idx}:invalid_correct_type({type(raw_corr).__name__})")
+            continue
+        conf = max(0.0, min(1.0, conf))
+        cleaned.append((conf, corr))
+    return cleaned, rejected, reasons
+
+
+def compute_confidence_calibration(
+    word_records: Sequence[Dict[str, Any]],
+    num_bins: int = 5,
+    target_precision: float = 0.90,
+    min_support: int = 20,
+    eval_records: Optional[Sequence[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """
+    Ham HTR kelime güven puanlarının gerçek doğruluk oranıyla kalibrasyonunu (ECE, Brier) ölçer.
+    `correct` yalnızca açık bool veya 0/1 int kabul eder; geçersiz kayıtlar reddedilir ve sayılır.
+    `eval_records` verilirse eşik `word_records` üzerinde seçilir ve bağımsız `eval_records` üzerinde ölçülür.
+    """
+    cleaned, rejected_count, rejected_reasons = _clean_calibration_records(word_records)
+
+    if not cleaned:
+        return {
+            "checked": False,
+            "count": 0,
+            "rejected_invalid_count": rejected_count,
+            "rejected_reasons": rejected_reasons,
+            "reason": "no_valid_samples",
+            "bins": [],
+            "recommended_threshold": None,
+            "threshold_stats": None,
+        }
+
+    n = len(cleaned)
+    nb = max(2, int(num_bins))
+    bins_out: List[Dict[str, Any]] = []
+    ece = 0.0
+    brier = 0.0
+    for conf, corr in cleaned:
+        brier += (conf - corr) ** 2
+    brier /= n
+
+    for b in range(nb):
+        lo = b / nb
+        hi = (b + 1) / nb
+        if b == nb - 1:
+            subset = [(c, y) for c, y in cleaned if lo <= c <= hi]
+        else:
+            subset = [(c, y) for c, y in cleaned if lo <= c < hi]
+        if not subset:
+            bins_out.append(
+                {
+                    "bin_min": round(lo, 2),
+                    "bin_max": round(hi, 2),
+                    "count": 0,
+                    "avg_confidence": None,
+                    "empirical_accuracy": None,
+                    "empirical_error_rate": None,
+                }
+            )
+            continue
+        avg_c = sum(c for c, _ in subset) / len(subset)
+        acc = sum(y for _, y in subset) / len(subset)
+        ece += (len(subset) / n) * abs(acc - avg_c)
+        bins_out.append(
+            {
+                "bin_min": round(lo, 2),
+                "bin_max": round(hi, 2),
+                "count": len(subset),
+                "avg_confidence": round(avg_c, 4),
+                "empirical_accuracy": round(acc, 4),
+                "empirical_error_rate": round(1.0 - acc, 4),
+            }
+        )
+
+    recommended_threshold: Optional[float] = None
+    threshold_stats: Optional[Dict[str, Any]] = None
+    for step in range(10, 96, 5):
+        t = round(step / 100.0, 2)
+        above = [y for c, y in cleaned if c >= t]
+        if len(above) >= min_support and (sum(above) / len(above)) >= target_precision:
+            succ = int(sum(above))
+            ci_lo, ci_hi = _wilson_ci_95_pct(succ, len(above))
+            recommended_threshold = t
+            threshold_stats = {
+                "support": len(above),
+                "coverage_pct": round(100.0 * len(above) / n, 2),
+                "empirical_accuracy_pct": round(100.0 * succ / len(above), 2),
+                "ci95_low_pct": ci_lo,
+                "ci95_high_pct": ci_hi,
+            }
+            break
+
+    overall_acc = sum(y for _, y in cleaned) / n
+    mean_conf = sum(c for c, _ in cleaned) / n
+
+    out: Dict[str, Any] = {
+        "checked": True,
+        "count": n,
+        "rejected_invalid_count": rejected_count,
+        "rejected_reasons": rejected_reasons,
+        "ece": round(ece, 4),
+        "brier_score": round(brier, 4),
+        "overall_accuracy_pct": round(100.0 * overall_acc, 2),
+        "mean_confidence_pct": round(100.0 * mean_conf, 2),
+        "bins": bins_out,
+        "target_precision": float(target_precision),
+        "min_support": int(min_support),
+        "recommended_threshold": recommended_threshold,
+        "threshold_stats": threshold_stats,
+        "insufficient_sample_warning": (
+            f"Kalibrasyon için örnek sayısı yetersiz ({n} < 30); önerilen eşik güvenilir değildir."
+            if n < 30
+            else None
+        ),
+        "calibration_warning": (
+            "Ham HTR token olasılıkları kalibre edilmeden doğruluk olasılığı olarak kabul edilmemelidir."
+        ),
+    }
+
+    if eval_records is not None:
+        ev_clean, ev_rej, ev_reasons = _clean_calibration_records(eval_records)
+        if recommended_threshold is not None and ev_clean:
+            ev_above = [y for c, y in ev_clean if c >= recommended_threshold]
+            ev_succ = int(sum(ev_above))
+            ev_ci_lo, ev_ci_hi = _wilson_ci_95_pct(ev_succ, len(ev_above))
+            out["heldout_evaluation"] = {
+                "checked": True,
+                "count": len(ev_clean),
+                "rejected_invalid_count": ev_rej,
+                "rejected_reasons": ev_reasons,
+                "threshold": recommended_threshold,
+                "support": len(ev_above),
+                "coverage_pct": round(100.0 * len(ev_above) / len(ev_clean), 2),
+                "empirical_accuracy_pct": round(100.0 * ev_succ / len(ev_above), 2) if ev_above else None,
+                "ci95_low_pct": ev_ci_lo if ev_above else None,
+                "ci95_high_pct": ev_ci_hi if ev_above else None,
+            }
+        else:
+            out["heldout_evaluation"] = {
+                "checked": False,
+                "count": len(ev_clean),
+                "rejected_invalid_count": ev_rej,
+                "reason": "no_threshold_or_empty_eval",
+            }
+        out["same_split_optimism_warning"] = None
+    else:
+        out["heldout_evaluation"] = None
+        out["same_split_optimism_warning"] = (
+            "Eşik seçimi ve değerlendirme aynı örnek kümesinde yapılmıştır; "
+            "bağımsız test bölünmesiyle doğrulanmadan güvenilir kabul edilmemelidir."
+        )
+
+    return out
+
+
+_RE_ARABIC_HARAKAT = re.compile(r"[\u064b-\u065f\u0670\u0640]")
+
+
+def _normalize_arabic_script(text: str, relaxed: bool = True) -> str:
+    s = unicodedata.normalize("NFC", text or "")
+    if relaxed:
+        s = _RE_ARABIC_HARAKAT.sub("", s)
+        s = s.replace("ک", "ك").replace("ی", "ي").replace("ى", "ي").replace("ە", "ه")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def evaluate_latinization_stage(
+    ref_arabic: str,
+    ref_latin: str,
+    latinized_from_ref_arabic: str,
+) -> Dict[str, Any]:
+    """
+    Referans Arap/Osmanlı harfli metinden üretilen Latin çıktıyı doğrudan referans Latin ile
+    karşılaştırarak yalnızca Latinleştirme aşamasının hata oranını ayrı ölçer.
+    """
+    ar_ref = (ref_arabic or "").strip()
+    lat_ref = (ref_latin or "").strip()
+    lat_hyp = (latinized_from_ref_arabic or "").strip()
+    if not ar_ref or not lat_ref or not lat_hyp:
+        return {
+            "available": False,
+            "latinization_stage_relaxed_cer_pct": None,
+            "latinization_stage_relaxed_wer_pct": None,
+            "latinization_stage_strict_cer_pct": None,
+            "latinization_stage_strict_wer_pct": None,
+        }
+    pair = compute_pair_metrics(lat_ref, lat_hyp, resolve_guesses=False)
+    return {
+        "available": True,
+        "latinization_stage_relaxed_cer_pct": float(pair["relaxed"]["cer_pct"]),
+        "latinization_stage_relaxed_wer_pct": float(pair["relaxed"]["wer_pct"]),
+        "latinization_stage_strict_cer_pct": float(pair["strict"]["cer_pct"]),
+        "latinization_stage_strict_wer_pct": float(pair["strict"]["wer_pct"]),
+        "method_note": "Referans Arap harfli metinden üretilen Latin çıktının referans Latin'e karşı ölçümüdür.",
+    }
+
+
+def compute_two_stage_metrics(
+    ref_latin: str,
+    pred_latin: str,
+    ref_arabic: Optional[str] = None,
+    pred_arabic: Optional[str] = None,
+    latinized_from_ref_arabic: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Arap/Osmanlı harfli okuma ve Latin okuma metriklerini ayrı raporlar.
+    Farklı yazı sistemlerinin karakter uzunlukları farklı olduğundan aritmetik CER/WER farkı
+    hata kaynağı olarak hesaplanmaz; Latinleştirme aşaması için `latinized_from_ref_arabic` gerekir.
+    """
+    latin_res = compute_pair_metrics(ref_latin, pred_latin, resolve_guesses=False)
+    latin_rel_cer = float(latin_res["relaxed"]["cer_pct"])
+    latin_rel_wer = float(latin_res["relaxed"]["wer_pct"])
+    latin_st_cer = float(latin_res["strict"]["cer_pct"])
+    latin_st_wer = float(latin_res["strict"]["wer_pct"])
+
+    stage_note = (
+        "Arap harfli ve Latin CER/WER farklı alfabe uzunluklarına sahip olduğundan "
+        "aritmetik farkları hata kaynağı olarak kullanılmaz."
+    )
+    lat_stage = evaluate_latinization_stage(
+        ref_arabic or "", ref_latin or "", latinized_from_ref_arabic or ""
+    )
+
+    ar_ref = (ref_arabic or "").strip()
+    ar_pred = (pred_arabic or "").strip()
+    if not ar_ref or not ar_pred:
+        return {
+            "two_stage_available": False,
+            "latin_relaxed_cer_pct": latin_rel_cer,
+            "latin_relaxed_wer_pct": latin_rel_wer,
+            "latin_strict_cer_pct": latin_st_cer,
+            "latin_strict_wer_pct": latin_st_wer,
+            "arabic_relaxed_cer_pct": None,
+            "arabic_relaxed_wer_pct": None,
+            "arabic_strict_cer_pct": None,
+            "arabic_strict_wer_pct": None,
+            "stage_comparison_note": stage_note,
+            "latinization_stage": lat_stage,
+        }
+
+    ar_ref_rel = _normalize_arabic_script(ar_ref, relaxed=True)
+    ar_pred_rel = _normalize_arabic_script(ar_pred, relaxed=True)
+    ar_rel_c = edit_ops(list(ar_ref_rel), list(ar_pred_rel))
+    ar_rel_w = edit_ops(ar_ref_rel.split(), ar_pred_rel.split())
+    ar_rel_cer = round(100.0 * ar_rel_c["distance"] / max(1, ar_rel_c["ref_len"]), 2)
+    ar_rel_wer = round(100.0 * ar_rel_w["distance"] / max(1, ar_rel_w["ref_len"]), 2)
+
+    ar_ref_st = _normalize_arabic_script(ar_ref, relaxed=False)
+    ar_pred_st = _normalize_arabic_script(ar_pred, relaxed=False)
+    ar_st_c = edit_ops(list(ar_ref_st), list(ar_pred_st))
+    ar_st_w = edit_ops(ar_ref_st.split(), ar_pred_st.split())
+    ar_st_cer = round(100.0 * ar_st_c["distance"] / max(1, ar_st_c["ref_len"]), 2)
+    ar_st_wer = round(100.0 * ar_st_w["distance"] / max(1, ar_st_w["ref_len"]), 2)
+
+    return {
+        "two_stage_available": True,
+        "latin_relaxed_cer_pct": latin_rel_cer,
+        "latin_relaxed_wer_pct": latin_rel_wer,
+        "latin_strict_cer_pct": latin_st_cer,
+        "latin_strict_wer_pct": latin_st_wer,
+        "arabic_relaxed_cer_pct": ar_rel_cer,
+        "arabic_relaxed_wer_pct": ar_rel_wer,
+        "arabic_strict_cer_pct": ar_st_cer,
+        "arabic_strict_wer_pct": ar_st_wer,
+        "stage_comparison_note": stage_note,
+        "latinization_stage": lat_stage,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Osmanlıca Uzmanı Ortak CER/WER Değerlendirme Motoru")
     parser.add_argument("--gold", type=Path, help="Altın referans JSONL")

@@ -67,18 +67,32 @@ def _load_osmanlica_core():
 
 def _public_resolve_db_path() -> str:
     from pathlib import Path as _Path
+    if os.environ.get("OSMANLICA_PROFILE", "").strip() == "public_local" or os.environ.get("OSMANLICA_PUBLIC_ONLY", "").strip() in ("1", "true", "yes"):
+        _core = _load_osmanlica_core()
+        return str(_core.resolve_kb_path(profile="public_local", base_dir=_Path(__file__).resolve().parent))
+    env_p = os.environ.get("OSMANLICA_DB_PATH", "").strip()
+    if env_p and _Path(env_p).expanduser().is_file():
+        return str(_Path(env_p).expanduser().resolve())
+    root_kb = _Path(__file__).resolve().parent.parent.parent / "osmanlica_public_kb.db"
+    if root_kb.is_file():
+        return str(root_kb.resolve())
     _core = _load_osmanlica_core()
     return str(_core.resolve_kb_path(profile="public_local", base_dir=_Path(__file__).resolve().parent))
 
 
 def _public_open_kb_readonly(db_path: str = None):
     from pathlib import Path as _Path
-    _core = _load_osmanlica_core()
-    return _core.open_kb_readonly(
-        profile="public_local",
-        base_dir=_Path(__file__).resolve().parent,
-        env_db_path=db_path or None,
-    )
+    if os.environ.get("OSMANLICA_PROFILE", "").strip() == "public_local" or os.environ.get("OSMANLICA_PUBLIC_ONLY", "").strip() in ("1", "true", "yes"):
+        _core = _load_osmanlica_core()
+        return _core.open_kb_readonly(
+            profile="public_local",
+            base_dir=_Path(__file__).resolve().parent,
+            env_db_path=db_path or None,
+        )
+    target = db_path or _public_resolve_db_path()
+    conn = sqlite3.connect(f"file:{target}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    return conn
 
 import sys
 from pathlib import Path
@@ -634,6 +648,62 @@ def verify_transcription(text: str, hicri_yil: int = 0, db_path: Optional[str] =
     }
 
 
+_SENSITIVE_WORD_TOKENS = {
+    "muharrem", "safer", "rebiulevvel", "rebiulahir", "cemaziyelevvel", "cemaziyelula",
+    "cemaziyelahir", "cemaziyelahire", "receb", "recep", "saban", "ramazan", "sevval",
+    "zilkade", "zilhicce", "kanunuevvel", "kanunusani", "subat", "mart", "nisan", "mayis",
+    "haziran", "temmuz", "agustos", "eylul", "tesrinievvel", "tesrinisani",
+    "kurus", "gurus", "para", "akce", "kese", "lira", "dirhem", "kiyye", "okka", "kile", "donum", "arsin",
+    "pasa", "efendi", "bey", "aga", "han", "kazasi", "vilayeti", "sancagi", "nahiyesi", "karyesi", "mahallesi",
+    "قروش", "غروش", "آقچه", "اقچه", "كيسه", "کیسه", "ليرا", "درهم", "پاشا", "افندي", "بك", "بگ", "آغا", "اغا",
+    "سنه", "في", "محرم", "صفر", "رجب", "شعبان", "رمضان", "شوال", "قضاسي", "ولايتي", "سنجاغي", "قريه", "محله",
+}
+
+_SENSITIVE_NAME_PLACE_LATIN = {
+    "ahmed", "ahmet", "mehmed", "mehmet", "mustafa", "osman", "ali", "hasan", "huseyin",
+    "ibrahim", "suleyman", "mahmud", "selim", "murad", "ismail", "yusuf", "omer", "bekir",
+    "salih", "halil", "istanbul", "erzurum", "izmir", "selanik", "bursa", "edirne", "konya",
+    "halep", "sam", "bagdad", "misir", "trabzon", "ankara", "sivas", "diyarbakir",
+}
+
+_SENSITIVE_NAME_PLACE_ARABIC = {
+    "احمد", "محمد", "مصطفى", "مصطفي", "عثمان", "على", "علي", "حسن", "حسين",
+    "ابراهيم", "سليمان", "محمود", "سليم", "مراد", "اسماعيل", "يوسف", "عمر",
+    "استانبول", "ارضروم", "ازمير", "سلانيك", "بروسه", "ادرنه", "قونيه",
+    "حلب", "شام", "بغداد", "مصر", "طربزون", "انقره", "سيواس",
+}
+
+_TR_SUFFIX_RE = re.compile(r"^(.*?)(?:dan|den|tan|ten|nda|nde|da|de|ta|te|nin|nin|nun|in|un|ya|ye|na|ne|a|e|i|u)?$")
+
+
+def _is_sensitive_entity_token(tok_text: str, is_first_token: bool = False) -> bool:
+    t = (tok_text or "").strip()
+    if not t:
+        return False
+    if any(ch.isdigit() or ("\u0660" <= ch <= "\u0669") or ("\u06f0" <= ch <= "\u06f9") for ch in t):
+        return True
+    cleaned_edge = re.sub(r'^["“”(\[]+|["“”.,;:!?)\]]+$', "", t)
+    # Kesme işaretli özel isim çekimleri (ör. İstanbul'da, Ahmed'in)
+    stem_raw = re.split(r"[‘’']", cleaned_edge, maxsplit=1)[0]
+    if ("'" in cleaned_edge or "’" in cleaned_edge) and stem_raw and stem_raw[0].isupper():
+        return True
+    # Cümle başı dışındaki büyük harfle başlayan Latin kelimeler (muhtemel özel ad)
+    if (not is_first_token) and stem_raw and stem_raw[0].isalpha() and stem_raw[0].isupper():
+        return True
+
+    low = stem_raw.replace("I", "ı").replace("İ", "i").lower()
+    low = low.translate(str.maketrans("âîûçğışöü", "aiucgisou"))
+    low = re.sub(r"[‘’'`\".,;:!?()\[\]{}]", "", low)
+    if low in _SENSITIVE_WORD_TOKENS or low in _SENSITIVE_NAME_PLACE_LATIN or low in _SENSITIVE_NAME_PLACE_ARABIC:
+        return True
+    # Bitişik hal eki kontrolü (ör. İstanbulda, Ahmede)
+    for stem in _SENSITIVE_NAME_PLACE_LATIN:
+        if low.startswith(stem) and len(low) <= len(stem) + 4:
+            if low[len(stem):] in ("", "da", "de", "ta", "te", "dan", "den", "tan", "ten", "a", "e", "i", "u", "in", "un", "nin", "nun", "ya", "ye", "na", "ne"):
+                return True
+    return False
+
+
 def gate_ocr_prior(
     token_entries: List[Dict[str, Any]],
     threshold: float = 0.65,
@@ -641,21 +711,48 @@ def gate_ocr_prior(
     belge_turu: Optional[str] = None,
     fon_kodu: Optional[str] = None,
     max_candidates: int = 5,
+    gorsel_kesit_yolu: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """OCR-Prior Recoverability Principle güven kapısı."""
+    """OCR-Prior Recoverability Principle güven kapısı (v2.0 sözleşmesi)."""
     import rasm_ara
 
     gated_tokens: List[Dict[str, Any]] = []
-    anchor_count = gated_count = 0
+    anchor_count = gated_count = sensitive_count = 0
     for idx, entry in enumerate(token_entries or []):
         tok_text = str(entry.get("text") or entry.get("token") or "").strip()
         conf = float(entry.get("confidence", entry.get("prob", 0.0)) or 0.0)
         prev_txt = str(token_entries[idx - 1].get("text") or "").strip() if idx > 0 else None
         next_txt = str(token_entries[idx + 1].get("text") or "").strip() if idx + 1 < len(token_entries) else None
-        if conf >= threshold and tok_text:
+        is_sensitive = _is_sensitive_entity_token(tok_text, is_first_token=(idx == 0))
+
+        if conf >= threshold and tok_text and not is_sensitive:
             anchor_count += 1
-            gated_tokens.append({"index": idx, "status": "anchor", "locked_text": tok_text, "confidence": round(conf, 4), "needs_zoom": False, "rasm_candidates": []})
+            gated_tokens.append({
+                "index": idx,
+                "status": "anchor",
+                "etiket": "yuksek_htr_olasiligi_kalibresiz",
+                "locked_text": tok_text,
+                "confidence": round(conf, 4),
+                "needs_zoom": False,
+                "hassas_varlik": False,
+                "rasm_candidates": [],
+                "kanit_katmani": {
+                    "ham_htr_ciktisi": {
+                        "ham_htr": tok_text,
+                        "ham_olasilik": round(conf, 4),
+                        "kalibre_edildi": False,
+                        "insan_dogrulamasi_degildir": True,
+                    },
+                    "gorsel_kesit_yolu": gorsel_kesit_yolu or None,
+                    "metinsel_destek": {
+                        "adaylar": [],
+                        "sozluk_onayi_gorsel_kanit_degildir": True,
+                    },
+                },
+            })
         else:
+            if is_sensitive and conf >= threshold and tok_text:
+                sensitive_count += 1
             gated_count += 1
             cands: List[str] = []
             if tok_text:
@@ -669,14 +766,57 @@ def gate_ocr_prior(
                     cands = [r["kelime_latin"] for r in (res.get("sonuclar") or [])[:max_candidates]]
                 except Exception:
                     cands = []
+            status = "sensitive_entity_review" if (is_sensitive and conf >= threshold and tok_text) else "uncertain_gated"
+            etiket = "hassas_varlik_uzman_onayi_gerekli" if status == "sensitive_entity_review" else "dusuk_htr_olasiligi_inceleme"
             gated_tokens.append({
-                "index": idx, "status": "uncertain_gated", "raw_suppressed": tok_text, "locked_text": None,
-                "confidence": round(conf, 4), "needs_zoom": True, "rasm_candidates": cands,
+                "index": idx,
+                "status": status,
+                "etiket": etiket,
+                "raw_suppressed": tok_text,
+                "locked_text": None,
+                "confidence": round(conf, 4),
+                "needs_zoom": True,
+                "hassas_varlik": bool(is_sensitive),
+                "rasm_candidates": cands,
                 "lugatim_url": lugatim_url(cands[0]) if cands else (lugatim_url(tok_text) if tok_text else ""),
+                "kanit_katmani": {
+                    "ham_htr_ciktisi": {
+                        "ham_htr": tok_text,
+                        "ham_olasilik": round(conf, 4),
+                        "kalibre_edildi": False,
+                        "insan_dogrulamasi_degildir": True,
+                    },
+                    "gorsel_kesit_yolu": gorsel_kesit_yolu or None,
+                    "metinsel_destek": {
+                        "adaylar": cands,
+                        "sozluk_onayi_gorsel_kanit_degildir": True,
+                    },
+                },
             })
     return {
-        "threshold": round(float(threshold), 3), "hat_turu": hat_turu, "total_tokens": len(gated_tokens),
-        "anchor_count": anchor_count, "gated_count": gated_count, "needs_zoom_any": gated_count > 0, "tokens": gated_tokens,
+        "schema_version": "2.0",
+        "legacy_compat_notice": (
+            "status='anchor' ve locked_text yalnızca geriye uyumluluk içindir; "
+            "kalibre edilmiş doğruluk veya uzman onayı anlamına gelmez."
+        ),
+        "threshold": round(float(threshold), 3),
+        "hat_turu": hat_turu,
+        "total_tokens": len(gated_tokens),
+        "anchor_count": anchor_count,
+        "gated_count": gated_count,
+        "sensitive_review_count": sensitive_count,
+        "needs_zoom_any": gated_count > 0,
+        "kalibre_edildi": False,
+        "hassas_varlik_kapsam_notu": (
+            "Hassas varlık kapısı sayı/tarih/miktar ve sınırlı ad/yer kurallarına dayalıdır; "
+            "listelenmeyen kişi/yer adlarını garantili yakalamaz; özel ad, tarih ve miktarlar "
+            "her zaman uzman incelemesi gerektirir."
+        ),
+        "kalibrasyon_uyarisi": (
+            "Ham HTR token olasılıkları kalibre edilmemiştir; 'anchor' etiketi kesin doğruluk değil, "
+            "yalnızca eşik üstü ham HTR çıktısı anlamına gelir."
+        ),
+        "tokens": gated_tokens,
     }
 
 
