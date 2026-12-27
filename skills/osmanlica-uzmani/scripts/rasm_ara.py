@@ -225,7 +225,7 @@ def build_bracket_rasm_glob(query_str: str) -> str:
 def normalize_tr(text: str) -> str:
     if not text:
         return ""
-    text = text.strip().lower().replace("\u0331", "").replace("\u0323", "")
+    text = text.strip().replace("\u0331", "").replace("\u0323", "").replace("\u0307", "")
     tr_map = str.maketrans({
         "â": "a", "î": "i", "û": "u", "ê": "e", "ô": "o",
         "Â": "a", "Î": "i", "Û": "u", "İ": "i", "I": "ı",
@@ -234,7 +234,7 @@ def normalize_tr(text: str) -> str:
         "ḍ": "d", "ż": "z", "ṭ": "t", "ẓ": "z", "ẕ": "z",
         "ñ": "n"
     })
-    return text.translate(tr_map)
+    return text.translate(tr_map).lower().replace("\u0307", "")
 
 
 def find_db() -> str:

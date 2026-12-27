@@ -25,14 +25,14 @@ DB_PATH = str(_resolve_kb_path(profile="public_local", base_dir=Path(__file__).r
 def normalize_tr(text: str) -> str:
     if not text:
         return ""
-    text = text.strip().lower()
+    text = text.strip().replace("\u0307", "")
     tr_map = str.maketrans({
         "â": "a", "î": "i", "û": "u", "ê": "e", "ô": "o",
         "Â": "a", "Î": "i", "Û": "u", "İ": "i", "I": "ı",
         "‘": "", "’": "", "'": "", "ʻ": "", "ʼ": "", "`": "",
         "-": " ", "_": " "
     })
-    text = text.translate(tr_map)
+    text = text.translate(tr_map).lower().replace("\u0307", "")
     return re.sub(r"\s+", " ", text).strip()
 
 

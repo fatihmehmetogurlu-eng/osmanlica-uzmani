@@ -447,6 +447,7 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
     expected_set = set(range(1, total_lines + 1))
     missing_lines = sorted(expected_set - seen_lines)
     all_seen = total_lines > 0 and len(missing_lines) == 0
+    hat_card = _load_hat_atlasi_card(hat_turu)
     return {
         "durum": "HAZIR",
         "sayfa": sayfa,
@@ -459,6 +460,7 @@ def tool_satir_bol(args: Dict[str, Any]) -> Any:
         "kesit_formati": res.get("kesit_formati", "png"),
         "sayfa_damga_bolgeleri": res.get("sayfa_damga_bolgeleri", []),
         "qc_ozeti": res.get("qc_ozeti"),
+        **({"hat_atlasi_hatirlatma": hat_card} if hat_card else {}),
         "satir_sayisi": total_lines,
         "inline_gorsel_sayisi": len(mcp_images),
         "gosterilen_satirlar": shown_line_nos,
