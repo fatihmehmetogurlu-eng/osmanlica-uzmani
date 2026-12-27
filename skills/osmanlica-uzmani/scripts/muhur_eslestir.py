@@ -79,17 +79,39 @@ def _compute_neural_seal_embedding(img: Image.Image, backend: str) -> Optional[L
     )
     local_only = os.environ.get("OSMANLICA_HF_OFFLINE", "").strip().lower() in ("1", "true", "yes")
     try:
-        proc = AutoImageProcessor.from_pretrained(model_id, local_files_only=local_only)
+        import torchvision.transforms.functional as _tvf  # noqa: F401
+    except Exception:
+        pass
+    try:
         mdl = AutoModel.from_pretrained(model_id, local_files_only=local_only)
         mdl.eval()
-        inputs = proc(images=img.convert("RGB"), return_tensors="pt")
-        with torch.inference_mode():
-            out = mdl(**inputs)
-        pooler = getattr(out, "pooler_output", None)
-        if pooler is not None and pooler.ndim == 2:
-            feat = pooler[0].float().cpu().numpy()
+        is_dinov3 = backend == "seal" or getattr(mdl.config, "model_type", "") == "dinov3_vit"
+        if is_dinov3:
+            # Exact TÜYEK recipe (enesyila/ottoman-seal-embeddings notebook.ipynb):
+            # 672x896 bicubic resize, ImageNet norm, concat([CLS, mean(patches)]) skipping register tokens.
+            rgb = img.convert("RGB").resize((672, 896), Image.Resampling.BICUBIC)
+            arr = np.asarray(rgb, dtype=np.float32) / 255.0
+            mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+            std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+            arr = (arr - mean) / std
+            pixel_values = torch.from_numpy(arr.transpose(2, 0, 1)).unsqueeze(0)
+            with torch.inference_mode():
+                out = mdl(pixel_values=pixel_values)
+            hs = out.last_hidden_state
+            n_reg = int(getattr(mdl.config, "num_register_tokens", 4) or 0)
+            cls_tok = hs[:, 0, :]
+            patch_mean = hs[:, 1 + n_reg :, :].mean(dim=1)
+            feat = torch.cat([cls_tok, patch_mean], dim=-1)[0].float().cpu().numpy()
         else:
-            feat = out.last_hidden_state[:, 0, :].squeeze(0).float().cpu().numpy()
+            proc = AutoImageProcessor.from_pretrained(model_id, local_files_only=local_only)
+            inputs = proc(images=img.convert("RGB"), return_tensors="pt")
+            with torch.inference_mode():
+                out = mdl(**inputs)
+            pooler = getattr(out, "pooler_output", None)
+            if pooler is not None and pooler.ndim == 2:
+                feat = pooler[0].float().cpu().numpy()
+            else:
+                feat = out.last_hidden_state[:, 0, :].squeeze(0).float().cpu().numpy()
         norm = float(np.linalg.norm(feat)) or 1.0
         return [round(float(x / norm), 5) for x in feat.tolist()]
     except Exception:

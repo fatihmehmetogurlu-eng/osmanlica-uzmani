@@ -27,7 +27,33 @@ DEFAULT_AZRA_MODEL = "OttomanNLP/Azra-1-Mini-0.8b"
 DEFAULT_AZRA_REVISION = "7c1c429e9f3d3bad1d59b6ef802264f694b171be"
 DEFAULT_AZRA_PROMPT = "Görseldeki Osmanlıca metni transkribe et:"
 DEFAULT_CHURRO_MODEL = "stanford-oval/churro-3B"
-DEFAULT_CHURRO_PROMPT = "Transcribe this historical document image accurately in its original script:"
+DEFAULT_CHURRO_PROMPT = (
+    "Transcribe ONLY the Ottoman Turkish (Arabic script) text visible in this image. "
+    "Output raw transcription text only with no English explanation, translation, or XML tags."
+)
+
+
+def _clean_churro_text(raw: str) -> str:
+    """CHURRO-3B çıktısındaki İngilizce sohbet ön/son-eklerini ve stray XML/boş etiketleri temizler."""
+    s = (raw or "").strip()
+    if not s:
+        return ""
+    s = re.sub(r"</?(?:NoScript|Figure|Caption|Line|Paragraph|TextBlock|Page)\s*>", " ", s, flags=re.IGNORECASE)
+    s = re.sub(r"(?:<>\s*)+|(?:</>\s*)+", " ", s)
+    lines = [ln.strip() for ln in s.splitlines() if ln.strip()]
+    ar_lines: List[str] = []
+    for ln in lines:
+        if re.match(r"^(?:the\s+(?:provided\s+)?text|here\s+is|this\s+translates|please\s+note|note\s*:)", ln, flags=re.IGNORECASE):
+            # Satır içinde tırnaklanmış Arapça ifade varsa koru
+            quoted = re.findall(r'["“]([^"”]*[\u0600-\u06FF][^"”]*)["”]', ln)
+            if quoted:
+                ar_lines.extend(q.strip() for q in quoted if q.strip())
+            continue
+        if re.search(r"[\u0600-\u06FF]", ln):
+            ar_lines.append(ln)
+    if ar_lines:
+        return re.sub(r"\s+", " ", " ".join(ar_lines)).strip()
+    return re.sub(r"\s+", " ", s).strip()
 
 
 def align_token_probs_to_words(
@@ -565,6 +591,7 @@ def run_churro(
     device, dtype = _select_torch_device_and_dtype(device_arg)
     t0 = time.perf_counter()
 
+    t_load0 = time.perf_counter()
     processor = AutoProcessor.from_pretrained(eff_model, local_files_only=local_only, trust_remote_code=trust_rc)
     model = AutoModelForImageTextToText.from_pretrained(
         eff_model,
@@ -573,6 +600,9 @@ def run_churro(
         trust_remote_code=trust_rc,
     ).to(device)
     model.eval()
+    if device == "mps":
+        torch.mps.synchronize()
+    load_sec = time.perf_counter() - t_load0
 
     results: List[Dict[str, Any]] = []
     for p in image_paths:
@@ -590,10 +620,20 @@ def run_churro(
         prompt_text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
         inputs = processor(text=[prompt_text], images=[im], return_tensors="pt").to(device)
         with torch.inference_mode():
-            gen = model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False, return_dict_in_generate=True, output_scores=True)
+            gen = model.generate(
+                **inputs,
+                max_new_tokens=max_new_tokens,
+                do_sample=False,
+                repetition_penalty=1.12,
+                return_dict_in_generate=True,
+                output_scores=True,
+            )
+        if device == "mps":
+            torch.mps.synchronize()
         in_len = inputs["input_ids"].shape[1]
         out_ids = gen.sequences[0][in_len:]
-        text = processor.tokenizer.decode(out_ids, skip_special_tokens=True).strip()
+        raw_text = processor.tokenizer.decode(out_ids, skip_special_tokens=True).strip()
+        text = _clean_churro_text(raw_text)
         tok_texts = [processor.tokenizer.decode([tid], skip_special_tokens=True) for tid in out_ids.tolist()]
         tok_probs: List[float] = []
         if getattr(gen, "scores", None):
@@ -603,19 +643,28 @@ def run_churro(
                 pr = torch.softmax(sc[0].float(), dim=-1)[int(out_ids[step_idx])].item()
                 tok_probs.append(float(pr))
         words = align_token_probs_to_words(tok_texts, tok_probs)
+        elapsed = round(time.perf_counter() - ti, 3)
         results.append({
+            "dosya": p.name,
+            "ham_metin": text,
+            "token_entries": words,
+            "seconds": elapsed,
             "image": str(p),
             "text": text,
             "tokens": words,
-            "elapsed_sec": round(time.perf_counter() - ti, 3),
+            "elapsed_sec": elapsed,
         })
 
+    total_sec = time.perf_counter() - t0
     return {
         "durum": "ok",
         "backend": "churro",
         "model": eff_model,
         "device": device,
-        "elapsed_sec": round(time.perf_counter() - t0, 3),
+        "dtype": str(dtype),
+        "load_seconds": round(load_sec, 2),
+        "elapsed_sec": round(total_sec, 3),
+        "results": results,
         "sonuclar": results,
     }
 

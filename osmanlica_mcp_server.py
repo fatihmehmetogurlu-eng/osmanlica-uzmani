@@ -2,7 +2,7 @@
 """
 Osmanlıca Uzmanı — Sıfır Bağımlılıklı Stdio MCP Sunucusu (JSON-RPC 2.0)
 
-Gemini CLI, Claude Desktop ve diğer MCP istemcileri için 8 yerel Osmanlıca aracı sunar.
+Gemini CLI, Claude Desktop ve diğer MCP istemcileri için 17 yerel Osmanlıca aracı sunar.
 Yalnızca Python 3 standart kütüphanesi kullanır.
 """
 import base64
@@ -28,13 +28,18 @@ def _resolve_db_path() -> Optional[Path]:
         p = resolve_kb_path(profile="public_local", base_dir=SCRIPT_DIR)
         return p if p.is_file() else None
     env_p = os.environ.get("OSMANLICA_DB_PATH", "").strip()
+    env_home = os.environ.get("OSMANLICA_HOME", "").strip()
     candidates: List[Path] = []
     if env_p:
         candidates.append(Path(env_p).expanduser())
+    if env_home:
+        h = Path(env_home).expanduser()
+        candidates.extend([h / "osmanlica_kb.db", h / "osmanlica_public_kb.db"])
     candidates.extend([
         SCRIPT_DIR / "osmanlica_kb.db",
+        SCRIPT_DIR / "osmanlica_public_kb.db",
         SCRIPT_DIR.parent.parent.parent / "data" / "osmanlica_kb.db",
-        Path("/Users/fmo/antigravity/Osmanlıca/osmanlica_kb.db"),
+        Path.home() / ".osmanlica-uzmani" / "osmanlica_public_kb.db",
     ])
     for c in candidates:
         if c.is_file():

@@ -261,30 +261,103 @@ def run_neural_subprocess(
     return {"durum": "backend_hatasi", "task": task, "error": f"JSON çıktı ayrıştırılamadı: {proc.stdout[-300:]}"}
 
 
+def _detect_peft_adapter(model_id: str, local_only: bool = False) -> Optional[Dict[str, Any]]:
+    """Yerel dizin veya HF deposunun PEFT LoRA adaptörü olup olmadığını tespit eder."""
+    p = Path(model_id).expanduser()
+    local_cfg = p / "adapter_config.json"
+    if local_cfg.is_file():
+        try:
+            return json.loads(local_cfg.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+    try:
+        from peft import PeftConfig
+        cfg = PeftConfig.from_pretrained(model_id, local_files_only=local_only)
+        base_name = getattr(cfg, "base_model_name_or_path", None)
+        auto_map = getattr(cfg, "auto_mapping", None)
+        if base_name:
+            return {
+                "base_model_name_or_path": base_name,
+                "auto_mapping": auto_map if isinstance(auto_map, dict) else {},
+            }
+    except Exception:
+        return None
+    return None
+
+
 def run_translit(arabic_text: str, model_id: Optional[str] = None, max_new_tokens: int = 256) -> Dict[str, Any]:
     """
     İki aşamalı okuma için isteğe bağlı Osmanlıca Arap harfli -> akademik Latin transliterasyon
-    modeli (varsayılan: enesyila/Ota-Translit-Qwen3.5-4B). Ticari olmayan akademik kullanım.
+    modeli (varsayılan: enesyila/Ota-Translit-Qwen3.5-4B — PEFT LoRA adaptörü). Ticari olmayan akademik kullanım.
     """
     src = (arabic_text or "").strip()
     if not src:
         return {"durum": "hata", "task": "translit", "error": "Boş metin translitere edilemez."}
 
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    import transformers
+    from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
     import torch
 
     eff_model = (model_id or os.environ.get("OSMANLICA_TRANSLIT_MODEL", "") or DEFAULT_TRANSLIT_MODEL).strip()
     local_only = os.environ.get("OSMANLICA_HF_OFFLINE", "").strip().lower() in ("1", "true", "yes")
     trust_rc = os.environ.get("OSMANLICA_TRUST_REMOTE_CODE", "").strip().lower() in ("1", "true", "yes")
-
-    tok = AutoTokenizer.from_pretrained(eff_model, local_files_only=local_only, trust_remote_code=trust_rc)
-    mdl = AutoModelForCausalLM.from_pretrained(
-        eff_model,
-        local_files_only=local_only,
-        trust_remote_code=trust_rc,
-        dtype=torch.bfloat16 if (torch.cuda.is_available() or (hasattr(torch.backends, "mps") and torch.backends.mps.is_available())) else torch.float32,
-    )
+    use_bf16 = torch.cuda.is_available() or (hasattr(torch.backends, "mps") and torch.backends.mps.is_available())
+    dtype = torch.bfloat16 if use_bf16 else torch.float32
     device = "cuda" if torch.cuda.is_available() else ("mps" if (hasattr(torch.backends, "mps") and torch.backends.mps.is_available()) else "cpu")
+
+    adapter_cfg = _detect_peft_adapter(eff_model, local_only=local_only)
+    base_model_id: Optional[str] = None
+
+    if adapter_cfg is not None:
+        from peft import PeftModel
+
+        base_model_id = (
+            os.environ.get("OSMANLICA_TRANSLIT_BASE_MODEL", "").strip()
+            or str(adapter_cfg.get("base_model_name_or_path") or "").strip()
+        )
+        if not base_model_id:
+            return {"durum": "hata", "task": "translit", "error": f"PEFT adaptörü için base_model_name_or_path bulunamadı: {eff_model}"}
+
+        auto_map = adapter_cfg.get("auto_mapping") or {}
+        base_cls_name = str(auto_map.get("base_model_class") or "")
+        is_qwen35 = base_cls_name == "Qwen3_5ForConditionalGeneration"
+        if not is_qwen35:
+            try:
+                bcfg = AutoConfig.from_pretrained(base_model_id, local_files_only=local_only, trust_remote_code=trust_rc)
+                if getattr(bcfg, "model_type", "") == "qwen3_5":
+                    is_qwen35 = True
+            except Exception:
+                pass
+
+        try:
+            tok = AutoTokenizer.from_pretrained(eff_model, local_files_only=local_only, trust_remote_code=trust_rc)
+        except Exception:
+            tok = AutoTokenizer.from_pretrained(base_model_id, local_files_only=local_only, trust_remote_code=trust_rc)
+
+        if is_qwen35 and hasattr(transformers, "Qwen3_5ForConditionalGeneration"):
+            base_mdl = transformers.Qwen3_5ForConditionalGeneration.from_pretrained(
+                base_model_id,
+                local_files_only=local_only,
+                trust_remote_code=trust_rc,
+                dtype=dtype,
+            )
+        else:
+            base_mdl = AutoModelForCausalLM.from_pretrained(
+                base_model_id,
+                local_files_only=local_only,
+                trust_remote_code=trust_rc,
+                dtype=dtype,
+            )
+        mdl = PeftModel.from_pretrained(base_mdl, eff_model, local_files_only=local_only)
+    else:
+        tok = AutoTokenizer.from_pretrained(eff_model, local_files_only=local_only, trust_remote_code=trust_rc)
+        mdl = AutoModelForCausalLM.from_pretrained(
+            eff_model,
+            local_files_only=local_only,
+            trust_remote_code=trust_rc,
+            dtype=dtype,
+        )
+
     mdl = mdl.to(device)
     mdl.eval()
 
@@ -294,7 +367,7 @@ def run_translit(arabic_text: str, model_id: Optional[str] = None, max_new_token
         out = mdl.generate(**inp, max_new_tokens=max_new_tokens, do_sample=False)
     gen_ids = out[0][inp["input_ids"].shape[1]:]
     latin = tok.decode(gen_ids, skip_special_tokens=True).strip()
-    return {
+    result: Dict[str, Any] = {
         "durum": "ok",
         "task": "translit",
         "model": eff_model,
@@ -302,6 +375,9 @@ def run_translit(arabic_text: str, model_id: Optional[str] = None, max_new_token
         "transliterasyon": latin,
         "gorsel_dogrulama_gerekli": True,
     }
+    if base_model_id:
+        result["base_model"] = base_model_id
+    return result
 
 
 def main() -> int:

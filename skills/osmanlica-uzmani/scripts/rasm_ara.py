@@ -27,57 +27,6 @@ import os
 import re
 import sqlite3
 
-def _load_osmanlica_core():
-    import json as _json
-    import os as _os
-    import sys as _sys
-    from pathlib import Path as _Path
-    _here = _Path(__file__).resolve().parent
-    _search_roots = []
-    _env_home = _os.environ.get("OSMANLICA_HOME", "").strip()
-    if _env_home:
-        _search_roots.append(_Path(_env_home).expanduser().resolve())
-    _cur = _here
-    for _ in range(5):
-        _marker = _cur / ".osmanlica_public_managed.json"
-        if _marker.is_file():
-            try:
-                _mdata = _json.loads(_marker.read_text(encoding="utf-8"))
-                _ih = _mdata.get("install_home")
-                if isinstance(_ih, str) and _ih.strip():
-                    _search_roots.append(_Path(_ih).expanduser().resolve())
-            except Exception:
-                pass
-        _search_roots.append(_cur)
-        if _cur.parent == _cur:
-            break
-        _cur = _cur.parent
-    _search_roots.append((_Path.home() / ".osmanlica-uzmani").resolve())
-    for _r in _search_roots:
-        if (_r / "osmanlica_core.py").is_file():
-            _rs = str(_r)
-            if _rs not in _sys.path:
-                _sys.path.insert(0, _rs)
-            break
-    import osmanlica_core as _core
-    return _core
-
-
-def _public_resolve_db_path() -> str:
-    from pathlib import Path as _Path
-    _core = _load_osmanlica_core()
-    return str(_core.resolve_kb_path(profile="public_local", base_dir=_Path(__file__).resolve().parent))
-
-
-def _public_open_kb_readonly(db_path: str = None):
-    from pathlib import Path as _Path
-    _core = _load_osmanlica_core()
-    return _core.open_kb_readonly(
-        profile="public_local",
-        base_dir=_Path(__file__).resolve().parent,
-        env_db_path=db_path or None,
-    )
-
 
 def _load_osmanlica_core():
     import json as _json

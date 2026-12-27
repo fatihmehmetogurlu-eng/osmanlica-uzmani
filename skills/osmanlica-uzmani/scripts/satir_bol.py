@@ -464,9 +464,58 @@ def _detect_lines_yolo(pil_img, model_path=None):
     r0 = results[0]
     parsed = []
     boxes = getattr(r0, "boxes", None)
-    if boxes is not None and getattr(boxes, "xyxy", None) is not None:
-        for xyxy in boxes.xyxy.tolist():
-            x0, y0, x1, y1 = [int(round(v)) for v in xyxy[:4]]
+    masks = getattr(r0, "masks", None)
+    masks_xy = getattr(masks, "xy", None) if masks is not None else None
+    xyxy_list = boxes.xyxy.tolist() if (boxes is not None and getattr(boxes, "xyxy", None) is not None) else []
+    num_dets = max(len(xyxy_list), len(masks_xy) if masks_xy is not None else 0)
+
+    for idx_det in range(num_dets):
+        poly_pts = None
+        if masks_xy is not None and idx_det < len(masks_xy) and len(masks_xy[idx_det]) >= 3:
+            poly_pts = [
+                (max(0, min(w - 1, int(round(float(p[0]))))), max(0, min(h - 1, int(round(float(p[1]))))))
+                for p in masks_xy[idx_det]
+            ]
+
+        if poly_pts is not None:
+            xs = [p[0] for p in poly_pts]
+            ys = [p[1] for p in poly_pts]
+            x0, x1 = min(xs), max(xs)
+            y0, y1 = min(ys), max(ys)
+            if y1 <= y0 or x1 <= x0:
+                continue
+            ym = int(round(sum(ys) / len(ys)))
+            n_bins = min(8, max(2, (x1 - x0) // 40))
+            edges = np.linspace(x0, x1 + 1e-6, n_bins + 1)
+            curve_pts = []
+            for b in range(n_bins):
+                bx_lo, bx_hi = edges[b], edges[b + 1]
+                bin_ys = [py for px, py in poly_pts if bx_lo <= px < bx_hi]
+                if bin_ys:
+                    curve_pts.append((int(round((bx_lo + min(bx_hi, x1)) / 2.0)), int(round(float(np.median(bin_ys))))))
+            if len(curve_pts) < 2:
+                curve_pts = [(x0, ym), (x1, ym)]
+            y_left = curve_pts[0][1]
+            y_right = curve_pts[-1][1]
+            dx = max(1, curve_pts[-1][0] - curve_pts[0][0])
+            dy = y_right - y_left
+            parsed.append({
+                "satir_no": 0,
+                "sutun_no": 1,
+                "y_top": y0,
+                "y_merkez": ym,
+                "y_bot": y1,
+                "y_bas_sag": int(y_right),
+                "y_son_sol": int(y_left),
+                "sefine_kivrimi_px": int(dy),
+                "egim_derece": round(math.degrees(math.atan2(dy, dx)), 2),
+                "genel_egim_derece": 0.0,
+                "curve_points": curve_pts,
+                "boundary": poly_pts,
+                "backend": "yolo",
+            })
+        elif idx_det < len(xyxy_list):
+            x0, y0, x1, y1 = [int(round(v)) for v in xyxy_list[idx_det][:4]]
             x0, x1 = max(0, x0), min(w - 1, x1)
             y0, y1 = max(0, y0), min(h - 1, y1)
             if y1 <= y0 or x1 <= x0:

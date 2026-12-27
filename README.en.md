@@ -1,7 +1,10 @@
-# Osmanlıca Uzmanı (v3.2.1) — Ottoman Turkish Archival Reading Skill & Local MCP Suite
+# Osmanlıca Uzmanı (v3.2.2) — Ottoman Turkish Archival Reading Skill & Local MCP Suite
 
 **Osmanlıca Uzmanı** is an open-source skill and local Model Context Protocol (MCP) toolset that works with **your own AI model** (Antigravity, Codex, Claude Code, or other MCP-compatible clients) to read, transcribe, and historically verify Ottoman Turkish archival documents and printed texts.
 
+> **Fixes in v3.2.2:**
+> - **Sanitized DB fallback & script parity:** Removed hardcoded local path from `osmanlica_mcp_server.py`, added `OSMANLICA_HOME` & `osmanlica_public_kb.db` auto-discovery (updated docstring to 17 tools), synced `satir_bol.py` (YOLO polygon masks), `htr_engine.py` (`_clean_churro_text`), `muhur_eslestir.py` (TÜYEK `dinov3_vit`), and `neural_lm.py` (`_detect_peft_adapter`), and removed a duplicate helper block in `rasm_ara.py`.
+>
 > **Fixes in v3.2.1:**
 > - **Coarse orientation (`--oto-yon`) fix:** Updated `detect_coarse_orientation()` in `belge_hazirla.py` with margin cropping, smoothed clipped projection energy, and morphological run-orientation voting (false `90°` rotations on 50 real archival manuscripts dropped **`62% → 8%`**, **`0/18`** on *Rik'a*).
 > - **2-layer Ottoman suffix & consonant-softening stemmer:** Added chained suffix stripping and `ğ→k`, `b→p`, `c→ç`, `d→t` restoration in `post_ocr_dogrula.py` for higher real-world dictionary coverage and faster verification.
