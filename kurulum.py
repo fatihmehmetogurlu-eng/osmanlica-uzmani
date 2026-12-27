@@ -93,6 +93,7 @@ REQUIRED_MANIFEST_FILES = (
     "skills/osmanlica-uzmani/scripts/feedback_memory.py",
     "skills/osmanlica-uzmani/scripts/htr_engine.py",
     "skills/osmanlica-uzmani/scripts/ibare_ara.py",
+    "skills/osmanlica-uzmani/scripts/muhur_eslestir.py",
     "skills/osmanlica-uzmani/scripts/neural_lm.py",
     "skills/osmanlica-uzmani/scripts/olcu_sikke_fon.py",
     "skills/osmanlica-uzmani/scripts/otonom_latinize.py",

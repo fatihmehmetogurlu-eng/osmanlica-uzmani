@@ -45,6 +45,7 @@ python3 kurulum.py --client antigravity
 
 # İsteğe bağlı yerel HTR (Azra) + Helsinki sinirsel dil modeli ortamıyla (.venv_htr, Python 3.10+)
 python3 kurulum.py --client antigravity --with-htr
+# veya profil seçimiyle: --profile core | academic-nlp | local-htr
 ```
 *(Modelleri ayrıca indirmeniz gerekmez; `--with-htr` ile `.venv_htr` kurulduktan sonra her model yalnızca ilgili araç ilk kez çağrıldığında Hugging Face üzerinden otomatik iner.)*
 
