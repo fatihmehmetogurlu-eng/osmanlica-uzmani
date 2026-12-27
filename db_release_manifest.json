@@ -1,7 +1,7 @@
 {
-  "version": "3.2.0",
+  "version": "3.2.1",
   "asset_filename": "osmanlica_public_kb.db.gz",
-  "release_url": "https://github.com/fatihmehmetogurlu-eng/osmanlica-uzmani/releases/download/v3.2.0/osmanlica_public_kb.db.gz",
+  "release_url": "https://github.com/fatihmehmetogurlu-eng/osmanlica-uzmani/releases/download/v3.2.1/osmanlica_public_kb.db.gz",
   "gz_size_bytes": 139757047,
   "gz_sha256": "756e6fd76aa751b6b535808227fcdfca0bf037a08e53bf12e6693eb71fb1a212",
   "db_size_bytes": 393494528,

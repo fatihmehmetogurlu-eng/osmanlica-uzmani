@@ -1,7 +1,11 @@
-# Osmanlıca Uzmanı (v3.2.0) — Ottoman Turkish Archival Reading Skill & Local MCP Suite
+# Osmanlıca Uzmanı (v3.2.1) — Ottoman Turkish Archival Reading Skill & Local MCP Suite
 
 **Osmanlıca Uzmanı** is an open-source skill and local Model Context Protocol (MCP) toolset that works with **your own AI model** (Antigravity, Codex, Claude Code, or other MCP-compatible clients) to read, transcribe, and historically verify Ottoman Turkish archival documents and printed texts.
 
+> **Fixes in v3.2.1:**
+> - **Coarse orientation (`--oto-yon`) fix:** Updated `detect_coarse_orientation()` in `belge_hazirla.py` with margin cropping, smoothed clipped projection energy, and morphological run-orientation voting (false `90°` rotations on 50 real archival manuscripts dropped **`62% → 8%`**, **`0/18`** on *Rik'a*).
+> - **2-layer Ottoman suffix & consonant-softening stemmer:** Added chained suffix stripping and `ğ→k`, `b→p`, `c→ç`, `d→t` restoration in `post_ocr_dogrula.py` for higher real-world dictionary coverage and faster verification.
+>
 > **What's new in v3.2.0:**
 > - **Comprehensive Ottoman & Foreign Prosopography (`rical_kronoloji` — 1,175 entries, Wikidata CC0 1.0 + factual chronology):** 530 Ottoman figures (all 36 Sultans enriched with Arabic-script names & birth/death dates), 424 foreign monarchs (Byzantium, Habsburg/Austria, Russia, France, England/UK, Venice, Papacy, Spain, Prussia/Germany, Sweden, Poland, Hungary, Iran, Mamluk), 164 foreign diplomats/statesmen (ambassadors to the Sublime Porte), and 57 vassal/provincial rulers — including Ottoman archival aliases (`Şarlken`, `Deli Petro`, `Demirbaş Şarl`, `I. Fransuva`, `Şah İsmâil`, `Stratford Canning`, `Napolyon Bonapart`).
 > - **Fast inverted-index & diacritic-folded matcher:** `_match_rical_in_text()` in `post_ocr_dogrula.py` (`< 50 ms`) with false-positive guards for generic single words (`kanuni`, `fatih`, `Ali`, `Mehmed`, `Sultan`).

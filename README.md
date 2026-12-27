@@ -1,7 +1,11 @@
-# Osmanlıca Uzmanı (v3.2.0)
+# Osmanlıca Uzmanı (v3.2.1)
 
 **Osmanlıca Uzmanı**, kendi yapay zekâ modelinizle (Antigravity, Codex, Claude Code veya MCP destekli diğer istemcilerle) Osmanlı Türkçesi arşiv belgelerini, matbu metinleri ve el yazmalarını yüksek disiplinle okumanızı, transkribe etmenizi ve tarihsel olarak doğrulamanızı sağlayan açık kaynaklı bir uzmanlık becerisi ve yerel araç setidir.
 
+> **v3.2.1 düzeltmeleri:**
+> - **Kaba yönelim (`--oto-yon`) düzeltmesi:** `belge_hazirla.py` içindeki `detect_coarse_orientation()` kenar/çerçeve çizgisi hassasiyeti düzeltildi (50 gerçek arşiv belgesinde yanlış `90°` dönüş oranı **`%62 → %8`**, *Rik'a*'da **`0/18`**).
+> - **2 katmanlı Osmanlıca ek soyma & ünsüz yumuşaması:** `post_ocr_dogrula.py` içinde zincirleme ek soyma ve `ğ→k`, `b→p`, `c→ç`, `d→t` kök geri kazanımı eklendi (gerçek arşiv metinlerinde daha yüksek sözlük kapsaması ve daha düşük gecikme).
+>
 > **v3.2.0 yenilikleri:**
 > - **Kapsamlı Osmanlı & Yabancı Prosopografi (`rical_kronoloji` — 1.175 kayıt, Wikidata CC0 1.0 + olgusal kronoloji):** 530 Osmanlı devlet adamı (36 padişah Osmanlıca imlâ & doğum/ölüm bilgileriyle), 424 yabancı hükümdar (Bizans, Habsburg/Avusturya, Rusya, Fransa, İngiltere/Birleşik Krallık, Venedik, Papalık, İspanya, Prusya/Almanya, İsveç, Polonya, Macaristan, İran, Memlûk vb.), 164 yabancı diplomat/devlet adamı (Bâb-ı Âlî sefîrleri) ve 57 tâbi/eyalet yöneticisi. Osmanlıca arşiv lakap ve imlâlarıyla (`Şarlken`, `Deli Petro`, `Demirbaş Şarl`, `I. Fransuva`, `Şah İsmâil`, `Stratford Canning`, `Napolyon Bonapart`).
 > - **Hızlı ters-indeksli & diyakritik-katlamalı eşleyici:** `post_ocr_dogrula.py` içinde `_match_rical_in_text()` ile `< 50 ms` doğrulama ve genel kelimelerde (`kanuni`, `fatih`, `Büyük Elçi`, `Ali`, `Mehmed`, `Sultan`) yanlış pozitif koruması.

@@ -115,18 +115,28 @@ WORD_RE = re.compile(r"[a-zA-ZçğıöşüÇĞİÖŞÜâîûÂÎÛ‘’'-]{2,32
 IZAFET_RE = re.compile(r"\b([a-zçğıöşüâîû]{3,})-([iıüu]|yi|yı|yü|yu)\s+([a-zçğıöşüâîû]{3,})\b", flags=re.I)
 
 COMMON_LATIN_SUFFIXES = (
+    "lerindeki", "larındaki", "lerimiz", "larımız", "lerim", "larım",
+    "imizdir", "ımızdır", "umuzdur", "ümüzdür", "imizdeki", "ımızdaki",
+    "imizde", "ımızda", "imizden", "ımızdan", "imize", "ımıza", "imizi", "ımızı",
+    "ümüze", "umuza", "dandır", "dendir", "tandır", "tendir", "dedir", "dadır",
+    "tedir", "tadır", "lüdedir", "ludadır", "imdir", "ımdır", "umdur", "ümdür",
     "lerinden", "larından", "leridir", "larıdır", "lerinin", "larının",
     "lerine", "larına", "lerini", "larını", "lerde", "larda", "lerden", "lardan",
     "meksizin", "maksızın", "olunub", "olunup", "eyleyüb", "eyleyüp",
-    "olmağla", "olmagla", "idüb", "edüb", "itdükde", "etdükde",
-    "mağla", "magla", "mekle", "dükde", "dukda", "dükçe", "dukça", "medikçe", "madıkça",
-    "iser", "ısar", "inden", "ından", "unden", "ünden", "mesi", "ması", "mek", "mak",
+    "olmağla", "olmagla", "mağile", "meğile", "makla", "idüb", "edüb", "itdükde", "etdükde",
+    "diğine", "dığına", "tiğine", "tığına", "mesine", "masına", "edilip", "edilib",
+    "olup", "olub", "mağla", "magla", "mekle", "dükde", "dukda", "dükçe", "dukça",
+    "medikçe", "madıkça", "iser", "ısar", "inden", "ından", "unden", "ünden",
+    "imiz", "ımız", "umuz", "ümüz", "miz", "mız", "muz", "müz",
+    "mesi", "ması", "mek", "mak",
     "dir", "dır", "dur", "dür", "tir", "tır", "tur", "tür",
     "ler", "lar", "nin", "nın", "nun", "nün", "den", "dan", "ten", "tan",
     "iye", "iyye", "ane", "âne", "lik", "lık", "luk", "lük",
     "name", "nâme", "hane", "hâne", "zade", "zâde", "gah", "gâh", "dar", "dâr",
-    "at", "ât", "an", "ân", "ub", "üp", "up",
-    "de", "da", "te", "ta", "in", "ın", "un", "ün", "ne", "na", "ni", "nı", "si", "sı", "ye", "ya",
+    "yla", "yle", "umu", "ümü", "ımı", "imi", "at", "ât", "an", "ân",
+    "ub", "üp", "up", "ip", "ıp", "ib", "ıb", "lü", "lu", "lı", "li",
+    "de", "da", "te", "ta", "in", "ın", "un", "ün", "ne", "na", "ni", "nı",
+    "si", "sı", "ye", "ya", "la", "le", "im", "ım", "um", "üm", "m",
 )
 
 # Arşiv belgelerinde sık geçen Arapça kırık çoğullar (mükesser cem' -> tekil/anlam)
@@ -317,16 +327,45 @@ def lugatim_url(word: str) -> str:
     return f"https://lugatim.com/s/{quote(cleaned, safe='')}"
 
 
-def _strip_latin_suffix(norm_w: str) -> List[str]:
-    cands = [norm_w]
+_CONSONANT_HARDEN_MAP = {"ğ": "k", "b": "p", "c": "ç", "d": "t"}
+
+
+def _add_harden_variants(stem: str, out: List[str]) -> None:
+    if len(stem) >= 3 and stem[-1] in _CONSONANT_HARDEN_MAP:
+        out.append(stem[:-1] + _CONSONANT_HARDEN_MAP[stem[-1]])
+
+
+def _strip_latin_suffix(norm_w: str, max_cands: int = 16) -> List[str]:
+    """2 katmanlı Osmanlıca/Türkçe ek soyma ve ünsüz yumuşaması geri kazanımı (<= 16 aday)."""
+    cands: List[str] = [norm_w]
+    layer1: List[str] = []
     for suf in COMMON_LATIN_SUFFIXES:
         if len(norm_w) - len(suf) >= 3 and norm_w.endswith(suf):
-            cands.append(norm_w[: -len(suf)])
+            st = norm_w[: -len(suf)]
+            layer1.append(st)
+            cands.append(st)
+            _add_harden_variants(st, cands)
+            if len(cands) >= max_cands:
+                break
+
+    # 2. katman (ör. kalelerindeki -> kaleler -> kale, nemçelüdedir -> nemçelü -> nemçe)
+    if len(cands) < max_cands:
+        for st1 in layer1[:4]:
+            for suf in COMMON_LATIN_SUFFIXES:
+                if len(st1) - len(suf) >= 3 and st1.endswith(suf):
+                    st2 = st1[: -len(suf)]
+                    cands.append(st2)
+                    _add_harden_variants(st2, cands)
+                    if len(cands) >= max_cands:
+                        break
+            if len(cands) >= max_cands:
+                break
+
     if "-" in norm_w:
         for part in norm_w.split("-"):
             if len(part) >= 3:
                 cands.append(part)
-    return list(dict.fromkeys(cands))
+    return list(dict.fromkeys(cands))[:max_cands]
 
 
 def _expand_latin_suffix_variants(ek_latin: str) -> List[str]:

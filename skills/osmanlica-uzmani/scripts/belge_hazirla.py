@@ -181,8 +181,8 @@ def extract_red_ink_surh(img, min_ratio: float = 0.0015):
 
 def detect_coarse_orientation(img):
     """
-    0° vs 90°/270° kaba metin yönelimini yatay ve dikey projeksiyon türev enerjisiyle tahmin eder.
-    Düz (yatay) satırlı belgelerde yatay projeksiyon türev varyansı belirgin şekilde yüksektir.
+    0° vs 90°/270° kaba metin yönelimini kenar kırpma, yumuşatılmış/kırpılmış projeksiyon
+    türev enerjisi ve morfolojik yatay/dikey birleşme oranıyla tahmin eder.
     """
     if not HAS_CV2:
         return {"onerilen_aci": 0, "yatay_enerji": 0.0, "dikey_enerji": 0.0, "oran": 1.0, "guven": "dusuk"}
@@ -193,14 +193,35 @@ def detect_coarse_orientation(img):
     if scale < 1.0:
         gray = cv2.resize(gray, (max(32, int(w * scale)), max(32, int(h * scale))), interpolation=cv2.INTER_AREA)
 
+    # Dış %10 kenar boşluğunu kırp (kitap çerçevesi ve tarayıcı gölgelerini dışla)
+    gh, gw = gray.shape
+    if min(gh, gw) >= 100:
+        my, mx = int(gh * 0.10), int(gw * 0.10)
+        gray = gray[my : gh - my, mx : gw - mx]
+
     thr = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 25, 12)
     h_proj = np.sum(thr > 64, axis=1).astype(np.float64)
     v_proj = np.sum(thr > 64, axis=0).astype(np.float64)
 
-    # Boyuttan bağımsız karşılaştırma için satır/sütun sayısına göre normalize et
-    h_energy = float(np.mean(np.diff(h_proj) ** 2)) if h_proj.size > 1 else 0.0
-    v_energy = float(np.mean(np.diff(v_proj) ** 2)) if v_proj.size > 1 else 0.0
-    # Uzunluk farkı etkisini dengele
+    # 1D yumuşatma + p95 kırpma: tekil dikey çerçeve sıçramalarının v_energy'yi bozmasını önler
+    kern = np.array([0.1, 0.2, 0.4, 0.2, 0.1], dtype=np.float64)
+    if h_proj.size >= 7:
+        h_proj = np.convolve(h_proj, kern, mode="same")
+    if v_proj.size >= 7:
+        v_proj = np.convolve(v_proj, kern, mode="same")
+
+    def _clipped_diff_energy(proj: np.ndarray) -> float:
+        if proj.size <= 1:
+            return 0.0
+        d = np.abs(np.diff(proj))
+        p95 = float(np.percentile(d, 95))
+        if p95 > 0.0:
+            d = np.clip(d, 0.0, p95)
+        return float(np.mean(d ** 2))
+
+    h_energy = _clipped_diff_energy(h_proj)
+    v_energy = _clipped_diff_energy(v_proj)
+    # Boyut/en-boy farkından bağımsız normalize et
     h_norm = h_energy / max(1.0, float(thr.shape[1]) ** 2)
     v_norm = v_energy / max(1.0, float(thr.shape[0]) ** 2)
 
@@ -213,18 +234,28 @@ def detect_coarse_orientation(img):
             "guven": "dusuk",
         }
 
-    ratio = h_norm / max(1e-12, v_norm)
-    if ratio < 0.65:
+    # Morfolojik birleşme testi: yatay satırlı metinler yatay genişletmede çok daha az bileşene birleşir
+    k_h = cv2.getStructuringElement(cv2.MORPH_RECT, (15, 1))
+    k_v = cv2.getStructuringElement(cv2.MORPH_RECT, (1, 15))
+    n_cc_h = max(1, cv2.connectedComponents(cv2.dilate(thr, k_h))[0] - 1)
+    n_cc_v = max(1, cv2.connectedComponents(cv2.dilate(thr, k_v))[0] - 1)
+    morph_ratio = float(n_cc_v) / float(n_cc_h)  # > 1.0 -> yatay (0°) baskın
+
+    proj_ratio = h_norm / max(1e-12, v_norm)
+    # Birleşik skor: projeksiyon oranı + morfolojik yataylık oyu
+    combined = (proj_ratio ** 0.5) * (morph_ratio ** 0.5)
+    if (proj_ratio < 0.60 and morph_ratio <= 1.02) or combined < 0.62:
         rec_angle = 90
-        conf = "yuksek" if ratio < 0.40 else "orta"
+        conf = "yuksek" if combined < 0.50 else "orta"
     else:
         rec_angle = 0
-        conf = "yuksek" if ratio > 1.5 else "orta"
+        conf = "yuksek" if combined > 1.4 else "orta"
     return {
         "onerilen_aci": rec_angle,
         "yatay_enerji": round(h_norm * 1e6, 3),
         "dikey_enerji": round(v_norm * 1e6, 3),
-        "oran": round(ratio, 3),
+        "oran": round(proj_ratio, 3),
+        "morfolojik_oran": round(morph_ratio, 3),
         "guven": conf,
     }
 
