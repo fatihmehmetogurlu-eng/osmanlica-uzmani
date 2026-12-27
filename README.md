@@ -1,7 +1,23 @@
-# Osmanlıca Uzmanı (v3.2.2)
+# Osmanlıca Uzmanı (v3.2.3)
 
 **Osmanlıca Uzmanı**, kendi yapay zekâ modelinizle (Antigravity, Codex, Claude Code veya MCP destekli diğer istemcilerle) Osmanlı Türkçesi arşiv belgelerini, matbu metinleri ve el yazmalarını yüksek disiplinle okumanızı, transkribe etmenizi ve tarihsel olarak doğrulamanızı sağlayan açık kaynaklı bir uzmanlık becerisi ve yerel araç setidir.
 
+> **En iyi okuma sonucu Antigravity ile elde edilir:** Osmanlıca Uzmanı'ndan en yüksek doğruluğu ve en kapsamlı doğrulamayı almak için **Antigravity** önerilir.
+>
+> **En iyi sonucu almak için:**
+> 1. **Kurulumu yapın:** `python3 kurulum.py --client antigravity` komutunu çalıştırın veya Antigravity sohbetinde doğrudan repo bağlantısıyla kurulum isteyin.
+> 2. **Yüksek çözünürlüklü yerel dosya kullanın:** Belgeyi (`JPG`/`PNG`/`WEBP`/`PDF`) erişilebilir bir yerel klasörde bulundurun; böylece `belge_hazirla` ve `satir_bol` MCP araçları Sauvola kâğıt temizleme, eğri satır düzleştirme ve satır bazlı kesit büyütmeyi otomatik uygulayabilir.
+> 3. **Güçlü bir çok-kipli (vision) model seçin:** Özellikle sıkışık **Rik'a**, **Divanî** ve **Siyâkat** el yazmalarında en iyi sonuç için istemcinizdeki en güçlü görsel anlama modelini tercih edin.
+> 4. **Beceriyi açıkça tetikleyin:** Sohbette `/osmanlica-uzmani` yazın veya *"Osmanlıca Uzmanı becerisiyle satır satır oku, tarih/yer adı ve rasm doğrulaması yap"* şeklinde talebinizi belirtin.
+> 5. **Ekstra okuma ve doğrulama gücü için `--with-htr` ekleyin *(İsteğe bağlı, önerilir)*:** Kurulumu `python3 kurulum.py --client antigravity --with-htr` ile yaptığınızda yerel Arap harfli el yazması HTR (`Azra-1-Mini-0.8b`), bağlamsal kelime sıralama (`ota-roberta-base` / `kadisicilleri`) ve tarihî kişi/yer/kurum tanıma (`ota-mdeberta-v3-base-ner`) devreye girer; özellikle zor el yazmalarında okuma ve doğrulama kalitesi belirgin biçimde artar. *(Disk kullanımı: izole `.venv_htr` ortamı macOS'ta ~850 MB / CUDA ile ~2,5–4 GB + 4 model kullanıldıkça tek tek iner, toplam ~4,9 GB → hepsi birlikte macOS'ta ~5,75 GB, CUDA'da ~7,5–9 GB. Helsinki modelleri yalnızca ticari olmayan akademik kullanım / `CC BY-NC 4.0` içindir.)*
+
+> **Okuma Doğruluğu Nasıl Belirlenir? (Önemli Not):**
+> Bu paket görsel ön-işleme (`belge_hazirla`), eğri satır bölütleme (`satir_bol`), 17 yerel MCP aracıyla rasm/sözlük/prosopografi/diplomatik doğrulama ve okuma disiplinini sağlar. **Ham karakter okuma (CER/WER) ise öncelikle istemcinizde seçtiğiniz çok-kipli (vision) modele (Gemini / Claude / GPT) veya isteğe bağlı `--with-htr` ile kurulan yerel HTR modeline (`Azra-1-Mini-0.8b` / `CHURRO-3B`) bağlıdır.** En iyi sonuç için güçlü bir vision modelini yerel dosya yolu ve (isteğe bağlı) `--with-htr` ile birlikte kullanın.
+
+> **v3.2.3 düzeltmeleri:**
+> - **Uyarlanabilir tekrar döngüsü (anti-loop) koruması (`htr_engine.py`):** Yoğun *Dîvânî* ve *Siyâkat* satırlarında `Azra-1-Mini-0.8b`'nin tekrar döngüsüne girmesini yakalayıp otomatik olarak `repetition_penalty=1.25` + `no_repeat_ngram_size=4` ile yeniden deneyen ve gerekirse kuyruk tekrarı budayan 2 aşamalı koruma eklendi (`loop_detected`, `loop_recovered`).
+> - **README şeffaflığı ve sıralaması:** Antigravity en-iyi-sonuç rehberi ve *"Okuma Doğruluğu Nasıl Belirlenir?"* notu sürüm yeniliklerinin önüne taşındı.
+>
 > **v3.2.2 düzeltmeleri:**
 > - **Güvenlik ve otomatik DB keşfi:** `osmanlica_mcp_server.py` içindeki sabit yerel yol temizlendi, `OSMANLICA_HOME` ve `osmanlica_public_kb.db` otomatik keşfi eklendi (docstring 17 araca güncellendi); `satir_bol.py` (YOLO poligon maske), `htr_engine.py` (`_clean_churro_text`), `muhur_eslestir.py` (TÜYEK `dinov3_vit`) ve `neural_lm.py` (`_detect_peft_adapter`) eşitlendi; `rasm_ara.py` çift tanımlı yardımcı blok temizlendi.
 >
@@ -21,15 +37,6 @@
 > - **Yeni doğruluk ve görsel ön-işleme katmanları:** HSV+LAB **sürh (kırmızı mürekkep)** ayrıştırma, `--oto-yon` 0°/90° yönelim düzeltme, **belge-içi varlık önbelleği** (`belge_varliklari`, `<= 3.5`), **N-yönlü çoklu model konsensüsü** (`align_multi_readings`), **diplomatik yapı kontrolü** (10 belge türü), **Siyâkat *yekûn* sağlaması** ve dönmeye dayanıklı radyal/polar mühür parmak izi.
 > - **İsteğe bağlı yeni yerel AI kancaları & profiller:** `stanford-oval/churro-3B` (`churro` backend), `enesyila/Ota-Translit-Qwen3.5-4B` (`--task translit`), `enesyila/ottoman-seal-embeddings` / `dinov2`, YOLO satır bölütleme ve `kurulum.py --profile core|academic-nlp|local-htr`.
 > - **v3.0.0:** İsteğe bağlı Helsinki Üniversitesi sinirsel Osmanlıca dil modeli katmanı (`ota-roberta-base`, `ota-roberta-base-kadisicilleri`, `ota-mdeberta-v3-base-ner`) — `metin_dogrula` içinde `sinirsel_ner` ve `sinirsel_sirala` (`MAX_NEURAL_LM_BONUS=6.0`, ticari olmayan akademik kullanım).
-
-> **En iyi okuma sonucu Antigravity ile elde edilir:** Osmanlıca Uzmanı'ndan en yüksek doğruluğu ve en kapsamlı doğrulamayı almak için **Antigravity** önerilir.
->
-> **En iyi sonucu almak için:**
-> 1. **Kurulumu yapın:** `python3 kurulum.py --client antigravity` komutunu çalıştırın veya Antigravity sohbetinde doğrudan repo bağlantısıyla kurulum isteyin.
-> 2. **Yüksek çözünürlüklü yerel dosya kullanın:** Belgeyi (`JPG`/`PNG`/`WEBP`/`PDF`) erişilebilir bir yerel klasörde bulundurun; böylece `belge_hazirla` ve `satir_bol` MCP araçları Sauvola kâğıt temizleme, eğri satır düzleştirme ve satır bazlı kesit büyütmeyi otomatik uygulayabilir.
-> 3. **Güçlü bir çok-kipli (vision) model seçin:** Özellikle sıkışık **Rik'a**, **Divanî** ve **Siyâkat** el yazmalarında en iyi sonuç için istemcinizdeki en güçlü görsel anlama modelini tercih edin.
-> 4. **Beceriyi açıkça tetikleyin:** Sohbette `/osmanlica-uzmani` yazın veya *"Osmanlıca Uzmanı becerisiyle satır satır oku, tarih/yer adı ve rasm doğrulaması yap"* şeklinde talebinizi belirtin.
-> 5. **Ekstra okuma ve doğrulama gücü için `--with-htr` ekleyin *(İsteğe bağlı, önerilir)*:** Kurulumu `python3 kurulum.py --client antigravity --with-htr` ile yaptığınızda yerel Arap harfli el yazması HTR (`Azra-1-Mini-0.8b`), bağlamsal kelime sıralama (`ota-roberta-base` / `kadisicilleri`) ve tarihî kişi/yer/kurum tanıma (`ota-mdeberta-v3-base-ner`) devreye girer; özellikle zor el yazmalarında okuma ve doğrulama kalitesi belirgin biçimde artar. *(Disk kullanımı: izole `.venv_htr` ortamı macOS'ta ~850 MB / CUDA ile ~2,5–4 GB + 4 model kullanıldıkça tek tek iner, toplam ~4,9 GB → hepsi birlikte macOS'ta ~5,75 GB, CUDA'da ~7,5–9 GB. Helsinki modelleri yalnızca ticari olmayan akademik kullanım / `CC BY-NC 4.0` içindir.)*
 
 > **Ek ücretli API gerekmez:** Kendi yapay zekâ uygulamanızın mevcut modelini kullanır. Tüm sözlük, rasm, yer adı, siyâkat, ebced ve takvim doğrulamaları **bilgisayarınızda tamamen çevrimdışı** çalışır.
 

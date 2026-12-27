@@ -1,7 +1,23 @@
-# Osmanlıca Uzmanı (v3.2.2) — Ottoman Turkish Archival Reading Skill & Local MCP Suite
+# Osmanlıca Uzmanı (v3.2.3) — Ottoman Turkish Archival Reading Skill & Local MCP Suite
 
 **Osmanlıca Uzmanı** is an open-source skill and local Model Context Protocol (MCP) toolset that works with **your own AI model** (Antigravity, Codex, Claude Code, or other MCP-compatible clients) to read, transcribe, and historically verify Ottoman Turkish archival documents and printed texts.
 
+> **Best results are achieved with Antigravity:** For the highest reading accuracy and full local verification, **Antigravity** is recommended.
+>
+> **How to get the best result:**
+> 1. **Install for Antigravity:** Run `python3 kurulum.py --client antigravity` or ask Antigravity directly to install the skill from this repository URL.
+> 2. **Use high-resolution local files:** Keep your document (`JPG`/`PNG`/`WEBP`/`PDF`) in an accessible local folder so the `belge_hazirla` and `satir_bol` MCP tools can automatically apply Sauvola background cleanup, curved-line deskewing, and line-by-line zoomed crops.
+> 3. **Choose a strong multimodal (vision) model:** For dense **Rik'a**, **Divanî**, and **Siyâkat** manuscripts in particular, select the strongest vision-capable model available in your client.
+> 4. **Explicitly trigger the skill:** Invoke `/osmanlica-uzmani` or ask to *"read this line by line using the Osmanlıca Uzmanı skill, with date/place-name and rasm verification."*
+> 5. **Add `--with-htr` for extra reading & verification accuracy *(Optional, recommended)*:** Installing with `python3 kurulum.py --client antigravity --with-htr` enables local Arabic-script manuscript HTR (`Azra-1-Mini-0.8b`), contextual OOV word reranking (`ota-roberta-base` / `kadisicilleri`), and historical person/place/institution NER (`ota-mdeberta-v3-base-ner`), noticeably improving reading and verification quality on challenging manuscripts. *(Disk footprint: isolated `.venv_htr` ~850 MB on macOS / ~2.5–4 GB with CUDA + 4 models downloaded lazily on first use, ~4.9 GB combined → ~5.75 GB total on macOS, ~7.5–9 GB with CUDA. Helsinki models are `CC BY-NC 4.0` non-commercial academic use only.)*
+
+> **How Reading Accuracy Works (Important Note):**
+> This package provides image preprocessing (`belge_hazirla`), curved-line segmentation (`satir_bol`), 17 local MCP tools for rasm/lexicon/prosopography/diplomatic verification, and the reading workflow. **Raw character accuracy (CER/WER) depends primarily on the multimodal (vision) model chosen in your client (Gemini / Claude / GPT) or the optional local HTR model installed with `--with-htr` (`Azra-1-Mini-0.8b` / `CHURRO-3B`).** For best results, pair a strong vision model with the local file path and (optionally) `--with-htr`.
+
+> **Fixes in v3.2.3:**
+> - **Adaptive anti-loop guard (`htr_engine.py`):** Added a 2-stage guard for `Azra-1-Mini-0.8b` that detects repetition loops on dense *Dîvânî* / *Siyâkat* lines, automatically retries with `repetition_penalty=1.25` + `no_repeat_ngram_size=4`, and trims any remaining trailing loop (`loop_detected`, `loop_recovered`).
+> - **README clarity & ordering:** Moved the Antigravity best-results guide and *"How Reading Accuracy Works"* notice ahead of version release notes.
+>
 > **Fixes in v3.2.2:**
 > - **Sanitized DB fallback & script parity:** Removed hardcoded local path from `osmanlica_mcp_server.py`, added `OSMANLICA_HOME` & `osmanlica_public_kb.db` auto-discovery (updated docstring to 17 tools), synced `satir_bol.py` (YOLO polygon masks), `htr_engine.py` (`_clean_churro_text`), `muhur_eslestir.py` (TÜYEK `dinov3_vit`), and `neural_lm.py` (`_detect_peft_adapter`), and removed a duplicate helper block in `rasm_ara.py`.
 >
@@ -14,15 +30,6 @@
 > - **Fast inverted-index & diacritic-folded matcher:** `_match_rical_in_text()` in `post_ocr_dogrula.py` (`< 50 ms`) with false-positive guards for generic single words (`kanuni`, `fatih`, `Ali`, `Mehmed`, `Sultan`).
 > - **308 official BOA archive fund codes & 2,054 diplomatic formulas** (purely factual).
 > - **New prosopography search:** `bilgi_bankasi_ara(tablo="rical")` (name/alias or Hijri/Gregorian year) and `osmanlica_sorgula.py -r "Petro" --devlet Rusya` / `-r "1536"`.
-
-> **Best results are achieved with Antigravity:** For the highest reading accuracy and full local verification, **Antigravity** is recommended.
->
-> **How to get the best result:**
-> 1. **Install for Antigravity:** Run `python3 kurulum.py --client antigravity` or ask Antigravity directly to install the skill from this repository URL.
-> 2. **Use high-resolution local files:** Keep your document (`JPG`/`PNG`/`WEBP`/`PDF`) in an accessible local folder so the `belge_hazirla` and `satir_bol` MCP tools can automatically apply Sauvola background cleanup, curved-line deskewing, and line-by-line zoomed crops.
-> 3. **Choose a strong multimodal (vision) model:** For dense **Rik'a**, **Divanî**, and **Siyâkat** manuscripts in particular, select the strongest vision-capable model available in your client.
-> 4. **Explicitly trigger the skill:** Invoke `/osmanlica-uzmani` or ask to *"read this line by line using the Osmanlıca Uzmanı skill, with date/place-name and rasm verification."*
-> 5. **Add `--with-htr` for extra reading & verification accuracy *(Optional, recommended)*:** Installing with `python3 kurulum.py --client antigravity --with-htr` enables local Arabic-script manuscript HTR (`Azra-1-Mini-0.8b`), contextual OOV word reranking (`ota-roberta-base` / `kadisicilleri`), and historical person/place/institution NER (`ota-mdeberta-v3-base-ner`), noticeably improving reading and verification quality on challenging manuscripts. *(Disk footprint: isolated `.venv_htr` ~850 MB on macOS / ~2.5–4 GB with CUDA + 4 models downloaded lazily on first use, ~4.9 GB combined → ~5.75 GB total on macOS, ~7.5–9 GB with CUDA. Helsinki models are `CC BY-NC 4.0` non-commercial academic use only.)*
 
 > **Important tip for long, faded, or dense documents:** Rather than only dragging the image into chat, sharing its **local file path** (e.g., `/Users/.../Desktop/document.webp`) is specifically recommended. This lets `belge_hazirla` and `satir_bol` run at full original resolution without chat-upload downscaling, applying Sauvola background cleanup, curved-line deskewing, and line-by-line zoomed crops for the highest reading accuracy. *(On macOS Finder, right-click the file, hold `Option (⌥)`, and choose **"Copy ... as Pathname"**.)*
 

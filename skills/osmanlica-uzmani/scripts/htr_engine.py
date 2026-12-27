@@ -56,6 +56,68 @@ def _clean_churro_text(raw: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+def _has_repetition_loop(text: str, token_count: int = 0, max_new_tokens: int = 160) -> bool:
+    """Detect degenerate consecutive/oscillating repetition loops in HTR output."""
+    s = (text or "").strip()
+    if not s:
+        return False
+    if re.search(r"(\S{3,})\1{4,}", s):
+        return True
+    words = [w for w in s.split() if re.search(r"[\w\u0600-\u06FF]", w)]
+    if len(words) >= 3:
+        # 1-word consecutive repetition >= 3
+        run = 1
+        for i in range(1, len(words)):
+            if words[i] == words[i - 1]:
+                run += 1
+                if run >= 3:
+                    return True
+            else:
+                run = 1
+    # 2-to-5-word n-gram consecutive repetition >= 3
+    for n in range(2, 6):
+        if len(words) < n * 3:
+            continue
+        for i in range(len(words) - n * 3 + 1):
+            chunk = words[i:i + n]
+            if words[i + n:i + 2 * n] == chunk and words[i + 2 * n:i + 3 * n] == chunk:
+                return True
+    # Oscillating loop near token limit (e.g., "و علي و حسين و علي و حسين ...")
+    if token_count >= max(24, int(max_new_tokens * 0.85)) and len(words) >= 10:
+        if (len(set(words)) / len(words)) < 0.50:
+            return True
+    return False
+
+
+def _trim_repetition_tail(text: str) -> str:
+    """Collapse consecutive 1-to-4-word loops (>= 3 repeats) to a single occurrence."""
+    words = (text or "").split()
+    if not words:
+        return ""
+    trimmed_any = False
+    for n in range(1, 5):
+        out: List[str] = []
+        i = 0
+        while i < len(words):
+            if i + n * 3 <= len(words):
+                chunk = words[i:i + n]
+                k = 1
+                while i + (k + 1) * n <= len(words) and words[i + k * n:i + (k + 1) * n] == chunk:
+                    k += 1
+                if k >= 3:
+                    out.extend(chunk)
+                    i += k * n
+                    trimmed_any = True
+                    continue
+            out.append(words[i])
+            i += 1
+        words = out
+    res = " ".join(words).strip()
+    if trimmed_any:
+        res = re.sub(r"(?:\s+(?:و|ve|[\.,:;؛،\-]+))+$", "", res).strip()
+    return res
+
+
 def align_token_probs_to_words(
     token_texts: Sequence[str],
     token_probs: Sequence[float],
@@ -270,51 +332,72 @@ def run_azra(
             image_inputs = [im]
         inputs = processor(text=[text_input], images=image_inputs, padding=True, return_tensors="pt").to(device)
 
-        if device == "mps":
-            torch.mps.synchronize()
-        t0 = time.perf_counter()
-        with torch.inference_mode():
-            gen_out = model.generate(
-                **inputs,
-                max_new_tokens=max_new_tokens,
-                do_sample=False,
-                repetition_penalty=1.2 if legacy else 1.0,
-                no_repeat_ngram_size=3 if legacy else 0,
-                pad_token_id=processor.tokenizer.pad_token_id,
-                eos_token_id=processor.tokenizer.eos_token_id,
-                return_dict_in_generate=True,
-                output_scores=True,
-            )
-        if device == "mps":
-            torch.mps.synchronize()
-        dt = time.perf_counter() - t0
+        def _generate_once(rep_penalty: float, no_repeat_ngram: int):
+            if device == "mps":
+                torch.mps.synchronize()
+            t0_local = time.perf_counter()
+            with torch.inference_mode():
+                gen_out_local = model.generate(
+                    **inputs,
+                    max_new_tokens=max_new_tokens,
+                    do_sample=False,
+                    repetition_penalty=rep_penalty,
+                    no_repeat_ngram_size=no_repeat_ngram,
+                    pad_token_id=processor.tokenizer.pad_token_id,
+                    eos_token_id=processor.tokenizer.eos_token_id,
+                    return_dict_in_generate=True,
+                    output_scores=True,
+                )
+            if device == "mps":
+                torch.mps.synchronize()
+            dt_local = time.perf_counter() - t0_local
+            input_len_local = inputs.input_ids.shape[1]
+            seq_ids_local = gen_out_local.sequences[0, input_len_local:]
+            scores_local = list(getattr(gen_out_local, "scores", None) or [])
+            raw_local = processor.decode(seq_ids_local, skip_special_tokens=True, clean_up_tokenization_spaces=False).strip()
+            eos_id_local = processor.tokenizer.eos_token_id
+            t_texts: List[str] = []
+            t_probs: List[float] = []
+            for idx_t, tid in enumerate(seq_ids_local.tolist()):
+                if eos_id_local is not None and tid == eos_id_local:
+                    break
+                piece = processor.tokenizer.decode([tid], skip_special_tokens=True, clean_up_tokenization_spaces=False)
+                prob = 0.70
+                if idx_t < len(scores_local):
+                    try:
+                        probs = torch.softmax(scores_local[idx_t][0].float(), dim=-1)
+                        prob = float(probs[tid].item())
+                    except Exception:
+                        prob = 0.70
+                t_texts.append(piece)
+                t_probs.append(prob)
+            entries_local = align_token_probs_to_words(t_texts, t_probs, fallback_conf=0.70)
+            if not entries_local and raw_local:
+                entries_local = [{"text": w, "confidence": 0.70} for w in raw_local.split()]
+            return raw_local, t_texts, entries_local, dt_local
 
-        input_len = inputs.input_ids.shape[1]
-        seq_ids = gen_out.sequences[0, input_len:]
-        scores = list(getattr(gen_out, "scores", None) or [])
-
-        raw_text = processor.decode(seq_ids, skip_special_tokens=True, clean_up_tokenization_spaces=False).strip()
-
-        eos_id = processor.tokenizer.eos_token_id
-        tok_texts: List[str] = []
-        tok_probs: List[float] = []
-        for idx, tid in enumerate(seq_ids.tolist()):
-            if eos_id is not None and tid == eos_id:
-                break
-            piece = processor.tokenizer.decode([tid], skip_special_tokens=True, clean_up_tokenization_spaces=False)
-            prob = 0.70
-            if idx < len(scores):
-                try:
-                    probs = torch.softmax(scores[idx][0].float(), dim=-1)
-                    prob = float(probs[tid].item())
-                except Exception:
-                    prob = 0.70
-            tok_texts.append(piece)
-            tok_probs.append(prob)
-
-        token_entries = align_token_probs_to_words(tok_texts, tok_probs, fallback_conf=0.70)
-        if not token_entries and raw_text:
-            token_entries = [{"text": w, "confidence": 0.70} for w in raw_text.split()]
+        raw_text, tok_texts, token_entries, dt = _generate_once(
+            rep_penalty=1.2 if legacy else 1.0,
+            no_repeat_ngram=3 if legacy else 0,
+        )
+        loop_detected = _has_repetition_loop(raw_text, len(tok_texts), max_new_tokens)
+        loop_recovered = False
+        if loop_detected and not legacy:
+            raw2, tok2, ent2, dt2 = _generate_once(rep_penalty=1.25, no_repeat_ngram=4)
+            dt += dt2
+            raw_text, tok_texts, token_entries = raw2, tok2, ent2
+            if _has_repetition_loop(raw_text, len(tok_texts), max_new_tokens):
+                trimmed = _trim_repetition_tail(raw_text)
+                if trimmed and trimmed != raw_text:
+                    conf_by_word: Dict[str, float] = {}
+                    for e in token_entries:
+                        conf_by_word.setdefault(str(e.get("text", "")), float(e.get("confidence", 0.70)))
+                    raw_text = trimmed
+                    token_entries = [
+                        {"text": w, "confidence": round(conf_by_word.get(w, 0.70), 4)}
+                        for w in trimmed.split()
+                    ]
+            loop_recovered = True
 
         results.append(
             {
@@ -324,6 +407,8 @@ def run_azra(
                 "seconds": round(dt, 3),
                 "new_tokens": len(tok_texts),
                 "hit_token_limit": len(tok_texts) >= max_new_tokens,
+                "loop_detected": bool(loop_detected),
+                "loop_recovered": bool(loop_recovered),
             }
         )
 
