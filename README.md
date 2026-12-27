@@ -11,6 +11,7 @@
 > 2. **Yüksek çözünürlüklü yerel dosya kullanın:** Belgeyi (`JPG`/`PNG`/`WEBP`/`PDF`) erişilebilir bir yerel klasörde bulundurun; böylece `belge_hazirla` ve `satir_bol` MCP araçları Sauvola kâğıt temizleme, eğri satır düzleştirme ve satır bazlı kesit büyütmeyi otomatik uygulayabilir.
 > 3. **Güçlü bir çok-kipli (vision) model seçin:** Özellikle sıkışık **Rik'a**, **Divanî** ve **Siyâkat** el yazmalarında en iyi sonuç için istemcinizdeki en güçlü görsel anlama modelini tercih edin.
 > 4. **Beceriyi açıkça tetikleyin:** Sohbette `/osmanlica-uzmani` yazın veya *"Osmanlıca Uzmanı becerisiyle satır satır oku, tarih/yer adı ve rasm doğrulaması yap"* şeklinde talebinizi belirtin.
+> 5. **Ekstra okuma ve doğrulama gücü için `--with-htr` ekleyin *(İsteğe bağlı, önerilir)*:** Kurulumu `python3 kurulum.py --client antigravity --with-htr` ile yaptığınızda yerel Arap harfli el yazması HTR (`Azra-1-Mini-0.8b`), bağlamsal kelime sıralama (`ota-roberta-base` / `kadisicilleri`) ve tarihî kişi/yer/kurum tanıma (`ota-mdeberta-v3-base-ner`) devreye girer; özellikle zor el yazmalarında okuma ve doğrulama kalitesi belirgin biçimde artar. *(Disk kullanımı: izole `.venv_htr` ortamı macOS'ta ~850 MB / CUDA ile ~2,5–4 GB + 4 model kullanıldıkça tek tek iner, toplam ~4,9 GB → hepsi birlikte macOS'ta ~5,75 GB, CUDA'da ~7,5–9 GB. Helsinki modelleri yalnızca ticari olmayan akademik kullanım / `CC BY-NC 4.0` içindir.)*
 
 > **Ek ücretli API gerekmez:** Kendi yapay zekâ uygulamanızın mevcut modelini kullanır. Tüm sözlük, rasm, yer adı, siyâkat, ebced ve takvim doğrulamaları **bilgisayarınızda tamamen çevrimdışı** çalışır.
 
@@ -28,6 +29,11 @@ Tarihçiler, arşiv araştırmacıları, ilahiyat/edebiyat öğrencileri, soy a�
 Antigravity sohbetine şu cümleyi yazmanız yeterlidir:
 > `https://github.com/fatihmehmetogurlu-eng/osmanlica-uzmani adresindeki Osmanlıca Uzmanı becerisini kur ve çalıştığını doğrula.`
 
+Yerel HTR (`Azra`) + Helsinki sinirsel dil modelleriyle birlikte kurmak isterseniz *(isteğe bağlı, önerilir)*:
+> `https://github.com/fatihmehmetogurlu-eng/osmanlica-uzmani adresindeki Osmanlıca Uzmanı becerisini --with-htr (yerel HTR ve sinirsel dil modelleri) ile birlikte kur ve çalıştığını doğrula.`
+
+> **Kurulumu Yapan Yapay Zekâ Ajanları (Antigravity / Codex / Claude Code) İçin Talimat:** Kullanıcı bu repoyu yalnızca *"kur"* diyerek paylaştıysa ve `--with-htr` tercihini açıkça belirtmediyse, `kurulum.py` komutunu çalıştırmadan önce kullanıcıya tek kısa bir soruyla sor: *"Standart hafif kurulumun yanında, zor el yazmalarında okuma ve doğrulama kalitesini artıran isteğe bağlı yerel HTR (`Azra-1-Mini-0.8b`) ve Helsinki sinirsel dil modellerini (`--with-htr`) de kurayım mı? (Python 3.10+, macOS'ta toplam ~5,75 GB / CUDA'da ~7,5–9 GB disk alanı gerekir; modeller ilk kullanımda tek tek iner; Helsinki modelleri ticari olmayan akademik kullanım / `CC BY-NC 4.0` içindir.)"* Kullanıcı **evet** derse `--with-htr` bayrağıyla, **hayır** derse standart komutla kurulumu tamamla.
+
 veya terminalde doğrudan:
 ```bash
 python3 kurulum.py --client antigravity
@@ -35,6 +41,7 @@ python3 kurulum.py --client antigravity
 # İsteğe bağlı yerel HTR (Azra) + Helsinki sinirsel dil modeli ortamıyla (.venv_htr, Python 3.10+)
 python3 kurulum.py --client antigravity --with-htr
 ```
+*(Modelleri ayrıca indirmeniz gerekmez; `--with-htr` ile `.venv_htr` kurulduktan sonra her model yalnızca ilgili araç ilk kez çağrıldığında Hugging Face üzerinden otomatik iner.)*
 
 ### 2. Codex ve Claude Code ile Kurulum
 ```bash
@@ -103,7 +110,7 @@ Gerçek bir Osmanlı arşiv belgesinin tıpkıbasımı ve sistemin ürettiği **
 1. **Varsayılan Motor OpenCV’dir:** OpenCV ve yerel sözlük/rasm motoru çekirdek kurulumda hafif, hızlı ve tamamen çevrimdışı çalışır.
 2. **Kraken, Yerel HTR ve Helsinki Sinirsel LM Neden İsteğe Bağlıdır?**
    - **Lisans ayrımı:** Proje kodu MIT lisanslıdır; isteğe bağlı Helsinki Üniversitesi modelleri (`ota-roberta-base`, `ota-roberta-base-kadisicilleri`, `ota-mdeberta-v3-base-ner`) **CC BY-NC 4.0** (ticari olmayan akademik kullanım) lisanslıdır.
-   - **Hafif çekirdek kurulum:** PyTorch, Transformers, Kraken ve model ağırlıkları birkaç GB disk/bellek gerektirir; bu nedenle yalnızca izole `.venv_htr` (`requirements-htr.txt`) ortamında isteğe bağlı olarak kurulur.
+   - **Hafif çekirdek kurulum:** PyTorch, Transformers, Kraken ve model ağırlıkları toplamda macOS'ta ~5,75 GB (`.venv_htr` ~850 MB + 4 model ~4,9 GB), Windows/Linux CUDA ortamında ~7,5–9 GB disk alanı gerektirebilir (modeller tek seferde değil, yalnızca ilgili araç ilk kez çağrıldığında iner); bu nedenle yalnızca izole `.venv_htr` (`requirements-htr.txt`) ortamında isteğe bağlı olarak kurulur.
    - **Görsel-kanıt önceliği:** Çekirdek okuma ve rasm doğrulaması haricî ML katmanı olmadan da sorunsuz çalışır; sinirsel modeller yalnızca ek doğrulama sinyali olarak kullanılır.
 3. **Kraken Kullanım Alanları:** Kurulu olduğunda özellikle Rik'a, Divanî ve Ta'lîk el yazmaları, eğri/sıkışık satırlar, çok sütunlu veya silik belgelerde gelişmiş satır bölütleme ve poligon maskeleme seçeneği sunar. OpenCV ve Kraken çıktıları gerektiğinde karşılaştırılarak doğrulanır.
 4. **Yerel HTR ve Gizlilik Notu:** v3.0.0 ile Kraken ve `OttomanNLP/Azra-1-Mini-0.8b` isteğe bağlı `.venv_htr` (`requirements-htr.txt`) ortamında `satir_htr_oku` aracıyla yerel HTR olarak kullanılabilir. Yerel `feedback.db` ve `crops/` kesitleri yalnızca bilgisayarınızda tutulur (`uzman_onayi` varsayılan olarak `false`'tur); hassas arşiv görselleri `delete_correction()` / `purge_unapproved()` ile temizlenebilir.
@@ -117,6 +124,7 @@ Gerçek bir Osmanlı arşiv belgesinin tıpkıbasımı ve sistemin ürettiği **
 ## Güncelleme, Kaldırma ve Sorun Giderme
 
 - **Güncelleme:** `python3 kurulum.py --update`
+- **Mevcut kuruluma sonradan HTR + sinirsel dil modeli ekleme:** `python3 kurulum.py --update --with-htr` *(Python 3.10+ gerektirir; mevcut veritabanı ve ayarlarınız korunur)*
 - **Kaldırma:** `python3 kurulum.py --uninstall` *(diğer skill ve MCP ayarlarınız korunur)*
 - **Sorun Giderme:**
   - *Python sürüm hatası:* Python 3.9 veya üzeri gerekir (`python3 --version`).

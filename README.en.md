@@ -9,6 +9,7 @@
 > 2. **Use high-resolution local files:** Keep your document (`JPG`/`PNG`/`WEBP`/`PDF`) in an accessible local folder so the `belge_hazirla` and `satir_bol` MCP tools can automatically apply Sauvola background cleanup, curved-line deskewing, and line-by-line zoomed crops.
 > 3. **Choose a strong multimodal (vision) model:** For dense **Rik'a**, **Divanî**, and **Siyâkat** manuscripts in particular, select the strongest vision-capable model available in your client.
 > 4. **Explicitly trigger the skill:** Invoke `/osmanlica-uzmani` or ask to *"read this line by line using the Osmanlıca Uzmanı skill, with date/place-name and rasm verification."*
+> 5. **Add `--with-htr` for extra reading & verification accuracy *(Optional, recommended)*:** Installing with `python3 kurulum.py --client antigravity --with-htr` enables local Arabic-script manuscript HTR (`Azra-1-Mini-0.8b`), contextual OOV word reranking (`ota-roberta-base` / `kadisicilleri`), and historical person/place/institution NER (`ota-mdeberta-v3-base-ner`), noticeably improving reading and verification quality on challenging manuscripts. *(Disk footprint: isolated `.venv_htr` ~850 MB on macOS / ~2.5–4 GB with CUDA + 4 models downloaded lazily on first use, ~4.9 GB combined → ~5.75 GB total on macOS, ~7.5–9 GB with CUDA. Helsinki models are `CC BY-NC 4.0` non-commercial academic use only.)*
 
 > **Important tip for long, faded, or dense documents:** Rather than only dragging the image into chat, sharing its **local file path** (e.g., `/Users/.../Desktop/document.webp`) is specifically recommended. This lets `belge_hazirla` and `satir_bol` run at full original resolution without chat-upload downscaling, applying Sauvola background cleanup, curved-line deskewing, and line-by-line zoomed crops for the highest reading accuracy. *(On macOS Finder, right-click the file, hold `Option (⌥)`, and choose **"Copy ... as Pathname"**.)*
 
@@ -30,7 +31,7 @@ A real Ottoman archival document facsimile and its **4-page full academic transc
 1. **OpenCV remains the default engine:** OpenCV and the local lexicon/rasm verifier keep the core installation lightweight, fast, and fully offline.
 2. **Why Kraken, local HTR, and Helsinki neural LMs are optional:**
    - **License separation:** Code is MIT-licensed, while the optional Helsinki models (`ota-roberta-base`, `ota-roberta-base-kadisicilleri`, `ota-mdeberta-v3-base-ner`) are **CC BY-NC 4.0** (non-commercial academic use).
-   - **Lightweight core:** PyTorch, Transformers, Kraken, and model weights require several GB of disk/RAM and are isolated in an optional `.venv_htr` (`requirements-htr.txt`).
+   - **Lightweight core:** PyTorch, Transformers, Kraken, and model weights require ~5.75 GB of disk on macOS (`.venv_htr` ~850 MB + 4 lazily downloaded models ~4.9 GB) or ~7.5–9 GB on Windows/Linux with CUDA (each model downloads only on first use), and are isolated in an optional `.venv_htr` (`requirements-htr.txt`).
    - **Visual-evidence priority:** Core reading and rasm verification work without external ML layers; neural models provide optional advisory signals only.
 3. **Kraken scope (v3.0.0):** When installed in `.venv_htr`, Kraken provides advanced line segmentation/polygon masking (especially for Rik'a, Divanî, Ta'lîk, curved/dense, multi-column, or faded documents) as well as optional local HTR via `satir_htr_oku` alongside `OttomanNLP/Azra-1-Mini-0.8b`.
 4. **Target architecture:**
@@ -40,12 +41,15 @@ A real Ottoman archival document facsimile and its **4-page full academic transc
 
 ## Quick Installation (macOS, Linux, Raspberry Pi, Windows)
 
+> **Instruction for Installing AI Agents (Antigravity / Codex / Claude Code):** If the user simply shares this repository URL and asks to *"install"* it without specifying whether they want `--with-htr`, ask the user one brief question before running `kurulum.py`: *"Alongside the lightweight core install, would you also like me to install the optional local HTR (`Azra-1-Mini-0.8b`) and Helsinki neural language models (`--with-htr`) for higher reading and verification accuracy on difficult manuscripts? (Requires Python 3.10+ and ~5.75 GB on macOS / ~7.5–9 GB with CUDA; models download lazily on first use; Helsinki models are `CC BY-NC 4.0` non-commercial academic use only.)"* Run with `--with-htr` if they say **yes**, or run the standard install if they say **no**.
+
 ```bash
 python3 kurulum.py --client antigravity   # or --client codex / --client claude / --client all
 
 # Optional: also create isolated .venv_htr for Azra HTR + Helsinki neural LMs (Python 3.10+; works with antigravity, codex, claude, and all)
 python3 kurulum.py --client antigravity --with-htr   # or --client codex / claude / all --with-htr
 ```
+*(In Antigravity chat, you can also ask directly to install with `--with-htr` for local HTR and neural language models. No manual model download is needed: once `.venv_htr` is created, each model downloads automatically from Hugging Face on first use.)*
 
 - Creates an isolated `.venv` under `~/.osmanlica-uzmani/.venv` (never modifies system Python, no admin/sudo required).
 - Verifies database SHA-256 and SQLite integrity (`PRAGMA quick_check`).
@@ -55,6 +59,7 @@ python3 kurulum.py --client antigravity --with-htr   # or --client codex / claud
 ### Update & Uninstall
 ```bash
 python3 kurulum.py --update
+python3 kurulum.py --update --with-htr   # Add optional .venv_htr (Azra HTR + Helsinki neural LMs) to an existing install
 python3 kurulum.py --uninstall
 ```
 
