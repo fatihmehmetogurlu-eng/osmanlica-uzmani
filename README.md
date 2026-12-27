@@ -1,7 +1,13 @@
-# Osmanlıca Uzmanı (v3.1.1)
+# Osmanlıca Uzmanı (v3.2.0)
 
 **Osmanlıca Uzmanı**, kendi yapay zekâ modelinizle (Antigravity, Codex, Claude Code veya MCP destekli diğer istemcilerle) Osmanlı Türkçesi arşiv belgelerini, matbu metinleri ve el yazmalarını yüksek disiplinle okumanızı, transkribe etmenizi ve tarihsel olarak doğrulamanızı sağlayan açık kaynaklı bir uzmanlık becerisi ve yerel araç setidir.
 
+> **v3.2.0 yenilikleri:**
+> - **Kapsamlı Osmanlı & Yabancı Prosopografi (`rical_kronoloji` — 1.175 kayıt, Wikidata CC0 1.0 + olgusal kronoloji):** 530 Osmanlı devlet adamı (36 padişah Osmanlıca imlâ & doğum/ölüm bilgileriyle), 424 yabancı hükümdar (Bizans, Habsburg/Avusturya, Rusya, Fransa, İngiltere/Birleşik Krallık, Venedik, Papalık, İspanya, Prusya/Almanya, İsveç, Polonya, Macaristan, İran, Memlûk vb.), 164 yabancı diplomat/devlet adamı (Bâb-ı Âlî sefîrleri) ve 57 tâbi/eyalet yöneticisi. Osmanlıca arşiv lakap ve imlâlarıyla (`Şarlken`, `Deli Petro`, `Demirbaş Şarl`, `I. Fransuva`, `Şah İsmâil`, `Stratford Canning`, `Napolyon Bonapart`).
+> - **Hızlı ters-indeksli & diyakritik-katlamalı eşleyici:** `post_ocr_dogrula.py` içinde `_match_rical_in_text()` ile `< 50 ms` doğrulama ve genel kelimelerde (`kanuni`, `fatih`, `Büyük Elçi`, `Ali`, `Mehmed`, `Sultan`) yanlış pozitif koruması.
+> - **308 resmî BOA fon kodu & 2.054 diplomatik kalıp:** `boa_fon_kodlari` `159 → 308`, `diplomatik_kaliplar` `2.036 → 2.054` (tamamen olgusal).
+> - **Yeni arama desteği:** `bilgi_bankasi_ara(tablo="rical")` (isim/alias veya Hicrî/Milâdî yıl) ve CLI'da `python3 osmanlica_sorgula.py -r "Petro" --devlet Rusya` / `-r "1536"`.
+>
 > **v3.1.1 yenilikleri:**
 > - **17 yerel MCP aracı:** Yeni **`pagexml_iiif_islem`** ile **PAGE-XML (2013/2019)**, **ALTO-XML v4** dışa/içe aktarım ve SSRF korumalı **IIIF v2/v3** manifest çözümleme.
 > - **Genişletilmiş olgusal bilgi bankası:** **212** ricâl/padişah kronolojisi (36 Osmanlı padişahının tamamı + sadrazam/şeyhülislâm/kaptan-ı deryâ/nâzır), **159** BOA fon kodu (`olcu_sikke_fon.py` çevrimdışı 160 fon), **75** morfoloji eki ve **Arapça kırık çoğullar** (*mükesser cem'*).
@@ -83,7 +89,7 @@ Osmanlıca Uzmanı ayrı bir yapay zekâ API anahtarı istemez. Kendi kullandı�
 - **38.760** Osmanlıca ibare ve kalıp
 - **148.853** tarihî Osmanlı yer adı
 - **164.679** Osmanlıca bigram + **1.262.357** Latin bigram + **1.162.926** Latin trigram + **98.109** dönemsel kelime frekansı (`ppm`) *(tamamı doğrulanmış açık lisanslı ve 19. yy kamu malı derlemlerden sıfırdan üretilmiştir)*
-- **2.036** diplomatik kalıp, **101** siyâkat işareti, **159** BOA fon kodu, **212** ricâl/padişah kronolojisi, **75** morfoloji ek kuralı ve ölçü/sikke tabloları
+- **2.054** diplomatik kalıp, **101** siyâkat işareti, **308** resmî BOA fon kodu, **1.175** Osmanlı & yabancı ricâl/hükümdar kronolojisi, **75** morfoloji ek kuralı ve ölçü/sikke tabloları
 - Tüm görsel iyileştirme (`WEBP`, `JPG`, `PNG`, `PDF`, sürh/kırmızı mürekkep ayrıştırma, `--oto-yon`), satır bölme/sayfalama, PAGE-XML/ALTO-XML/IIIF, güvenli çalışma alanı kısıtlaması, hat türüne duyarlı `v2.5.2` rasm (`belge_varliklari` önbellekli), N-yönlü konsensüs, morfoloji/kırık çoğul, diplomatik şablon, tarihsel tutarlılık, siyâkat *yekûn* sağlaması, ebced ve takvim araçları
 
 *(Yalnızca geniş ansiklopedik sözlük açıklaması için sunulan isteğe bağlı `https://lugatim.com/s/<kelime>` bağlantısı tarayıcınızda internet gerektirir.)*

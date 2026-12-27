@@ -77,7 +77,6 @@ def query_dictionary(conn: sqlite3.Connection, q: str, limit: int = 15):
         print(f"{idx}. {kelime}{osm_str} ({kaynak})")
         print(f"   {anlam}\n")
     print(f"Çevrimiçi geniş sözlük (Kubbealtı Lugatı): https://lugatim.com/s/{quote(q.strip())}")
-    print(f"Çevrimiçi geniş sözlük (Kubbealtı Lugatı): https://lugatim.com/s/{quote(q.strip())}")
 
 
 def query_places(conn: sqlite3.Connection, q: str, limit: int = 15):
@@ -320,6 +319,76 @@ def query_fon_elkab(conn: sqlite3.Connection, q: str, limit: int = 15):
     print()
 
 
+def query_rical(conn: sqlite3.Connection, q: str, devlet: str = "", limit: int = 20):
+    cur = conn.cursor()
+    cols = {r[1] for r in cur.execute("PRAGMA table_info(rical_kronoloji)").fetchall()}
+    has_ext = {"devlet_bolge", "kategori", "osmanlica_ad", "alternatif_adlar"}.issubset(cols)
+    sel = (
+        "ad_unvan, imza_kisa, makam, hicri_bas, hicri_bit, miladi_aralik, notlar, "
+        "devlet_bolge, kategori, osmanlica_ad, alternatif_adlar"
+        if has_ext
+        else "ad_unvan, imza_kisa, makam, hicri_bas, hicri_bit, miladi_aralik, notlar, '' AS devlet_bolge, 'osmanli' AS kategori, '' AS osmanlica_ad, '' AS alternatif_adlar"
+    )
+
+    q_clean = (q or "").strip()
+    dev_clean = (devlet or "").strip()
+    if q_clean.isdigit() and 3 <= len(q_clean) <= 4:
+        yr = int(q_clean)
+        if 1350 <= yr <= 1925:
+            h_yr = int(round((yr - 622) * 33.0 / 32.0))
+            yr_label = f"Milâdî {yr} (~Hicrî {h_yr})"
+        else:
+            h_yr = yr
+            yr_label = f"Hicrî {h_yr}"
+        print(f"=== RİCÂL & YABANCI ŞAHSİYETLER ({yr_label}) ===")
+        sql = f"SELECT {sel} FROM rical_kronoloji WHERE hicri_bas <= ? AND hicri_bit >= ?"
+        params = [h_yr, h_yr]
+        if dev_clean and has_ext:
+            sql += " AND devlet_bolge LIKE ?"
+            params.append(f"%{dev_clean}%")
+        sql += " ORDER BY CASE kategori WHEN 'osmanli' THEN 0 WHEN 'osmanli_eyalet_tabi' THEN 1 WHEN 'yabanci_hukumdar' THEN 2 ELSE 3 END, ad_unvan ASC LIMIT ?"
+        params.append(limit)
+        rows = cur.execute(sql, params).fetchall()
+    else:
+        tr_fold = str.maketrans("âîûêôçğışöüÂÎÛÊÔÇĞIŞÖÜ", "aiueocgisouaiueocgisou")
+        nq = q_clean.replace("İ", "i").replace("I", "i").lower().translate(tr_fold)
+        like_raw = f"%{q_clean}%"
+        like_n = f"%{nq}%"
+        print(f"=== RİCÂL & YABANCI ŞAHSİYETLER: '{q_clean}' ===")
+        if has_ext:
+            sql = (
+                f"SELECT {sel} FROM rical_kronoloji WHERE ("
+                "ad_unvan LIKE ? OR imza_kisa LIKE ? OR imza_norm LIKE ? OR makam LIKE ? "
+                "OR devlet_bolge LIKE ? OR osmanlica_ad LIKE ? OR alternatif_adlar LIKE ? OR notlar LIKE ?)"
+            )
+            params = [like_raw, like_raw, like_n, like_raw, like_raw, like_raw, like_raw, like_raw]
+            if dev_clean:
+                sql += " AND devlet_bolge LIKE ?"
+                params.append(f"%{dev_clean}%")
+        else:
+            sql = (
+                f"SELECT {sel} FROM rical_kronoloji WHERE ("
+                "ad_unvan LIKE ? OR imza_kisa LIKE ? OR imza_norm LIKE ? OR makam LIKE ? OR notlar LIKE ?)"
+            )
+            params = [like_raw, like_raw, like_n, like_raw, like_raw]
+        sql += " ORDER BY LENGTH(ad_unvan) ASC LIMIT ?"
+        params.append(limit)
+        rows = cur.execute(sql, params).fetchall()
+
+    if not rows:
+        print("  Sonuç bulunamadı.\n")
+        return
+    for ad, imza, makam, hb, hbit, miladi, notlar, dev, kat, osm, alt in rows:
+        osm_s = f" [{osm}]" if osm else ""
+        dev_s = f" | {dev}" if dev else ""
+        print(f"• {ad}{osm_s} — {makam}{dev_s} ({hb}-{hbit} H / {miladi})")
+        if alt:
+            print(f"   Diğer adlar: {alt}")
+        if notlar:
+            print(f"   {notlar}")
+    print()
+
+
 def query_olcu_sikke(conn: sqlite3.Connection, q: str, limit: int = 20):
     cur = conn.cursor()
     print(f"=== OSMANLI ÖLÇÜ, TARTI VE SİKKE BİRİMLERİ: '{q}' ===")
@@ -349,6 +418,8 @@ def main():
     parser.add_argument("-d", "--diplomatik", help="Diplomatik kalıplar ve formüller sorgusu")
     parser.add_argument("--fon", help="BOA fon kodları (48 fon) ve Elkâb-ı Resmiyye (26 kayıt) sorgusu")
     parser.add_argument("--olcu", help="Osmanlı ölçü, tartı ve sikke birimleri (26 kayıt) sorgusu")
+    parser.add_argument("-r", "--rical", help="Osmanlı ricâli ve yabancı şahsiyetler kronolojisi (isim, alias veya yıl)")
+    parser.add_argument("--devlet", default="", help="--rical sorgusunda devlet/bölge filtresi")
     parser.add_argument("--okumalar", nargs="?", const="*", help="Doğrulanmış arşiv okumalarını ara veya listele")
     parser.add_argument("--okuma-ekle", help="JSON dosyasından yeni doğrulanmış okuma kaydet")
     parser.add_argument("--kamus-harf", help="Kâmûs-ı Türkî ve Redhouse harf babı sayfa indeksi")
@@ -378,6 +449,8 @@ def main():
         query_fon_elkab(conn, args.fon, args.limit)
     if args.olcu:
         query_olcu_sikke(conn, args.olcu, args.limit)
+    if args.rical:
+        query_rical(conn, args.rical, devlet=args.devlet, limit=args.limit)
     if args.okumalar is not None:
         query_okumalar(conn, args.okumalar, args.limit)
     if args.okuma_ekle:

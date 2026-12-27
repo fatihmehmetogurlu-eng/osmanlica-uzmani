@@ -67,65 +67,13 @@ def _load_osmanlica_core():
 
 def _public_resolve_db_path() -> str:
     from pathlib import Path as _Path
-    _core = _load_osmanlica_core()
-    return str(_core.resolve_kb_path(profile="public_local", base_dir=_Path(__file__).resolve().parent))
-
-
-def _public_open_kb_readonly(db_path: str = None):
-    from pathlib import Path as _Path
-    _core = _load_osmanlica_core()
-    return _core.open_kb_readonly(
-        profile="public_local",
-        base_dir=_Path(__file__).resolve().parent,
-        env_db_path=db_path or None,
-    )
-
-
-def _load_osmanlica_core():
-    import json as _json
-    import os as _os
-    import sys as _sys
-    from pathlib import Path as _Path
-    _here = _Path(__file__).resolve().parent
-    _search_roots = []
-    _env_home = _os.environ.get("OSMANLICA_HOME", "").strip()
-    if _env_home:
-        _search_roots.append(_Path(_env_home).expanduser().resolve())
-    _cur = _here
-    for _ in range(5):
-        _marker = _cur / ".osmanlica_public_managed.json"
-        if _marker.is_file():
-            try:
-                _mdata = _json.loads(_marker.read_text(encoding="utf-8"))
-                _ih = _mdata.get("install_home")
-                if isinstance(_ih, str) and _ih.strip():
-                    _search_roots.append(_Path(_ih).expanduser().resolve())
-            except Exception:
-                pass
-        _search_roots.append(_cur)
-        if _cur.parent == _cur:
-            break
-        _cur = _cur.parent
-    _search_roots.append((_Path.home() / ".osmanlica-uzmani").resolve())
-    for _r in _search_roots:
-        if (_r / "osmanlica_core.py").is_file():
-            _rs = str(_r)
-            if _rs not in _sys.path:
-                _sys.path.insert(0, _rs)
-            break
-    import osmanlica_core as _core
-    return _core
-
-
-def _public_resolve_db_path() -> str:
-    from pathlib import Path as _Path
     if os.environ.get("OSMANLICA_PROFILE", "").strip() == "public_local" or os.environ.get("OSMANLICA_PUBLIC_ONLY", "").strip() in ("1", "true", "yes"):
         _core = _load_osmanlica_core()
         return str(_core.resolve_kb_path(profile="public_local", base_dir=_Path(__file__).resolve().parent))
     env_p = os.environ.get("OSMANLICA_DB_PATH", "").strip()
     if env_p and _Path(env_p).expanduser().is_file():
         return str(_Path(env_p).expanduser().resolve())
-    root_kb = _Path(__file__).resolve().parent.parent.parent / "osmanlica_public_kb.db"
+    root_kb = _Path(__file__).resolve().parent.parent.parent / "osmanlica_kb.db"
     if root_kb.is_file():
         return str(root_kb.resolve())
     _core = _load_osmanlica_core()
@@ -573,6 +521,161 @@ def _ascii_fold_tr(text: str) -> str:
     return normalize_tr(text).translate(str.maketrans({"ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ş": "s", "ü": "u"}))
 
 
+_GENERIC_SINGLE_NAME_STOPWORDS = {
+    "ali", "mehmed", "mehmet", "ahmed", "ahmet", "mustafa", "hasan", "huseyin",
+    "ibrahim", "osman", "mahmud", "selim", "murad", "suleyman", "yusuf", "ismail",
+    "omer", "halil", "salih", "bekir", "sultan", "pasa", "efendi", "bey", "aga",
+    "han", "kral", "sah", "car", "papa", "louis", "charles", "henry", "george",
+    "ivan", "petro", "peter", "karl", "ferdinand", "wilhelm", "franz", "john",
+    "edward", "james", "richard", "alexander", "nicholas", "philip", "leo", "pius",
+    "paul", "urban", "clement", "gregory", "innocent", "benedict", "victor",
+    "emmanuel", "frederick", "friedrich", "kanuni", "fatih", "victoria", "timur",
+}
+_GENERIC_PHRASE_STOPWORDS = {"buyuk elci", "devlet gorevlisi"}
+_RICAL_INDEX_CACHE: Dict[Tuple[str, int], Dict[str, Any]] = {}
+_ARABIC_CHAR_RE = re.compile(r"[\u0600-\u06FF]")
+_FOLDED_TOK_RE = re.compile(r"[a-z0-9]+")
+
+
+def _get_rical_index(conn: sqlite3.Connection) -> Dict[str, Any]:
+    """rical_kronoloji için ASCII-katlamalı ters indeks önbelleği kurar."""
+    db_list = conn.execute("PRAGMA database_list").fetchall()
+    db_id = str(db_list[0][2]) if db_list else str(id(conn))
+    row_count = int(conn.execute("SELECT COUNT(*) FROM rical_kronoloji").fetchone()[0])
+    cache_key = (db_id, row_count)
+    if cache_key in _RICAL_INDEX_CACHE:
+        return _RICAL_INDEX_CACHE[cache_key]
+
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(rical_kronoloji)").fetchall()}
+    sel_cols = ["ad_unvan", "imza_kisa", "imza_norm", "makam", "hicri_bas", "hicri_bit", "miladi_aralik"]
+    for opt in ("devlet_bolge", "kategori", "osmanlica_ad", "alternatif_adlar"):
+        if opt in cols:
+            sel_cols.append(opt)
+
+    rows = conn.execute(f"SELECT {', '.join(sel_cols)} FROM rical_kronoloji").fetchall()
+    by_anchor: Dict[str, List[Tuple[str, str, Dict[str, Any]]]] = {}
+    arabic_entries: List[Tuple[str, Dict[str, Any]]] = []
+
+    for r in rows:
+        d = {sel_cols[i]: r[i] for i in range(len(sel_cols))}
+        rec = {
+            "ad_unvan": d.get("ad_unvan") or "",
+            "imza_kisa": d.get("imza_kisa") or "",
+            "makam": d.get("makam") or "",
+            "hicri_bas": int(d.get("hicri_bas") or 0),
+            "hicri_bit": int(d.get("hicri_bit") or 0),
+            "miladi_aralik": d.get("miladi_aralik") or "",
+            "devlet_bolge": d.get("devlet_bolge") or "",
+            "kategori": d.get("kategori") or "osmanli",
+            "osmanlica_ad": d.get("osmanlica_ad") or "",
+        }
+        aliases_raw: List[str] = []
+        if rec["imza_kisa"]:
+            aliases_raw.append(rec["imza_kisa"])
+        alt_str = d.get("alternatif_adlar") or ""
+        if alt_str:
+            aliases_raw.extend(x.strip() for x in alt_str.split("|") if x.strip())
+
+        seen_fold = set()
+        for raw_alias in aliases_raw:
+            fa = _fold_ascii_tr(raw_alias)
+            if len(fa) < 5 or fa in seen_fold or fa in _GENERIC_PHRASE_STOPWORDS:
+                continue
+            toks = _FOLDED_TOK_RE.findall(fa)
+            if not toks:
+                continue
+            if len(toks) == 1 and fa in _GENERIC_SINGLE_NAME_STOPWORDS:
+                continue
+            seen_fold.add(fa)
+            # En ayırt edici (uzun, stopword olmayan) token'ı çıpa olarak seç
+            non_stop = [t for t in toks if len(t) >= 3 and t not in _GENERIC_SINGLE_NAME_STOPWORDS]
+            anchor = max(non_stop or toks, key=len)
+            by_anchor.setdefault(anchor, []).append((fa, raw_alias, rec))
+
+        osm = (rec["osmanlica_ad"] or "").strip()
+        if len(osm) >= 5 and _ARABIC_CHAR_RE.search(osm):
+            arabic_entries.append((osm, rec))
+
+    idx_obj = {"by_anchor": by_anchor, "arabic_entries": arabic_entries}
+    if len(_RICAL_INDEX_CACHE) > 8:
+        _RICAL_INDEX_CACHE.clear()
+    _RICAL_INDEX_CACHE[cache_key] = idx_obj
+    return idx_obj
+
+
+def _match_rical_in_text(
+    text: str,
+    conn: sqlite3.Connection,
+    hicri_yil: int = 0,
+) -> List[Dict[str, Any]]:
+    """Ters indeks kullanarak metindeki Osmanlı ve yabancı şahsiyetleri hızlı ve doğru eşler."""
+    if not text:
+        return []
+    idx = _get_rical_index(conn)
+    norm_full = _fold_ascii_tr(text)
+    tok_set = set(_FOLDED_TOK_RE.findall(norm_full))
+
+    matched: Dict[str, Tuple[int, Dict[str, Any]]] = {}
+    by_anchor = idx["by_anchor"]
+    seen_cand = set()
+
+    for tok in tok_set:
+        cands = by_anchor.get(tok)
+        if not cands:
+            continue
+        for fa, raw_alias, rec in cands:
+            ck = (rec["ad_unvan"], fa)
+            if ck in seen_cand:
+                continue
+            seen_cand.add(ck)
+            if re.search(r"(?<!\w)" + re.escape(fa) + r"(?!\w)", norm_full):
+                prev = matched.get(rec["ad_unvan"])
+                if prev is None or len(fa) > prev[0]:
+                    uyumlu = (rec["hicri_bas"] <= hicri_yil <= rec["hicri_bit"]) if hicri_yil > 0 else None
+                    matched[rec["ad_unvan"]] = (
+                        len(fa),
+                        {
+                            "ad_unvan": rec["ad_unvan"],
+                            "imza_kisa": rec["imza_kisa"],
+                            "makam": rec["makam"],
+                            "devlet_bolge": rec["devlet_bolge"],
+                            "kategori": rec["kategori"],
+                            "osmanlica_ad": rec["osmanlica_ad"],
+                            "eslesen_ifade": raw_alias,
+                            "hicri_bas": rec["hicri_bas"],
+                            "hicri_bit": rec["hicri_bit"],
+                            "hicri_aralik": f"{rec['hicri_bas']}-{rec['hicri_bit']}",
+                            "miladi_aralik": rec["miladi_aralik"],
+                            "tarih_uyumlu": uyumlu,
+                        },
+                    )
+
+    if _ARABIC_CHAR_RE.search(text):
+        for osm, rec in idx["arabic_entries"]:
+            if osm in text and rec["ad_unvan"] not in matched:
+                uyumlu = (rec["hicri_bas"] <= hicri_yil <= rec["hicri_bit"]) if hicri_yil > 0 else None
+                matched[rec["ad_unvan"]] = (
+                    len(osm),
+                    {
+                        "ad_unvan": rec["ad_unvan"],
+                        "imza_kisa": rec["imza_kisa"],
+                        "makam": rec["makam"],
+                        "devlet_bolge": rec["devlet_bolge"],
+                        "kategori": rec["kategori"],
+                        "osmanlica_ad": osm,
+                        "eslesen_ifade": osm,
+                        "hicri_bas": rec["hicri_bas"],
+                        "hicri_bit": rec["hicri_bit"],
+                        "hicri_aralik": f"{rec['hicri_bas']}-{rec['hicri_bit']}",
+                        "miladi_aralik": rec["miladi_aralik"],
+                        "tarih_uyumlu": uyumlu,
+                    },
+                )
+
+    ordered = sorted(matched.values(), key=lambda x: (-x[0], x[1]["ad_unvan"]))
+    return [item[1] for item in ordered]
+
+
 def verify_historical_consistency(
     text: str,
     hicri_yil: int = 0,
@@ -612,17 +715,15 @@ def verify_historical_consistency(
             r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
         }
         if "rical_kronoloji" in existing_tables:
-            for r in conn.execute("SELECT * FROM rical_kronoloji").fetchall():
-                imza_n = r["imza_norm"] or ""
-                if len(imza_n) >= 4 and re.search(r"\b" + re.escape(imza_n) + r"\b", norm_full):
-                    if hicri_yil > 0 and not (r["hicri_bas"] <= hicri_yil <= r["hicri_bit"]):
-                        uyarilar.append({
-                            "tur": "rical_tarih_tutarsizligi",
-                            "oge": r["ad_unvan"],
-                            "belge_hicri_yil": hicri_yil,
-                            "beklenen_hicri_aralik": f"{r['hicri_bas']}-{r['hicri_bit']} ({r['miladi_aralik']})",
-                            "gerekce": f"Ricâl kaydı '{r['ad_unvan']}' için Hicrî {hicri_yil} görev aralığı ({r['hicri_bas']}-{r['hicri_bit']}) dışında.",
-                        })
+            for r in _match_rical_in_text(text or "", conn, hicri_yil=hicri_yil):
+                if hicri_yil > 0 and r["tarih_uyumlu"] is False:
+                    uyarilar.append({
+                        "tur": "rical_tarih_tutarsizligi",
+                        "oge": r["ad_unvan"],
+                        "belge_hicri_yil": hicri_yil,
+                        "beklenen_hicri_aralik": f"{r['hicri_aralik']} ({r['miladi_aralik']})",
+                        "gerekce": f"Ricâl kaydı '{r['ad_unvan']}' için Hicrî {hicri_yil} görev aralığı ({r['hicri_aralik']}) dışında.",
+                    })
 
     return {
         "hicri_yil": hicri_yil or None,
@@ -681,6 +782,33 @@ def align_dual_readings(pass_a: str, pass_b: str) -> Dict[str, Any]:
     }
 
 
+_CONSENSUS_WORD_RE = re.compile(
+    r"[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]+"
+    r"|[A-Za-zÇĞİÖŞÜçğıöşüÂÎÛâîû'‘’\-]+"
+    r"|[0-9٠-٩]+"
+)
+_AR_DIACRITICS_RE = re.compile(r"[\u064B-\u065F\u0670\u0640\u200c\u200d]")
+_AR_NORM_TRANS = str.maketrans({
+    "ك": "ک",
+    "ي": "ی",
+    "ى": "ی",
+    "أ": "ا",
+    "إ": "ا",
+    "آ": "ا",
+    "ة": "ه",
+    "ؤ": "و",
+    "ئ": "ی",
+})
+
+
+def _normalize_consensus_tok(tok: str) -> str:
+    if not tok:
+        return ""
+    if _ARABIC_CHAR_RE.search(tok):
+        return _AR_DIACRITICS_RE.sub("", tok).translate(_AR_NORM_TRANS)
+    return normalize_tr(tok)
+
+
 def align_multi_readings(
     readings: List[Any],
     weights: Optional[List[float]] = None,
@@ -688,6 +816,7 @@ def align_multi_readings(
 ) -> Dict[str, Any]:
     """
     N-yönlü (2..N model) çoklu okuma konsensüs oylayıcısı (medoid pivot + ağırlıklı oy).
+    Hem Latin hem Arap harfli Osmanlıca tokenlarını destekler.
     `readings`: düz metin listesi [str, ...] veya [{"kaynak": str, "metin": str, "agirlik": float}, ...].
     Eşitlik veya eşik altı uyuşmada token `status="uncertain"`, `needs_zoom=True` olarak işaretlenir.
     """
@@ -702,8 +831,8 @@ def align_multi_readings(
             src = f"model_{i+1}"
             wt = float(weights[i]) if weights and i < len(weights) else 1.0
         if txt:
-            toks = WORD_RE.findall(txt)
-            norms = [normalize_tr(t) for t in toks]
+            toks = _CONSENSUS_WORD_RE.findall(txt)
+            norms = [_normalize_consensus_tok(t) for t in toks]
             normalized_inputs.append({"kaynak": src, "metin": txt, "agirlik": max(0.01, wt), "toks": toks, "norms": norms})
 
     if not normalized_inputs:
@@ -770,7 +899,7 @@ def align_multi_readings(
                         )
                     else:
                         tok_raw = "<bos>"
-                    nk = normalize_tr(tok_raw) if tok_raw != "<bos>" else "<bos>"
+                    nk = _normalize_consensus_tok(tok_raw) if tok_raw != "<bos>" else "<bos>"
                     slot_votes[pk][nk] = slot_votes[pk].get(nk, 0.0) + w_j
                     slot_forms[pk].setdefault(nk, tok_raw)
             elif tag == "delete":
@@ -980,27 +1109,24 @@ def verify_transcription(
                     }
                 )
 
-    # Ricâl / Padişah kronoloji doğrulaması
+    # Ricâl / Padişah & yabancı şahsiyetler kronoloji doğrulaması (ters indeksli)
     rical_hits = []
     if "rical_kronoloji" in existing_tables:
-        norm_full = normalize_tr(text or "")
-        rows = c.execute("SELECT * FROM rical_kronoloji").fetchall()
-        for r in rows:
-            imza_n = r["imza_norm"] or ""
-            if len(imza_n) >= 4 and re.search(r"\b" + re.escape(imza_n) + r"\b", norm_full):
-                uyumlu = None
-                if hicri_yil:
-                    uyumlu = (r["hicri_bas"] <= hicri_yil <= r["hicri_bit"])
-                rical_hits.append(
-                    {
-                        "ad_unvan": r["ad_unvan"],
-                        "imza_kisa": r["imza_kisa"],
-                        "makam": r["makam"],
-                        "hicri_aralik": f"{r['hicri_bas']}-{r['hicri_bit']}",
-                        "miladi_aralik": r["miladi_aralik"],
-                        "tarih_uyumlu": uyumlu,
-                    }
-                )
+        for r in _match_rical_in_text(text or "", conn, hicri_yil=hicri_yil):
+            rical_hits.append(
+                {
+                    "ad_unvan": r["ad_unvan"],
+                    "imza_kisa": r["imza_kisa"],
+                    "makam": r["makam"],
+                    "devlet_bolge": r["devlet_bolge"],
+                    "kategori": r["kategori"],
+                    "osmanlica_ad": r["osmanlica_ad"],
+                    "eslesen_ifade": r["eslesen_ifade"],
+                    "hicri_aralik": r["hicri_aralik"],
+                    "miladi_aralik": r["miladi_aralik"],
+                    "tarih_uyumlu": r["tarih_uyumlu"],
+                }
+            )
 
     morfoloji = analyze_morphology(text or "", conn=conn)
     tarihsel = verify_historical_consistency(text or "", hicri_yil=hicri_yil, conn=conn)

@@ -22,17 +22,30 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 
 
 def _resolve_db_path() -> Optional[Path]:
-    from osmanlica_core import resolve_kb_path
-    try:
+    env_profile = os.environ.get("OSMANLICA_PROFILE", "").strip()
+    if env_profile == "public_local" or os.environ.get("OSMANLICA_PUBLIC_ONLY", "").strip() in ("1", "true", "yes"):
+        from osmanlica_core import resolve_kb_path
         p = resolve_kb_path(profile="public_local", base_dir=SCRIPT_DIR)
         return p if p.is_file() else None
-    except PermissionError:
-        raise
+    env_p = os.environ.get("OSMANLICA_DB_PATH", "").strip()
+    candidates: List[Path] = []
+    if env_p:
+        candidates.append(Path(env_p).expanduser())
+    candidates.extend([
+        SCRIPT_DIR / "osmanlica_kb.db",
+        SCRIPT_DIR.parent.parent.parent / "data" / "osmanlica_kb.db",
+        Path("/Users/fmo/antigravity/Osmanlıca/osmanlica_kb.db"),
+    ])
+    for c in candidates:
+        if c.is_file():
+            return c.resolve()
+    return None
 
 
 def _resolve_scripts_dir() -> Optional[Path]:
     candidates = [
         SCRIPT_DIR if (SCRIPT_DIR / "rasm_ara.py").is_file() else None,
+        SCRIPT_DIR / "osmanlica-uzmani" / "scripts",
         SCRIPT_DIR / "skills" / "osmanlica-uzmani" / "scripts",
     ]
     for c in candidates:
@@ -64,7 +77,13 @@ def _to_jsonable(obj: Any) -> Any:
 
 def _connect_db() -> sqlite3.Connection:
     from osmanlica_core import open_kb_readonly
-    conn = open_kb_readonly(profile="public_local", base_dir=SCRIPT_DIR)
+    env_profile = os.environ.get("OSMANLICA_PROFILE", "").strip()
+    if env_profile == "public_local" or os.environ.get("OSMANLICA_PUBLIC_ONLY", "").strip() in ("1", "true", "yes"):
+        conn = open_kb_readonly(profile="public_local", base_dir=SCRIPT_DIR)
+    else:
+        if DB_PATH is None:
+            raise FileNotFoundError("osmanlica_kb.db bulunamadı.")
+        conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -951,6 +970,41 @@ def tool_bilgi_bankasi_ara(args: Dict[str, Any]) -> Any:
                 (like_q, min(limit, 10)),
             ).fetchall()
             out["kitap_sayfalari"] = [dict(r) for r in rows]
+
+        if tablo in ("tumu", "rical") and _table_exists(conn, "rical_kronoloji"):
+            r_cols = {r[1] for r in conn.execute("PRAGMA table_info(rical_kronoloji)").fetchall()}
+            has_ext = {"devlet_bolge", "kategori", "osmanlica_ad", "alternatif_adlar"}.issubset(r_cols)
+            sel = (
+                "ad_unvan, imza_kisa, makam, hicri_bas, hicri_bit, miladi_aralik, "
+                "devlet_bolge, kategori, osmanlica_ad, alternatif_adlar, notlar"
+                if has_ext
+                else "ad_unvan, imza_kisa, makam, hicri_bas, hicri_bit, miladi_aralik, notlar"
+            )
+            if sorgu.isdigit() and 3 <= len(sorgu) <= 4:
+                yr = int(sorgu)
+                h_yr = int(round((yr - 622) * 33.0 / 32.0)) if 1350 <= yr <= 1925 else yr
+                rows = conn.execute(
+                    f"SELECT {sel} FROM rical_kronoloji WHERE hicri_bas <= ? AND hicri_bit >= ? LIMIT ?",
+                    (h_yr, h_yr, limit),
+                ).fetchall()
+            elif has_ext:
+                tr_fold = str.maketrans("âîûêôçğışöüÂÎÛÊÔÇĞIŞÖÜ", "aiueocgisouaiueocgisou")
+                nq = f"%{sorgu.replace('İ', 'i').replace('I', 'i').lower().translate(tr_fold)}%"
+                rows = conn.execute(
+                    f"SELECT {sel} FROM rical_kronoloji WHERE "
+                    "ad_unvan LIKE ? OR imza_kisa LIKE ? OR imza_norm LIKE ? OR makam LIKE ? "
+                    "OR devlet_bolge LIKE ? OR osmanlica_ad LIKE ? OR alternatif_adlar LIKE ? OR notlar LIKE ? "
+                    "LIMIT ?",
+                    (like_q, like_q, nq, like_q, like_q, like_q, like_q, like_q, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    f"SELECT {sel} FROM rical_kronoloji WHERE "
+                    "ad_unvan LIKE ? OR imza_kisa LIKE ? OR imza_norm LIKE ? OR makam LIKE ? OR notlar LIKE ? "
+                    "LIMIT ?",
+                    (like_q, like_q, like_q, like_q, like_q, limit),
+                ).fetchall()
+            out["rical_kronoloji"] = [dict(r) for r in rows]
     finally:
         conn.close()
 
@@ -1212,14 +1266,14 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "bilgi_bankasi_ara",
-        "description": "osmanlica_public_kb.db içindeki sozluk, diplomatik_kaliplar, siyakat_ve_rumuzat ve varsa kitap_sayfalari tablolarında arama yapar.",
+        "description": "osmanlica_public_kb.db içindeki sozluk, diplomatik_kaliplar, siyakat_ve_rumuzat, rical_kronoloji (isim/alias veya yıl) ve varsa kitap_sayfalari tablolarında arama yapar.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "sorgu": {"type": "string", "description": "Arama terimi"},
+                "sorgu": {"type": "string", "description": "Arama terimi (veya rical için Hicrî/Milâdî yıl)"},
                 "tablo": {
                     "type": "string",
-                    "enum": ["tumu", "sozluk", "diplomatik", "siyakat", "kitap"],
+                    "enum": ["tumu", "sozluk", "diplomatik", "siyakat", "kitap", "rical"],
                     "default": "tumu",
                 },
                 "limit": {"type": "integer", "default": 15},

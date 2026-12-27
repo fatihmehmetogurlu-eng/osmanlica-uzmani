@@ -1,10 +1,10 @@
 {
-  "version": "3.1.1",
+  "version": "3.2.0",
   "asset_filename": "osmanlica_public_kb.db.gz",
-  "release_url": "https://github.com/fatihmehmetogurlu-eng/osmanlica-uzmani/releases/download/v3.1.1/osmanlica_public_kb.db.gz",
-  "gz_size_bytes": 139112764,
-  "gz_sha256": "d54125faa3497b6a4bb1065fef861d06a9f5e59ae5a4c3d41839159843ac15a9",
-  "db_size_bytes": 393031680,
-  "db_sha256": "1dceb79bf4e579fc730dd676dfec5698c0f9197195c9058bfad164557224c210",
-  "data_license_summary": "Mixed Open Data (CC BY-SA 4.0, Apache-2.0, MIT, CC BY-NC 4.0 Non-Commercial)"
+  "release_url": "https://github.com/fatihmehmetogurlu-eng/osmanlica-uzmani/releases/download/v3.2.0/osmanlica_public_kb.db.gz",
+  "gz_size_bytes": 139757047,
+  "gz_sha256": "756e6fd76aa751b6b535808227fcdfca0bf037a08e53bf12e6693eb71fb1a212",
+  "db_size_bytes": 393494528,
+  "db_sha256": "f7aedafb93cdb8a9aad70136890abc8c6692bed0524a15565fef660b9e5c749e",
+  "data_license_summary": "Mixed Open Data (CC0 1.0, CC BY-SA 4.0, Apache-2.0, MIT, CC BY-NC 4.0 Non-Commercial)"
 }
