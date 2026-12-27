@@ -3,7 +3,7 @@
 **Osmanlıca Uzmanı** yazılım kaynak kodu, betikleri ve kurulum araçları **MIT Lisansı** (`LICENSE`) ile dağıtılır.  
 GitHub Release paketi olarak dağıtılan yerel açık bilgi bankası (`osmanlica_public_kb.db.gz`) ise **kod lisansından ayrı olarak** aşağıdaki doğrulanmış açık lisanslı veri setlerini, açık tarihî derlem istatistiklerini ve olgusal referans tablolarını içerir.
 
-> **Lisans ve Kullanım Notu (v2.5.2.1):** Bilgi bankası (`osmanlica_public_kb.db.gz`) ücretsiz, ticari olmayan akademik, eğitim ve kişisel araştırma kullanımı için **tek ve en kapsamlı açık sürüm** olarak sunulmaktadır. Yazılım kodunun kendisi (veritabanı hariç) MIT Lisansı kapsamındadır. Veritabanında yer alan `CC BY-NC 4.0` kaynakları (`OTC-Corpus`, `Ottoman-Gazetteer`, `HisTR`, `ota-bible-parallel`) nedeniyle veritabanının bütünü yalnızca **ticari olmayan (NonCommercial)** kullanım içindir; `CC BY-SA 4.0` kaynaklarının atıf ve aynı lisansla paylaşım yükümlülükleri korunur.
+> **Lisans ve Kullanım Notu (v3.0.0):** Bilgi bankası (`osmanlica_public_kb.db.gz`) ücretsiz, ticari olmayan akademik, eğitim ve kişisel araştırma kullanımı için **tek ve en kapsamlı açık sürüm** olarak sunulmaktadır. Yazılım kodunun kendisi (veritabanı hariç) MIT Lisansı kapsamındadır. Veritabanında yer alan `CC BY-NC 4.0` kaynakları (`OTC-Corpus`, `Ottoman-Gazetteer`, `ottoman-place-names-gazetteer`, `HisTR`, `ota-bible-parallel`) nedeniyle veritabanının bütünü yalnızca **ticari olmayan (NonCommercial)** kullanım içindir; `CC BY-SA 4.0` kaynaklarının atıf ve aynı lisansla paylaşım yükümlülükleri korunur.
 
 ---
 
@@ -80,6 +80,19 @@ GitHub Release paketi olarak dağıtılan yerel açık bilgi bankası (`osmanlic
     - **Sürüm / Commit:** `c8a8e82c6fc4` (61 benzersiz eğitim eseri; `whole_corpus.txt`, 1 yakın mükerrer ve 5 held-out test eseri hariç)
     - **Kullanım:** Tarihî Latin bigram, trigram, dönemsel kelime frekansı (`ppm_frekans`) ve tanıklanmış/nadir kelime biçimleri.
     - **Koşullar:** Atıf zorunludur; **ticari kullanım yasaktır (NonCommercial)**; Commercial profilde **0** kayıt.
+
+12. **OttomanNLP — `ottoman-place-names-gazetteer` (Yalnızca Academic)**
+    - **Lisans:** Creative Commons Attribution-NonCommercial 4.0 International (**CC BY-NC 4.0**)
+    - **Kaynak Bağlantısı:** https://huggingface.co/datasets/OttomanNLP/ottoman-place-names-gazetteer
+    - **Sürüm / Referans:** `train.parquet` (22.419 ham / 21.538 tekil Osmanlıca–transkripsiyon yer adı çifti)
+    - **Kullanım:** Tarihî Osmanlı yer adları (`yer_adlari`, eksik Arap harfli yazılış tamamlama + rasm/paleo indeks).
+    - **Koşullar:** Atıf zorunludur; **ticari kullanım yasaktır (NonCommercial)**; Commercial profilde **0** kayıt.
+
+13. **OttomanNLP — `Akis-Ottoman-Dataset` (Academic & Commercial)**
+    - **Lisans:** **Apache License 2.0**
+    - **Kaynak Bağlantısı:** https://huggingface.co/datasets/OttomanNLP/Akis-Ottoman-Dataset
+    - **Sürüm / Referans:** 8.036 satır Latin transkripsiyon (`text` sütunu)
+    - **Kullanım:** İstatistiksel dil modelleri (`latin_bigram`, `latin_trigram`).
 
 ---
 

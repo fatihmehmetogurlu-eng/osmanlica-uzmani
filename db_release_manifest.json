@@ -3,8 +3,8 @@
   "profile": "academic",
   "asset_name": "osmanlica_public_kb.db.gz",
   "release_url": "https://github.com/fatihmehmetogurlu-eng/osmanlica-uzmani/releases/download/v3.0.0/osmanlica_public_kb.db.gz",
-  "db_size_bytes": 384237568,
-  "gz_size_bytes": 137158236,
-  "db_sha256": "9546b435d7c0a90a4f53763c5106ae3eac2f4cdc54c3880f0387f7be75bd6181",
-  "gz_sha256": "8150699dbdb57f1d82659fe2067c8f1bb5f6351efb8b5a1fb8c405e6699ea964"
+  "db_size_bytes": 391356416,
+  "gz_size_bytes": 138564243,
+  "db_sha256": "50bb9aec0a4e822e780eac263401c1ee57f74605ed11c7f3ea756bcc82336754",
+  "gz_sha256": "de243da95a95c201d6f003dd37d73e68c99b7c8fc62c3077e8badc305cc932bd"
 }
