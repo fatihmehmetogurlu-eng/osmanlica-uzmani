@@ -44,7 +44,7 @@ Kullanıcı bir Osmanlıca belge görseli veya PDF yüklediğinde:
 ### Kraken ve OpenCV Satır Bölütleme Politikası
 - **Varsayılan:** OpenCV varsayılan ve sıfır ek kurulum gerektiren satır bölütleme motorudur.
 - **İsteğe Bağlı Kraken (`backend="kraken"` veya `"auto"`):** Kraken zorunlu bağımlılık değildir; kurulu değilse `satir_bol` OpenCV ile çalışmaya devam eder. Kurulu olduğunda özellikle **Rik'a, Divanî ve Ta'lîk el yazmaları**, **eğri ve birbirine yaklaşan satırlar**, **sıkışık/karmaşık metin düzenleri**, **çok sütunlu belgeler** ve **silik/yıpranmış belgelerde** gelişmiş akademik satır bölütleme seçeneği olarak önerilir.
-- **Mevcut Sınır ve Karşılaştırma:** Mevcut entegrasyonda Kraken **yalnızca satır bölütleme** yapar (otomatik Osmanlıca HTR okuma henüz yoktur). Gerektiğinde Kraken ve OpenCV sonuçları karşılaştırılır; yalnızca Kraken kullanıldığı için daha doğru sonuç alındığı iddia edilmez.
+- **İsteğe Bağlı Kraken Kurulumu ve Kapsamı:** `kraken` paketi `requirements-htr.txt` içine dâhil değildir; kullanmak için `.venv_htr` içinde ayrıca `pip install kraken` kurulmalıdır. Kurulu olduğunda `satir_bol` içinde satır bölütleme/poligon maskeleme sağlar ve `OSMANLICA_KRAKEN_MODEL=<dosya.mlmodel>` tanımlanırsa `satir_htr_oku` içinde (`Azra-1-Mini-0.8b` ve isteğe bağlı `CHURRO-3B` yanında) yerel HTR olarak çalışır. Kurulu değilse `satir_bol` OpenCV ile devam eder; gerektiğinde Kraken ve OpenCV sonuçları karşılaştırılır.
 
 ---
 
