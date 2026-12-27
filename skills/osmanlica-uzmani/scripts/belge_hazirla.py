@@ -120,6 +120,115 @@ def remove_bleed_through(img):
     return Image.fromarray(cv2.cvtColor(lab_out, cv2.COLOR_LAB2RGB))
 
 
+def extract_red_ink_surh(img, min_ratio: float = 0.0015):
+    """
+    Yazma eser, sicil ve defterlerdeki kırmızı mürekkep (sürh) başlık/tarih/sahh kayıtlarını
+    HSV + LAB renk uzayıyla sararmış/sepya kağıttan ayırır.
+    Döner: (surh_mask_pil, black_only_pil, meta_dict)
+    """
+    if not HAS_CV2:
+        return None, img, {"surh_tespit": False, "surh_oran_yuzde": 0.0, "surh_piksel": 0}
+    rgb = np.array(img.convert("RGB"))
+    h, w = rgb.shape[:2]
+    total_px = max(1, h * w)
+    if h < 16 or w < 16:
+        return None, img, {"surh_tespit": False, "surh_oran_yuzde": 0.0, "surh_piksel": 0}
+
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
+    H, S, V = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
+    a_ch = lab[:, :, 1]
+
+    # Gerçek kırmızı/kızıl sürh: düşük veya en yüksek Hue + belirgin doygunluk + yüksek LAB a*
+    # Sepya/sarı kağıt a* ~ 128-136 bandında kaldığından red_mask'e düşmez.
+    red_mask = (
+        ((H <= 12) | (H >= 168))
+        & (S >= 65)
+        & (V >= 35)
+        & (V <= 235)
+        & (a_ch >= 145)
+    ).astype(np.uint8)
+
+    # Tekil 1-2 px gürültüyü temizle
+    num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(red_mask, connectivity=8)
+    for lbl in range(1, num_labels):
+        if stats[lbl, cv2.CC_STAT_AREA] <= 2:
+            red_mask[labels == lbl] = 0
+
+    surh_px = int(np.count_nonzero(red_mask))
+    ratio = float(surh_px) / float(total_px)
+    detected = ratio >= float(min_ratio)
+
+    meta = {
+        "surh_tespit": bool(detected),
+        "surh_oran_yuzde": round(ratio * 100.0, 4),
+        "surh_piksel": surh_px,
+    }
+    if not detected:
+        return None, img, meta
+
+    # Sürh katmanı: temiz açık zemin üzerinde kırmızı mürekkep vurgusu
+    surh_out = np.full_like(rgb, 250)
+    surh_out[red_mask == 1] = rgb[red_mask == 1]
+
+    # Siyah/kahve gövde katmanı: sürh piksellerini arka plan medyan rengiyle bastır
+    paper_color = np.median(rgb.reshape(-1, 3), axis=0).astype(np.uint8)
+    black_out = rgb.copy()
+    black_out[red_mask == 1] = paper_color
+
+    return Image.fromarray(surh_out), Image.fromarray(black_out), meta
+
+
+def detect_coarse_orientation(img):
+    """
+    0° vs 90°/270° kaba metin yönelimini yatay ve dikey projeksiyon türev enerjisiyle tahmin eder.
+    Düz (yatay) satırlı belgelerde yatay projeksiyon türev varyansı belirgin şekilde yüksektir.
+    """
+    if not HAS_CV2:
+        return {"onerilen_aci": 0, "yatay_enerji": 0.0, "dikey_enerji": 0.0, "oran": 1.0, "guven": "dusuk"}
+    rgb = np.array(img.convert("RGB"))
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    h, w = gray.shape
+    scale = min(1.0, 800.0 / max(1, max(h, w)))
+    if scale < 1.0:
+        gray = cv2.resize(gray, (max(32, int(w * scale)), max(32, int(h * scale))), interpolation=cv2.INTER_AREA)
+
+    thr = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 25, 12)
+    h_proj = np.sum(thr > 64, axis=1).astype(np.float64)
+    v_proj = np.sum(thr > 64, axis=0).astype(np.float64)
+
+    # Boyuttan bağımsız karşılaştırma için satır/sütun sayısına göre normalize et
+    h_energy = float(np.mean(np.diff(h_proj) ** 2)) if h_proj.size > 1 else 0.0
+    v_energy = float(np.mean(np.diff(v_proj) ** 2)) if v_proj.size > 1 else 0.0
+    # Uzunluk farkı etkisini dengele
+    h_norm = h_energy / max(1.0, float(thr.shape[1]) ** 2)
+    v_norm = v_energy / max(1.0, float(thr.shape[0]) ** 2)
+
+    if max(h_norm, v_norm) < 1e-9:
+        return {
+            "onerilen_aci": 0,
+            "yatay_enerji": 0.0,
+            "dikey_enerji": 0.0,
+            "oran": 1.0,
+            "guven": "dusuk",
+        }
+
+    ratio = h_norm / max(1e-12, v_norm)
+    if ratio < 0.65:
+        rec_angle = 90
+        conf = "yuksek" if ratio < 0.40 else "orta"
+    else:
+        rec_angle = 0
+        conf = "yuksek" if ratio > 1.5 else "orta"
+    return {
+        "onerilen_aci": rec_angle,
+        "yatay_enerji": round(h_norm * 1e6, 3),
+        "dikey_enerji": round(v_norm * 1e6, 3),
+        "oran": round(ratio, 3),
+        "guven": conf,
+    }
+
+
 def detect_layout_zones(img):
     """
     Belgedeki temel diplomatik yerleşim bölgelerini okuma sırasıyla döndürür:
@@ -165,6 +274,7 @@ def prepare_document_bundle(
     page_num: int = 0,
     rotate: float = None,
     clean_bleed_through: bool = False,
+    auto_orient: bool = False,
 ):
     """
     Programatik belge ön-işleme API'si (CLI ve MCP `belge_hazirla` tarafından ortak kullanılır).
@@ -175,19 +285,46 @@ def prepare_document_bundle(
     raw_img = load_image(resolved, page_num=page_num)
     os.makedirs(outdir, exist_ok=True)
 
-    deskewed, angle = detect_and_deskew(raw_img)
+    yon_bilgisi = detect_coarse_orientation(raw_img)
+    working_img = raw_img
+    if auto_orient and yon_bilgisi.get("onerilen_aci", 0) in (90, 180, 270):
+        working_img = working_img.rotate(
+            int(yon_bilgisi["onerilen_aci"]),
+            expand=True,
+            resample=Image.BICUBIC,
+            fillcolor=(245, 242, 235),
+        )
+
+    deskewed, angle = detect_and_deskew(working_img)
     if clean_bleed_through:
         deskewed = remove_bleed_through(deskewed)
     if rotate is not None:
         deskewed = deskewed.rotate(rotate, expand=True, resample=Image.BICUBIC, fillcolor=(245, 242, 235))
 
+    surh_img, black_only_img, surh_meta = extract_red_ink_surh(deskewed)
     bolgeler = detect_layout_zones(deskewed)
     crops = create_paleographic_crops(deskewed, deskew_angle=angle)
+    if surh_img is not None:
+        crops.append({
+            "id": "07_surh_kirmizi_murekkep",
+            "title": "7. Sürh (Kırmızı Mürekkep) İzole Katmanı",
+            "desc": "Başlık, tarih, sahh ve kırmızı kayıtları sararmış kağıttan izole eder",
+            "image": surh_img,
+        })
+        crops.append({
+            "id": "07b_siyah_murekkep_ayrik",
+            "title": "7b. Sürhten Arındırılmış Ana Mürekkep Katmanı",
+            "desc": "Kırmızı kayıtların bastırıldığı gövde metin görüntüsü",
+            "image": black_only_img,
+        })
     manifest = {
         "orijinal_dosya": os.path.abspath(resolved),
         "orijinal_korundu": True,
         "orijinal_boyut": [raw_img.width, raw_img.height],
         "egim_acisi": round(angle, 2),
+        "oto_yon_uygulandi": bool(auto_orient),
+        "yon_analizi": yon_bilgisi,
+        "surh_analizi": surh_meta,
         "arka_kusma_temizlendi": bool(clean_bleed_through),
         "bolgeler": bolgeler,
         "kesit_sayisi": len(crops),
@@ -795,6 +932,7 @@ def main():
     parser.add_argument("--clahe", action="store_true", help="Ekstra CLAHE kontrast uygula")
     parser.add_argument("--sauvola", action="store_true", help="Ana görüntüye Sauvola kağıt temizleme uygula")
     parser.add_argument("--arka-kusma-temizle", action="store_true", help="Çift taraflı arka yüz mürekkep kusmasını bastır")
+    parser.add_argument("--oto-yon", action="store_true", help="0/90 kaba metin yönelimini otomatik düzelt")
     parser.add_argument("--rotate", type=float, default=None, help="Özel döndürme açısı (örn: 55, -45)")
 
     args = parser.parse_args()
@@ -813,6 +951,12 @@ def main():
 
     raw_img = load_image(args.girdi, page_num=args.sayfa)
     print(f"1. Belge yüklendi: {raw_img.width}x{raw_img.height} px")
+
+    if args.oto_yon:
+        yon = detect_coarse_orientation(raw_img)
+        if yon["onerilen_aci"] in (90, 180, 270):
+            raw_img = raw_img.rotate(yon["onerilen_aci"], expand=True, resample=Image.BICUBIC, fillcolor=(245, 242, 235))
+            print(f"   -> Otomatik yön düzeltmesi uygulandı: {yon['onerilen_aci']}°")
 
     deskewed, angle = detect_and_deskew(raw_img)
     if abs(angle) > 0.4:

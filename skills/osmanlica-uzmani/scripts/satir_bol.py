@@ -444,13 +444,70 @@ def _detect_curved_lines_in_region(thresh, x_off, y_h, w_full, num_strips=12, su
 _detect_columns_fn = detect_columns
 
 
+def _detect_lines_yolo(pil_img, model_path=None):
+    """
+    İsteğe bağlı YOLO-Seg / OBB Osmanlıca satır bölütleme arka ucu.
+    Varsayılan model yolu: OSMANLICA_YOLO_LINE_MODEL (ör. enesyila/yolo26s_ottoman_printed_line ağırlığı).
+    """
+    from ultralytics import YOLO  # type: ignore[import-not-found]
+
+    mp = (model_path or os.environ.get("OSMANLICA_YOLO_LINE_MODEL", "")).strip()
+    if not mp or not os.path.isfile(mp):
+        raise RuntimeError(
+            "YOLO satır modeli bulunamadı; OSMANLICA_YOLO_LINE_MODEL ortam değişkenini yerel .pt ağırlık yoluna ayarlayın."
+        )
+    w, h = pil_img.size
+    model = YOLO(mp)
+    results = model.predict(source=np.array(pil_img.convert("RGB")), verbose=False)
+    if not results:
+        return []
+    r0 = results[0]
+    parsed = []
+    boxes = getattr(r0, "boxes", None)
+    if boxes is not None and getattr(boxes, "xyxy", None) is not None:
+        for xyxy in boxes.xyxy.tolist():
+            x0, y0, x1, y1 = [int(round(v)) for v in xyxy[:4]]
+            x0, x1 = max(0, x0), min(w - 1, x1)
+            y0, y1 = max(0, y0), min(h - 1, y1)
+            if y1 <= y0 or x1 <= x0:
+                continue
+            ym = int(round((y0 + y1) / 2.0))
+            parsed.append({
+                "satir_no": 0,
+                "sutun_no": 1,
+                "y_top": y0,
+                "y_merkez": ym,
+                "y_bot": y1,
+                "y_bas_sag": ym,
+                "y_son_sol": ym,
+                "sefine_kivrimi_px": 0,
+                "egim_derece": 0.0,
+                "genel_egim_derece": 0.0,
+                "curve_points": [(x0, ym), (x1, ym)],
+                "boundary": [(x0, y0), (x1, y0), (x1, y1), (x0, y1)],
+                "backend": "yolo",
+            })
+    parsed.sort(key=lambda it: it["y_merkez"])
+    for idx, item in enumerate(parsed, start=1):
+        item["satir_no"] = idx
+    return parsed
+
+
 def detect_curved_text_lines(pil_img, num_strips=12, backend="auto", detect_columns=True):
     """
     Belgeyi otomatik olarak sütunlara (RTL) ayırır, eğim analizi yapar ve parçalı eğri taban
-    çizgisini takip eder. `backend`: 'auto' | 'opencv' | 'kraken'.
+    çizgisini takip eder. `backend`: 'auto' | 'opencv' | 'kraken' | 'yolo'.
     """
     w, h = pil_img.size
     eff_backend = (backend or "auto").strip().lower()
+
+    if eff_backend == "yolo":
+        try:
+            return _detect_lines_yolo(pil_img)
+        except ImportError as exc:
+            raise RuntimeError(
+                "ultralytics paketi kurulu değil; 'pip install ultralytics' ile kurun veya backend='opencv' kullanın."
+            ) from exc
 
     if eff_backend == "kraken":
         try:
@@ -958,7 +1015,8 @@ def main():
     parser.add_argument("--outdir", "-o", default="./ciktilar/satirlar", help="Çıktı klasörü")
     parser.add_argument("--kes", action="store_true", help="Her satırı ayrı bir görüntü dosyası olarak da kaydet")
     parser.add_argument("--egri-duzlestir", action="store_true", default=True, help="Yukarı kıvrılan Divânî/Rik'a satırları düzleştirerek kes")
-    parser.add_argument("--backend", default="auto", choices=["auto", "opencv", "kraken"], help="Satır bölütleme motoru (varsayılan: auto)")
+    parser.add_argument("--backend", default="auto", choices=["auto", "opencv", "kraken", "yolo"], help="Satır bölütleme motoru (varsayılan: auto)")
+    parser.add_argument("--pagexml", default="", help="PAGE-XML çıktı dosya yolu (isteğe bağlı)")
     parser.add_argument("--tek-sutun", action="store_true", help="Çok sütunlu RTL ayrıştırmayı devre dışı bırak")
     parser.add_argument("--poligon-maske", dest="poligon_maske", action="store_true", default=True, help="Komşu satır kuyruklarını poligon/koridor maskesiyle temizle (varsayılan: açık)")
     parser.add_argument("--no-poligon-maske", dest="poligon_maske", action="store_false", help="Poligon maskelemeyi kapat")
@@ -1041,6 +1099,17 @@ def main():
         qc_ozeti = summarize_line_qc(curved_meta)
 
     manifest_path = os.path.join(args.outdir, "satirlar_manifest.json")
+    pagexml_out = None
+    if args.pagexml:
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            from pagexml_iiif import export_pagexml
+            px_path = export_pagexml(img.size, curved_meta, os.path.basename(args.girdi), args.pagexml)
+            pagexml_out = str(px_path)
+            print(f"PAGE-XML Çıktısı           : {pagexml_out}")
+        except Exception as exc:
+            print(f"Uyarı: PAGE-XML yazılamadı: {exc}", file=sys.stderr)
+
     with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump({
             "girdi": os.path.abspath(args.girdi),
@@ -1050,6 +1119,7 @@ def main():
             "sayfa_damga_bolgeleri": stamp_regions,
             "qc_ozeti": qc_ozeti,
             "kilavuz_gorsel": os.path.abspath(guide_path),
+            "pagexml_yolu": pagexml_out,
             "satirlar": curved_meta,
         }, f, ensure_ascii=False, indent=2)
     print("=" * 68)

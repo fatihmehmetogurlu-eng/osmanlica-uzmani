@@ -195,6 +195,798 @@ BOA_FONLAR: Dict[str, Dict[str, str]] = {
     },
 }
 
+
+_EXTRA_BOA_FONLAR: Dict[str, Dict[str, str]] = {
+    "A.AMD": {
+        "ad": "Sadâret Âmedî Kalemi Evrâkı",
+        "kurum": "Bâb-ı Âlî / Sadâret",
+        "donem": "1789-1922",
+        "aciklama": "Padişaha arz edilen resmî tezkire ve mazbataların kalem evrâkı"
+    },
+    "A.DVN": {
+        "ad": "Dîvân-ı Hümâyûn Kalemi",
+        "kurum": "Dîvân-ı Hümâyûn",
+        "donem": "1600–1860",
+        "aciklama": "Divân-ı Hümâyûn belgeleri ve arzuhalleri."
+    },
+    "A.DVN.DVE": {
+        "ad": "Düvel-i Ecnebiyye Kalemi",
+        "kurum": "Dîvân-ı Hümâyûn",
+        "donem": "1839–1860",
+        "aciklama": "Yabancı devletler ve elçiliklerle ilgili evrak."
+    },
+    "A.DVN.KLB": {
+        "ad": "Kalemiyye ve Kırtasiye",
+        "kurum": "Dîvân-ı Hümâyûn",
+        "donem": "1839–1860",
+        "aciklama": "Kalem işleri ve tevcihat evrakı."
+    },
+    "A.DVN.MHM": {
+        "ad": "Dîvân-ı Hümâyûn Mühimme Kalemi",
+        "kurum": "Dîvân-ı Hümâyûn",
+        "donem": "1553-1905",
+        "aciklama": "Mühimme defteri hüküm müsveddeleri ve ekleri"
+    },
+    "A.DVN.NMH": {
+        "ad": "Dîvân-ı Hümâyûn Nâme-i Hümâyûn Kalemi",
+        "kurum": "Dîvân-ı Hümâyûn",
+        "donem": "1600-1918",
+        "aciklama": "Yabancı hükümdarlara gönderilen nâme-i hümâyûnlar"
+    },
+    "A.DVN.ŞKT": {
+        "ad": "Dîvân-ı Hümâyûn Şikâyet Kalemi",
+        "kurum": "Dîvân-ı Hümâyûn",
+        "donem": "1649-1837",
+        "aciklama": "Tebaanın şikâyet arzuhalleri üzerine yazılan ahkâm hükümleri"
+    },
+    "A.MKT": {
+        "ad": "Sadâret Mektûbî Kalemi Evrâkı",
+        "kurum": "Bâb-ı Âlî / Sadâret",
+        "donem": "1836-1849",
+        "aciklama": "Sadâret mektûbî kalemi genel yazışmaları"
+    },
+    "A.MKT.DV": {
+        "ad": "Sadâret Mektûbî Kalemi Deâvî",
+        "kurum": "Bâb-ı Âlî / Adliye",
+        "donem": "1849-1862",
+        "aciklama": "Hukuk ve ceza davalarına dair sadâret evrâkı"
+    },
+    "A.MKT.MVL": {
+        "ad": "Sadâret Mektûbî Meclis-i Vâlâ",
+        "kurum": "Sadâret",
+        "donem": "1849–1862",
+        "aciklama": "Meclis-i Vâlâ mazbataları üzerine yapılan sadâret yazışmaları."
+    },
+    "A.MKT.ŞD": {
+        "ad": "Sadâret Mektûbî Kalemi Şûrâ-yı Devlet",
+        "kurum": "Şûrâ-yı Devlet",
+        "donem": "1868-1922",
+        "aciklama": "Şûrâ-yı Devlet ile Sadâret arası yazışmalar"
+    },
+    "A.MTZ.01": {
+        "ad": "Mümtâz Eyâletler — Mısır",
+        "kurum": "Sadâret",
+        "donem": "1839–1922",
+        "aciklama": "Mısır eyâleti yazışmaları."
+    },
+    "A.MTZ.04": {
+        "ad": "Mümtâz Eyâletler — Bulgaristan",
+        "kurum": "Sadâret",
+        "donem": "1878–1908",
+        "aciklama": "Bulgaristan prensliği yazışmaları."
+    },
+    "A.MTZ.05": {
+        "ad": "Mümtâz Eyâletler — Cebel-i Lübnân",
+        "kurum": "Sadâret",
+        "donem": "1861–1918",
+        "aciklama": "Cebel-i Lübnân mutasarrıflığı."
+    },
+    "A.MTZ.GR": {
+        "ad": "Mümtâz Eyâletler — Girid",
+        "kurum": "Sadâret",
+        "donem": "1868–1913",
+        "aciklama": "Girit eyâleti/vilâyeti."
+    },
+    "A.MTZ.KB": {
+        "ad": "Mümtâz Eyâletler — Kıbrıs",
+        "kurum": "Sadâret",
+        "donem": "1878–1914",
+        "aciklama": "Kıbrıs ile ilgili yazışmalar."
+    },
+    "A.NŞT": {
+        "ad": "Dîvân-ı Hümâyûn Nişân Kalemi",
+        "kurum": "Dîvân-ı Hümâyûn",
+        "donem": "1500–1922",
+        "aciklama": "Berat, ferman, nişan ve temliknâme kayıtları."
+    },
+    "AE": {
+        "ad": "Ali Emîrî Tasnifi",
+        "kurum": "Padişah Dönemleri",
+        "donem": "1299-1839",
+        "aciklama": "Padişahlara göre kronolojik ayrılmış ferman, berat ve evrâk"
+    },
+    "AE.OSMN": {
+        "ad": "Ali Emîrî — Osman Gazi",
+        "kurum": "Tarihî Tasnif",
+        "donem": "1299–1326",
+        "aciklama": "I. Osman dönemi belgeleri."
+    },
+    "AE.SABH": {
+        "ad": "Ali Emîrî — I. Abdülhamîd",
+        "kurum": "Tarihî Tasnif",
+        "donem": "1774–1789",
+        "aciklama": "I. Abdülhamîd dönemi belgeleri."
+    },
+    "AE.SAHM": {
+        "ad": "Ali Emîrî — I./III. Ahmed",
+        "kurum": "Tarihî Tasnif",
+        "donem": "1603–1730",
+        "aciklama": "Ahmedler dönemi belgeleri."
+    },
+    "AE.SBYZ": {
+        "ad": "Ali Emîrî — II. Bâyezîd",
+        "kurum": "Tarihî Tasnif",
+        "donem": "1481–1512",
+        "aciklama": "II. Bâyezîd dönemi belgeleri."
+    },
+    "AE.SMHD": {
+        "ad": "Ali Emîrî — I. Mahmûd",
+        "kurum": "Tarihî Tasnif",
+        "donem": "1730–1754",
+        "aciklama": "I. Mahmûd dönemi belgeleri."
+    },
+    "AE.SMMD": {
+        "ad": "Ali Emîrî — II. Mehmed (Fâtih)",
+        "kurum": "Tarihî Tasnif",
+        "donem": "1451–1481",
+        "aciklama": "Fâtih dönemi belgeleri."
+    },
+    "AE.SMRD": {
+        "ad": "Ali Emîrî — III./IV. Murâd",
+        "kurum": "Tarihî Tasnif",
+        "donem": "1574–1640",
+        "aciklama": "Murâdlar dönemi belgeleri."
+    },
+    "AE.SMST": {
+        "ad": "Ali Emîrî — II./III. Mustafâ",
+        "kurum": "Tarihî Tasnif",
+        "donem": "1695–1774",
+        "aciklama": "Mustafâlar dönemi belgeleri."
+    },
+    "AE.SSLM": {
+        "ad": "Ali Emîrî — I. Selîm (Yavuz)",
+        "kurum": "Tarihî Tasnif",
+        "donem": "1512–1520",
+        "aciklama": "I. Selîm dönemi belgeleri."
+    },
+    "AE.SSLY": {
+        "ad": "Ali Emîrî — I. Süleyman (Kânûnî)",
+        "kurum": "Tarihî Tasnif",
+        "donem": "1520–1566",
+        "aciklama": "Kânûnî dönemi belgeleri."
+    },
+    "AE.SİBR": {
+        "ad": "Ali Emîrî — Sultan İbrâhîm",
+        "kurum": "Tarihî Tasnif",
+        "donem": "1640–1648",
+        "aciklama": "Sultan İbrâhîm dönemi belgeleri."
+    },
+    "C.ADL": {
+        "ad": "Cevdet — Adliye",
+        "kurum": "Cevdet Tasnifi",
+        "donem": "1500–1839",
+        "aciklama": "Cevdet tasnifindeki kadılık, dava ve ilâm belgeleri."
+    },
+    "C.AS": {
+        "ad": "Cevdet — Askeriye",
+        "kurum": "Cevdet Tasnifi",
+        "donem": "1500–1839",
+        "aciklama": "Cevdet tasnifindeki askerî yazışmalar, tayinler ve sefer kayıtları."
+    },
+    "C.BH": {
+        "ad": "Cevdet Bahriye",
+        "kurum": "Tersâne-i Âmire / Kaptan Paşa",
+        "donem": "1600-1839",
+        "aciklama": "Donanma, gemi inşası, tersâne ve denizcilik evrâkı"
+    },
+    "C.BLD": {
+        "ad": "Cevdet — Belediye",
+        "kurum": "Cevdet Tasnifi",
+        "donem": "1500–1839",
+        "aciklama": "Narh, esnaf, imar, su yolları ve şehir hizmetleri belgeleri."
+    },
+    "C.DRB": {
+        "ad": "Cevdet Darbhâne",
+        "kurum": "Darbhâne-i Âmire",
+        "donem": "1600-1839",
+        "aciklama": "Sikke darbı, maden, ayar ve darbhâne muhasebesi"
+    },
+    "C.HR": {
+        "ad": "Cevdet Hâriciye",
+        "kurum": "Reîsülküttâblık / Hâriciye",
+        "donem": "1600-1839",
+        "aciklama": "Elçilikler, konsolosluklar, antlaşmalar ve sınır işleri"
+    },
+    "C.MF": {
+        "ad": "Cevdet — Maârif",
+        "kurum": "Cevdet Tasnifi",
+        "donem": "1500–1839",
+        "aciklama": "Medrese, müderrislik, kütüphane ve eğitim belgeleri."
+    },
+    "C.MTZ": {
+        "ad": "Cevdet — Eyâlât-ı Mümtâze",
+        "kurum": "Cevdet Tasnifi",
+        "donem": "1600–1860",
+        "aciklama": "İmtiyazlı eyâletler."
+    },
+    "C.NF": {
+        "ad": "Cevdet Nâfia",
+        "kurum": "Mimarlık / Nâfia",
+        "donem": "1600-1839",
+        "aciklama": "Yol, köprü, su yolu, kanal ve bayındırlık işleri"
+    },
+    "C.SH": {
+        "ad": "Cevdet Sıhhiye",
+        "kurum": "Hekimbaşı / Sıhhiye",
+        "donem": "1600-1839",
+        "aciklama": "Hastane, karantina, tabip, eczane ve salgın belgeleri"
+    },
+    "C.SM": {
+        "ad": "Cevdet Saray",
+        "kurum": "Saray-ı Hümâyûn / Matbah-ı Âmire",
+        "donem": "1600-1839",
+        "aciklama": "Saray masrafları, harem, has ahır ve hediyeler"
+    },
+    "C.TZ": {
+        "ad": "Cevdet Timar",
+        "kurum": "Defterhâne / Timar",
+        "donem": "1600-1839",
+        "aciklama": "Timar, zeâmet tevcihi ve dirlik ihtilafları"
+    },
+    "C.ZB": {
+        "ad": "Cevdet Zabtiye",
+        "kurum": "Yeniçeri Ağası / Zabtiye",
+        "donem": "1600-1839",
+        "aciklama": "Asayiş, eşkıyalık, sürgün, kalebendlik ve zabıta"
+    },
+    "C.İKTS": {
+        "ad": "Cevdet İktisat",
+        "kurum": "Hazine / Ticaret",
+        "donem": "1600-1839",
+        "aciklama": "Esnaf, ticaret, gümrük, imalâthâne ve sanayi belgeleri"
+    },
+    "D.BŞM": {
+        "ad": "Bâb-ı Defterî Başmuhâsebe Kalemi",
+        "kurum": "Defterdarlık",
+        "donem": "1550-1838",
+        "aciklama": "Devletin ana gelir-gider ve muhasebe evrâkı"
+    },
+    "D.CMH": {
+        "ad": "Bâb-ı Defterî Cizye Muhâsebesi",
+        "kurum": "Defterdarlık",
+        "donem": "1600-1838",
+        "aciklama": "Gayrimüslim cizye tahsilat ve evrâk kayıtları"
+    },
+    "D.CRD": {
+        "ad": "Bâb-ı Defterî Cerîde",
+        "kurum": "Bâb-ı Defterî",
+        "donem": "1650–1840",
+        "aciklama": "Cerîde ve yoklama defterleri."
+    },
+    "D.HMH": {
+        "ad": "Bâb-ı Defterî Haremeyn Muhâsebesi",
+        "kurum": "Bâb-ı Defterî",
+        "donem": "1600–1840",
+        "aciklama": "Haremeyn vakıfları muhasebesi."
+    },
+    "D.MKF": {
+        "ad": "Bâb-ı Defterî Mevkûfât",
+        "kurum": "Bâb-ı Defterî",
+        "donem": "1600–1840",
+        "aciklama": "Avârız ve nüzül kayıtları."
+    },
+    "D.MMK": {
+        "ad": "Bâb-ı Defterî Maliye'den Müdevver",
+        "kurum": "Bâb-ı Defterî",
+        "donem": "1550–1840",
+        "aciklama": "Bâb-ı Defterî maliye kayıtları."
+    },
+    "D.TŞF": {
+        "ad": "Bâb-ı Defterî Teşrîfât",
+        "kurum": "Bâb-ı Defterî",
+        "donem": "1650–1840",
+        "aciklama": "Protokol ve teşrîfat."
+    },
+    "D.YNÇ": {
+        "ad": "Bâb-ı Defterî Yeniçeri Kalemi",
+        "kurum": "Bâb-ı Defterî",
+        "donem": "1550–1826",
+        "aciklama": "Yeniçeri mevâcib ve esâmî kayıtları."
+    },
+    "DH.EUM": {
+        "ad": "Dâhiliye Emniyet-i Umûmiye Müdüriyeti",
+        "kurum": "Emniyet-i Umûmiye",
+        "donem": "1909–1922",
+        "aciklama": "Asayiş, pasaport, dernekler ve polis teşkilatı yazışmaları."
+    },
+    "DH.EUM.AYŞ": {
+        "ad": "Emniyet-i Umûmiyye Asayiş",
+        "kurum": "Dâhiliye Nezâreti",
+        "donem": "1909–1922",
+        "aciklama": "Genel asayiş şubesi."
+    },
+    "DH.EUM.ECB": {
+        "ad": "Emniyet-i Umûmiyye Ecânib",
+        "kurum": "Dâhiliye Nezâreti",
+        "donem": "1909–1922",
+        "aciklama": "Yabancı uyruklular şubesi."
+    },
+    "DH.EUM.KLU": {
+        "ad": "Emniyet-i Umûmiyye Kalem-i Umûmî",
+        "kurum": "Dâhiliye Nezâreti",
+        "donem": "1909–1922",
+        "aciklama": "Genel yazı işleri."
+    },
+    "DH.EUM.MTK": {
+        "ad": "Emniyet-i Umûmiyye Müteferrik",
+        "kurum": "Dâhiliye Nezâreti",
+        "donem": "1909–1922",
+        "aciklama": "Müteferrik emniyet işleri."
+    },
+    "DH.EUM.THR": {
+        "ad": "Emniyet-i Umûmiyye Tahrîrât",
+        "kurum": "Dâhiliye Nezâreti",
+        "donem": "1909–1922",
+        "aciklama": "Tahrirat şubesi."
+    },
+    "DH.EUM.VRK": {
+        "ad": "Emniyet-i Umûmiyye Evrâk",
+        "kurum": "Dâhiliye Nezâreti",
+        "donem": "1909–1922",
+        "aciklama": "Evrak şubesi."
+    },
+    "DH.HMŞ": {
+        "ad": "Dâhiliye Hukuk Müşâvirliği",
+        "kurum": "Dâhiliye Nezâreti",
+        "donem": "1911–1922",
+        "aciklama": "Hukuki mütalaalar."
+    },
+    "DH.KMS": {
+        "ad": "Dâhiliye Kalem-i Mahsûs",
+        "kurum": "Dâhiliye Nezâreti",
+        "donem": "1913–1922",
+        "aciklama": "İçişleri Bakanlığı özel kalem evrakı."
+    },
+    "DH.MB.HPS": {
+        "ad": "Dâhiliye Mebânî-i Emîriyye ve Hapishâneler",
+        "kurum": "Dâhiliye Nezâreti",
+        "donem": "1912–1922",
+        "aciklama": "Kamu binaları ve hapishane kayıtları."
+    },
+    "DH.MUİ": {
+        "ad": "Dâhiliye Muhâberât-ı Umûmiye İdâresi",
+        "kurum": "Dâhiliye Nezâreti",
+        "donem": "1909-1910",
+        "aciklama": "II. Meşrutiyet başı taşra genel yazışmaları"
+    },
+    "DH.SAİD": {
+        "ad": "Dâhiliye Sicill-i Ahvâl İdâresi Defterleri",
+        "kurum": "Sicill-i Ahvâl Komisyonu",
+        "donem": "1879-1909",
+        "aciklama": "Osmanlı memurlarının biyografi ve görev kayıtları (~200 defter)"
+    },
+    "DH.SN.THR": {
+        "ad": "Dâhiliye Sicill-i Nüfûs Tahrîrât",
+        "kurum": "Dâhiliye Nezâreti",
+        "donem": "1880–1922",
+        "aciklama": "Nüfus kayıt yazışmaları."
+    },
+    "DH.SYS": {
+        "ad": "Dâhiliye Siyâsî",
+        "kurum": "Dâhiliye Nezâreti",
+        "donem": "1910–1914",
+        "aciklama": "Siyasi işler."
+    },
+    "DH.UMVM": {
+        "ad": "Dâhiliye Umûr-ı Mahalliye-i Vilâyât",
+        "kurum": "Dâhiliye Nezâreti",
+        "donem": "1914–1922",
+        "aciklama": "Vilâyet mahalli işleri."
+    },
+    "DH.İ.UM": {
+        "ad": "Dâhiliye İdâre-i Umûmiye",
+        "kurum": "Dâhiliye Nezâreti",
+        "donem": "1914-1922",
+        "aciklama": "I. Dünya Savaşı ve Mütareke dönemi genel idare evrâkı"
+    },
+    "EV.HMH": {
+        "ad": "Evkâf Haremeyn Muhâsebesi",
+        "kurum": "Evkâf Nezâreti",
+        "donem": "1826–1922",
+        "aciklama": "Haremeyn vakıfları."
+    },
+    "EV.HMH.d": {
+        "ad": "Evkâf Haremeyn Muhasebesi Defterleri",
+        "kurum": "Evkâf Nezâreti",
+        "donem": "1600–1900",
+        "aciklama": "Mekke ve Medine vakıflarının gelir-gider defterleri."
+    },
+    "EV.MKT": {
+        "ad": "Evkâf Mektûbî Kalemi",
+        "kurum": "Evkâf Nezâreti",
+        "donem": "1836–1922",
+        "aciklama": "Evkâf yazışmaları."
+    },
+    "EV.THR": {
+        "ad": "Evkâf Tahrîrât",
+        "kurum": "Evkâf Nezâreti",
+        "donem": "1840–1922",
+        "aciklama": "Vakıf tahrirat evrakı."
+    },
+    "EV.d": {
+        "ad": "Evkâf Defterleri",
+        "kurum": "Evkâf Nezâreti",
+        "donem": "1826–1922",
+        "aciklama": "Vakıf muhasebe ve esas defterleri."
+    },
+    "HR.H": {
+        "ad": "Hâriciye Hukuk",
+        "kurum": "Hâriciye Nezâreti",
+        "donem": "1840–1922",
+        "aciklama": "Milletlerarası hukuk ve anlaşmazlıklar."
+    },
+    "HR.MKT": {
+        "ad": "Hâriciye Mektûbî Kalemi",
+        "kurum": "Hâriciye Nezâreti",
+        "donem": "1840-1895",
+        "aciklama": "Dışişleri Türkçe yazışmaları"
+    },
+    "HR.SFR": {
+        "ad": "Hâriciye Sefâretler",
+        "kurum": "Hâriciye Nezâreti",
+        "donem": "1840–1922",
+        "aciklama": "Elçilik yazışmaları."
+    },
+    "HR.TH": {
+        "ad": "Hâriciye Tahrîrât",
+        "kurum": "Hâriciye Nezâreti",
+        "donem": "1850–1922",
+        "aciklama": "Tahrirat kalemi."
+    },
+    "HR.TO": {
+        "ad": "Hâriciye Tercüme Odası",
+        "kurum": "Hâriciye Nezâreti",
+        "donem": "1839–1922",
+        "aciklama": "Yabancı dildeki belgelerin Osmanlıca tercümeleri."
+    },
+    "HR.İD": {
+        "ad": "Hâriciye İdâre",
+        "kurum": "Hâriciye Nezâreti",
+        "donem": "1840–1922",
+        "aciklama": "İdari dış işleri."
+    },
+    "KK.d": {
+        "ad": "Kâmil Kepeci Tasnifi Defterleri",
+        "kurum": "Dîvân / Bâb-ı Defterî",
+        "donem": "1450-1850",
+        "aciklama": "Ruûs, ahkâm, mukâtaa, mevkûfât ve muhtelif defterler"
+    },
+    "MF.ALY": {
+        "ad": "Maârif Mekâtib-i Âliye",
+        "kurum": "Maârif Nezâreti",
+        "donem": "1870–1922",
+        "aciklama": "Yüksekokullar ve Dârülfünûn."
+    },
+    "MF.İBT": {
+        "ad": "Maârif Mekâtib-i İbtidâiyye",
+        "kurum": "Maârif Nezâreti",
+        "donem": "1870–1922",
+        "aciklama": "İlkokullar."
+    },
+    "ML.CRF": {
+        "ad": "Maliye Sarfiyât",
+        "kurum": "Maliye Nezâreti",
+        "donem": "1840–1922",
+        "aciklama": "Harcama kayıtları."
+    },
+    "ML.EEM": {
+        "ad": "Maliye Emlâk-i Emîriyye",
+        "kurum": "Maliye Nezâreti",
+        "donem": "1840–1922",
+        "aciklama": "Devlet taşınmazları."
+    },
+    "ML.MSF": {
+        "ad": "Maliye Masârıfât",
+        "kurum": "Maliye Nezâreti",
+        "donem": "1840–1922",
+        "aciklama": "Masraf defter ve belgeleri."
+    },
+    "ML.VRD.TMT.d": {
+        "ad": "Temettüât Defterleri",
+        "kurum": "Mâliye Nezâreti",
+        "donem": "1844–1845",
+        "aciklama": "Hâne bazında arazi, hayvan, meslek ve yıllık gelir tespiti defterleri."
+    },
+    "ML.ŞFR": {
+        "ad": "Maliye Şifre",
+        "kurum": "Maliye Nezâreti",
+        "donem": "1885–1922",
+        "aciklama": "Mali şifreli yazışmalar."
+    },
+    "MV": {
+        "ad": "Meclis-i Vükelâ Mazbataları",
+        "kurum": "Bâb-ı Âlî",
+        "donem": "1885-1922",
+        "aciklama": "Osmanlı Bakanlar Kurulu (Meclis-i Vükelâ) karar mazbataları"
+    },
+    "MVL": {
+        "ad": "Meclis-i Vâlâ Evrâkı",
+        "kurum": "Meclis-i Vâlâ",
+        "donem": "1840–1868",
+        "aciklama": "Tanzimat yüksek meclis karar ve mazbataları."
+    },
+    "NFS.d": {
+        "ad": "Nüfus Defterleri",
+        "kurum": "Cerîde Odası / Nüfus Nezâreti",
+        "donem": "1830–1900+",
+        "aciklama": "Müslim ve gayrimüslim erkek nüfusun yaş, eşkâl ve meslek kayıtları."
+    },
+    "T.HFN": {
+        "ad": "Tapu / Defterhâne",
+        "kurum": "Defterhâne-i Hâkânî",
+        "donem": "1500–1922",
+        "aciklama": "Tapu ve mülkiyet kayıtları."
+    },
+    "TS.MA.d": {
+        "ad": "Topkapı Sarayı Müzesi Arşivi Defterleri",
+        "kurum": "Saray Arşivi",
+        "donem": "1450–1922",
+        "aciklama": "Saray defter serisi."
+    },
+    "TS.MA.e": {
+        "ad": "Topkapı Sarayı Müzesi Arşivi Evrakı",
+        "kurum": "Saray Arşivi",
+        "donem": "1450–1922",
+        "aciklama": "Saray evrak serisi."
+    },
+    "Y.A.HUS": {
+        "ad": "Yıldız Sadâret Husûsî Marûzât",
+        "kurum": "Yıldız / Sadâret",
+        "donem": "1876–1909",
+        "aciklama": "Sadrazamlığın saraya sunduğu özel maruzatlar."
+    },
+    "Y.A.RES": {
+        "ad": "Yıldız Sadâret Resmî Marûzât",
+        "kurum": "Yıldız / Sadâret",
+        "donem": "1876–1909",
+        "aciklama": "Meclis-i Vükelâ mazbataları ve resmî sadâret maruzatları."
+    },
+    "Y.PRK.ASK": {
+        "ad": "Yıldız Perakende Askerî Marûzât",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1877-1909",
+        "aciklama": "Seraskerlik ve ordu kumandanlıkları marûzâtı"
+    },
+    "Y.PRK.AZJ": {
+        "ad": "Yıldız Perâkende — Arzuhal ve Jurnaller",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1876–1909",
+        "aciklama": "Arzuhal ve jurnal kayıtları."
+    },
+    "Y.PRK.BŞK": {
+        "ad": "Yıldız Perâkende — Başkitâbet",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1876–1909",
+        "aciklama": "Başkitâbet dairesi."
+    },
+    "Y.PRK.DH": {
+        "ad": "Yıldız Perâkende — Dâhiliye",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1876–1909",
+        "aciklama": "İç işleri perakende."
+    },
+    "Y.PRK.EŞA": {
+        "ad": "Yıldız Perâkende — Elçilik/Şehbenderlik",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1876–1909",
+        "aciklama": "Dış temsilcilik yazışmaları."
+    },
+    "Y.PRK.HH": {
+        "ad": "Yıldız Perâkende — Hazine-i Hassa",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1876–1909",
+        "aciklama": "Hazine-i Hassa işleri."
+    },
+    "Y.PRK.HR": {
+        "ad": "Yıldız Perâkende — Hâriciye",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1876–1909",
+        "aciklama": "Dışişleri perakende."
+    },
+    "Y.PRK.KOM": {
+        "ad": "Yıldız Perâkende — Komisyonlar",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1876–1909",
+        "aciklama": "Özel komisyon evrakı."
+    },
+    "Y.PRK.MF": {
+        "ad": "Yıldız Perâkende — Maârif",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1876–1909",
+        "aciklama": "Eğitim işleri."
+    },
+    "Y.PRK.ML": {
+        "ad": "Yıldız Perâkende — Maliye",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1876–1909",
+        "aciklama": "Maliye perakende."
+    },
+    "Y.PRK.MYD": {
+        "ad": "Yıldız Perâkende — Yâverân ve Maiyyet",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1876–1909",
+        "aciklama": "Yaverler ve saray maiyeti."
+    },
+    "Y.PRK.PT": {
+        "ad": "Yıldız Perâkende — Posta ve Telgraf",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1876–1909",
+        "aciklama": "Haberleşme."
+    },
+    "Y.PRK.SH": {
+        "ad": "Yıldız Perâkende — Sıhhiye",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1876–1909",
+        "aciklama": "Sağlık işleri."
+    },
+    "Y.PRK.TKM": {
+        "ad": "Yıldız Perâkende — Tahrirât-ı Ecnebiyye",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1876–1909",
+        "aciklama": "Yabancı dil evrakı."
+    },
+    "Y.PRK.UM": {
+        "ad": "Yıldız Perakende Umum Vilâyetler Tahrîrâtı",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1877-1909",
+        "aciklama": "Valilerden doğrudan Yıldız Sarayı'na yazılan tahrîrât"
+    },
+    "Y.PRK.ZB": {
+        "ad": "Yıldız Perâkende — Zabtiye",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1876–1909",
+        "aciklama": "Asayiş ve zabtiye."
+    },
+    "Y.PRK.ŞFR": {
+        "ad": "Yıldız Perakende Şifre Telgraflar",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1877-1909",
+        "aciklama": "Saraya gelen şifreli telgraflar"
+    },
+    "Y.PRK.ŞH": {
+        "ad": "Yıldız Perâkende — Şehremâneti",
+        "kurum": "Yıldız Sarayı",
+        "donem": "1876–1909",
+        "aciklama": "İstanbul belediyesi."
+    },
+    "ZB": {
+        "ad": "Zabtiye Nezâreti Evrâkı",
+        "kurum": "Zabtiye Nezâreti",
+        "donem": "1879-1909",
+        "aciklama": "İstanbul ve taşra polis, pasaport, mürûr tezkiresi ve asayiş"
+    },
+    "İ.AS": {
+        "ad": "İrâde — Askeriye",
+        "kurum": "Mâbeyn / Sadâret",
+        "donem": "1892–1916",
+        "aciklama": "Askerî konulara dair irâdeler."
+    },
+    "İ.AZN": {
+        "ad": "İrâde — Adliye ve Mezâhib",
+        "kurum": "Mâbeyn / Sadâret",
+        "donem": "1892–1916",
+        "aciklama": "Adalet ve mezhepler irâdeleri."
+    },
+    "İ.BH": {
+        "ad": "İrâde — Bahriye",
+        "kurum": "Mâbeyn / Sadâret",
+        "donem": "1892–1916",
+        "aciklama": "Donanma ve bahriye irâdeleri."
+    },
+    "İ.DUİT": {
+        "ad": "İrâde Dosya Usûlü İrâdeler Tasnifi",
+        "kurum": "Mâbeyn-i Hümâyûn",
+        "donem": "1916-1922",
+        "aciklama": "Son dönem dosya usulü padişah irâdeleri"
+    },
+    "İ.EV": {
+        "ad": "İrâde — Evkâf",
+        "kurum": "Mâbeyn / Evkâf",
+        "donem": "1839–1922",
+        "aciklama": "Vakıf tamirleri ve tevliyet işlerine dair irâdeler."
+    },
+    "İ.HR": {
+        "ad": "İrâde — Hâriciye",
+        "kurum": "Mâbeyn / Hâriciye",
+        "donem": "1839–1892",
+        "aciklama": "Dış politika ve antlaşma konularında Padişah irâdeleri."
+    },
+    "İ.MF": {
+        "ad": "İrâde — Maârif",
+        "kurum": "Mâbeyn / Sadâret",
+        "donem": "1892–1916",
+        "aciklama": "Eğitim irâdeleri."
+    },
+    "İ.ML": {
+        "ad": "İrâde — Mâliye",
+        "kurum": "Mâbeyn / Mâliye",
+        "donem": "1839–1892",
+        "aciklama": "Vergi, bütçe ve maliye konularında Padişah irâdeleri."
+    },
+    "İ.MMS": {
+        "ad": "İrâde — Meclis-i Mahsûs",
+        "kurum": "Mâbeyn / Sadâret",
+        "donem": "1854–1892",
+        "aciklama": "Meclis-i Mahsûs mazbataları üzerine irâdeler."
+    },
+    "İ.MVL": {
+        "ad": "İrâde — Meclis-i Vâlâ",
+        "kurum": "Meclis-i Vâlâ-yı Ahkâm-ı Adliye",
+        "donem": "1839–1868",
+        "aciklama": "Tanzimat döneminin en yüksek yargı/idare meclisi kararlarına dayalı irâdeler."
+    },
+    "İ.NF": {
+        "ad": "İrâde — Nâfia",
+        "kurum": "Mâbeyn / Sadâret",
+        "donem": "1892–1916",
+        "aciklama": "Bayındırlık irâdeleri."
+    },
+    "İ.OM": {
+        "ad": "İrâde — Orman ve Me‘âdin",
+        "kurum": "Mâbeyn / Sadâret",
+        "donem": "1892–1916",
+        "aciklama": "Orman, maden ve ziraat."
+    },
+    "İ.PT": {
+        "ad": "İrâde — Posta ve Telgraf",
+        "kurum": "Mâbeyn / Sadâret",
+        "donem": "1892–1916",
+        "aciklama": "Haberleşme irâdeleri."
+    },
+    "İ.RSM": {
+        "ad": "İrâde — Rüsûmât",
+        "kurum": "Mâbeyn / Sadâret",
+        "donem": "1892–1916",
+        "aciklama": "Gümrük ve vergi irâdeleri."
+    },
+    "İ.TAL": {
+        "ad": "İrâde — Taltîfât",
+        "kurum": "Mâbeyn / Sadâret",
+        "donem": "1892–1916",
+        "aciklama": "Nişan ve madalya irâdeleri."
+    },
+    "İ.TNF": {
+        "ad": "İrâde — Ticâret ve Nâfia",
+        "kurum": "Mâbeyn / Sadâret",
+        "donem": "1892–1916",
+        "aciklama": "Ticaret ve imar irâdeleri."
+    },
+    "İE": {
+        "ad": "İbnülemin Tasnifi",
+        "kurum": "Konu Bazlı",
+        "donem": "1400-1839",
+        "aciklama": "Adliye, askeriye, dahiliye, evkaf, hatt-ı hümâyûn, maliye, tevcihat"
+    },
+    "ŞSC": {
+        "ad": "Şer'iyye Sicilleri (Kadı Sicilleri)",
+        "kurum": "Kadı Mahkemeleri",
+        "donem": "1455–1924",
+        "aciklama": "Hüccet, ilâm, tereke, vakfiye, nikâh ve narh kayıtlarının tutulduğu mahkeme defterleri."
+    }
+}
+for _k, _v in _EXTRA_BOA_FONLAR.items():
+    BOA_FONLAR.setdefault(_k, _v)
+
 ELKAB_RESMIYYE: List[Dict[str, str]] = [
     {"anahtar": "fehâmetlü", "sinif": "Mülkiye / Sadrazamlık", "unvan": "Fehâmetlü Devletlü (Sadrazam / Eski Sadrazamlar)"},
     {"anahtar": "devletlü", "sinif": "Mülkiye / Seyfiye (Üst)", "unvan": "Devletlü (Vezir, Müşîr, Nâzır ve Bâlâ/Ulyâ Rütbesi)"},

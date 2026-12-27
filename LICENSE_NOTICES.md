@@ -3,7 +3,7 @@
 **Osmanlıca Uzmanı** yazılım kaynak kodu, betikleri ve kurulum araçları **MIT Lisansı** (`LICENSE`) ile dağıtılır.  
 GitHub Release paketi olarak dağıtılan yerel açık bilgi bankası (`osmanlica_public_kb.db.gz`) ise **kod lisansından ayrı olarak** aşağıdaki doğrulanmış açık lisanslı veri setlerini, açık tarihî derlem istatistiklerini ve olgusal referans tablolarını içerir.
 
-> **Lisans ve Kullanım Notu (v3.0.0):** Bilgi bankası (`osmanlica_public_kb.db.gz`) ücretsiz, ticari olmayan akademik, eğitim ve kişisel araştırma kullanımı için **tek ve en kapsamlı açık sürüm** olarak sunulmaktadır. Yazılım kodunun kendisi (veritabanı hariç) MIT Lisansı kapsamındadır. Veritabanında yer alan `CC BY-NC 4.0` kaynakları (`OTC-Corpus`, `Ottoman-Gazetteer`, `ottoman-place-names-gazetteer`, `HisTR`, `ota-bible-parallel`) nedeniyle veritabanının bütünü yalnızca **ticari olmayan (NonCommercial)** kullanım içindir; `CC BY-SA 4.0` kaynaklarının atıf ve aynı lisansla paylaşım yükümlülükleri korunur.
+> **Lisans ve Kullanım Notu (v3.1.1):** Bilgi bankası (`osmanlica_public_kb.db.gz`) ücretsiz, ticari olmayan akademik, eğitim ve kişisel araştırma kullanımı için **tek ve en kapsamlı açık sürüm** olarak sunulmaktadır. Yazılım kodunun kendisi (veritabanı hariç) MIT Lisansı kapsamındadır. Veritabanında yer alan `CC BY-NC 4.0` kaynakları (`OTC-Corpus`, `Ottoman-Gazetteer`, `ottoman-place-names-gazetteer`, `HisTR`, `ota-bible-parallel`) nedeniyle veritabanının bütünü yalnızca **ticari olmayan (NonCommercial)** kullanım içindir; `CC BY-SA 4.0` kaynaklarının atıf ve aynı lisansla paylaşım yükümlülükleri korunur.
 
 ---
 
@@ -112,11 +112,11 @@ GitHub Release paketi olarak dağıtılan yerel açık bilgi bankası (`osmanlic
 Aşağıdaki 9 tablo özel kitaplardan doğrudan sayfa/alıntı içermez; kamuya açık tarihsel, bürokratik, gramatikal ve matematiksel olgulardan proje ekibi tarafından derlenmiş olup **MIT Lisansı** altında yazılım paketiyle birlikte sunulur:
 
 1. **`diplomatik_kaliplar` (2.036 kayıt):** Standart Osmanlı bürokratik inşa kalıpları (davet, elkâb, dua, tekit, tarih formülleri); anonim tarihî formüller, özel kitap metni içermez.
-2. **`boa_fon_kodlari` (79 kayıt):** Cumhurbaşkanlığı Devlet Arşivleri Başkanlığı kamuya açık resmî fon kodları ve dönem/hat özetleri.
+2. **`boa_fon_kodlari` (159 kayıt):** Cumhurbaşkanlığı Devlet Arşivleri Başkanlığı kamuya açık resmî fon kodları ve dönem/hat özetleri.
 3. **`olcu_sikke_birimleri` (26 kayıt):** Standart Osmanlı ağırlık, uzunluk, hacim ve para birimlerinin metrik dönüşüm katsayıları.
-4. **`rical_kronoloji` (37 kayıt):** Padişah ve devlet ricalinin kamuya açık Hicrî/Milâdî saltanat ve görev tarih aralıkları.
+4. **`rical_kronoloji` (212 kayıt):** 36 Osmanlı padişahı ile başlıca sadrazam, şeyhülislâm, kaptan-ı deryâ ve nâzırların kamuya açık Hicrî/Milâdî saltanat ve görev tarih aralıkları.
 5. **`elkab_resmiyye` (26 kayıt):** Resmî Osmanlı hitap ve unvan (elkâb) sınıflandırmaları.
-6. **`osmanlica_ekler_morfoloji` (63 kayıt):** Standart Osmanlı Türkçesi çekim ve yapım eki kuralları (Arap harfli ve Latin biçimleriyle).
+6. **`osmanlica_ekler_morfoloji` (75 kayıt):** Standart Osmanlı Türkçesi çekim, yapım ve klasik bağ-fiil eki kuralları (Arap harfli ve Latin biçimleriyle).
 7. **`siyakat_isaretleri` (101 kayıt):** Siyâkat rakam işaretlerinin sayısal değer, sınıf ve bileşim tablosu (matematiksel çözümleme kataloğu).
 8. **`siyakat_ve_rumuzat` (270 kayıt):** Maliye ve tahrir defterlerinde kullanılan yaygın siyâkat rumuz ve kısaltmalarının olgusal listesi.
 9. **`siyakat_tahrir_sozlugu` (45 kayıt):** Temel tahrir/maliye terimleri (hâne, mücerred, bâd-ı hevâ vb.) kısa karşılık tablosu.
@@ -148,6 +148,11 @@ Aşağıdaki modeller pakete **gömülmez**; yalnızca kullanıcı isteğe bağl
 4. **`enesyila/ota-mdeberta-v3-base-ner`** — **CC BY-NC 4.0** (Ticari olmayan akademik kullanım)
    - **URL:** https://huggingface.co/enesyila/ota-mdeberta-v3-base-ner
    - **Sabit Revision:** `465d423b9992aa5cc24978184615f499663d26bf`
+5. **`stanford-oval/churro-3B`** — İsteğe bağlı tarihî belge OCR/HTR VLM arka ucu (`satir_htr_oku` `backend="churro"`, araştırma/kaynak model kartı koşullarına tabidir)
+   - **URL:** https://huggingface.co/stanford-oval/churro-3B
+6. **`enesyila/Ota-Translit-Qwen3.5-4B`** — İsteğe bağlı iki aşamalı Arap harfli → Latin transliterasyon arka ucu (`neural_lm.py --task translit`, model kartı / ticari olmayan akademik kullanım koşullarına tabidir)
+   - **URL:** https://huggingface.co/enesyila/Ota-Translit-Qwen3.5-4B
+7. **`enesyila/ottoman-seal-embeddings`** & **`enesyila/yolo26s_ottoman_printed_line`** — İsteğe bağlı mühür embedding (`muhur_eslestir.py`) ve satır tespit (`satir_bol.py --backend yolo`) kancaları (yalnızca yerel önbellekten yüklenir; model kartı lisanslarına tabidir).
 
 > **Ticari Kullanım Uyarısı:** Helsinki modellerini (`enesyila/*`) ticari ortamlarda indirmeyin veya kullanmayın; `OSMANLICA_NEURAL_LM_DISABLE=1` ile devre dışı bırakılabilir.
 

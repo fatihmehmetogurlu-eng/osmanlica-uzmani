@@ -67,6 +67,58 @@ def _load_osmanlica_core():
 
 def _public_resolve_db_path() -> str:
     from pathlib import Path as _Path
+    _core = _load_osmanlica_core()
+    return str(_core.resolve_kb_path(profile="public_local", base_dir=_Path(__file__).resolve().parent))
+
+
+def _public_open_kb_readonly(db_path: str = None):
+    from pathlib import Path as _Path
+    _core = _load_osmanlica_core()
+    return _core.open_kb_readonly(
+        profile="public_local",
+        base_dir=_Path(__file__).resolve().parent,
+        env_db_path=db_path or None,
+    )
+
+
+def _load_osmanlica_core():
+    import json as _json
+    import os as _os
+    import sys as _sys
+    from pathlib import Path as _Path
+    _here = _Path(__file__).resolve().parent
+    _search_roots = []
+    _env_home = _os.environ.get("OSMANLICA_HOME", "").strip()
+    if _env_home:
+        _search_roots.append(_Path(_env_home).expanduser().resolve())
+    _cur = _here
+    for _ in range(5):
+        _marker = _cur / ".osmanlica_public_managed.json"
+        if _marker.is_file():
+            try:
+                _mdata = _json.loads(_marker.read_text(encoding="utf-8"))
+                _ih = _mdata.get("install_home")
+                if isinstance(_ih, str) and _ih.strip():
+                    _search_roots.append(_Path(_ih).expanduser().resolve())
+            except Exception:
+                pass
+        _search_roots.append(_cur)
+        if _cur.parent == _cur:
+            break
+        _cur = _cur.parent
+    _search_roots.append((_Path.home() / ".osmanlica-uzmani").resolve())
+    for _r in _search_roots:
+        if (_r / "osmanlica_core.py").is_file():
+            _rs = str(_r)
+            if _rs not in _sys.path:
+                _sys.path.insert(0, _rs)
+            break
+    import osmanlica_core as _core
+    return _core
+
+
+def _public_resolve_db_path() -> str:
+    from pathlib import Path as _Path
     if os.environ.get("OSMANLICA_PROFILE", "").strip() == "public_local" or os.environ.get("OSMANLICA_PUBLIC_ONLY", "").strip() in ("1", "true", "yes"):
         _core = _load_osmanlica_core()
         return str(_core.resolve_kb_path(profile="public_local", base_dir=_Path(__file__).resolve().parent))
@@ -117,29 +169,196 @@ IZAFET_RE = re.compile(r"\b([a-zçğıöşüâîû]{3,})-([iıüu]|yi|yı|yü|yu
 COMMON_LATIN_SUFFIXES = (
     "lerinden", "larından", "leridir", "larıdır", "lerinin", "larının",
     "lerine", "larına", "lerini", "larını", "lerde", "larda", "lerden", "lardan",
-    "inden", "ından", "unden", "ünden", "mesi", "ması", "mek", "mak",
+    "meksizin", "maksızın", "olunub", "olunup", "eyleyüb", "eyleyüp",
+    "olmağla", "olmagla", "idüb", "edüb", "itdükde", "etdükde",
+    "mağla", "magla", "mekle", "dükde", "dukda", "dükçe", "dukça", "medikçe", "madıkça",
+    "iser", "ısar", "inden", "ından", "unden", "ünden", "mesi", "ması", "mek", "mak",
     "dir", "dır", "dur", "dür", "tir", "tır", "tur", "tür",
     "ler", "lar", "nin", "nın", "nun", "nün", "den", "dan", "ten", "tan",
     "iye", "iyye", "ane", "âne", "lik", "lık", "luk", "lük",
     "name", "nâme", "hane", "hâne", "zade", "zâde", "gah", "gâh", "dar", "dâr",
-    "at", "ât", "an", "ân",
+    "at", "ât", "an", "ân", "ub", "üp", "up",
     "de", "da", "te", "ta", "in", "ın", "un", "ün", "ne", "na", "ni", "nı", "si", "sı", "ye", "ya",
 )
 
-# Osmanlı padişahları temel Hicrî saltanat aralıkları (olgusal tarihî referans)
+# Arşiv belgelerinde sık geçen Arapça kırık çoğullar (mükesser cem' -> tekil/anlam)
+ARABIC_BROKEN_PLURALS: Dict[str, str] = {
+    "kura": "karye (köyler)", "ahali": "ehl (halk, sakinler)", "umera": "emîr (emirler/beyler)",
+    "vuzera": "vezîr (vezirler)", "vukela": "vekîl (vekiller/nâzırlar)", "ulema": "âlim (âlimler)",
+    "kudat": "kâdî (kadılar)", "nuvvab": "nâib (naipler)", "hukkam": "hâkim (hâkimler)",
+    "vulat": "vâli (valiler)", "ayyan": "ayn (âyânlar)", "ayan": "ayn (âyânlar)",
+    "esnaf": "sınıf (esnaf/lonca)", "tuccar": "tâcir (tüccarlar)", "ahkam": "hükm (hükümler)",
+    "evamir": "emr (emirler)", "evrak": "varak (evraklar)", "esbab": "sebeb (sebepler)",
+    "esamî": "ism (isimler/maaş kayıtları)", "esami": "ism (isimler/maaş kayıtları)",
+    "emval": "mâl (mallar/gelirler)", "emlak": "mülk (taşınmaz mallar)", "arazi": "arz (topraklar)",
+    "amlak": "mülk (mülkler)", "efrad": "ferd (bireyler/askerler)", "esker": "asker",
+    "asakir": "asker (askerler)", "cuyus": "ceyş (ordular)", "elviye": "livâ (sancaklar)",
+    "eyalat": "eyâlet (eyaletler)", "vilayat": "vilâyet (vilayetler)", "kaza": "kaza",
+    "nevahi": "nâhiye (nahiyeler)", "mevaki": "mevki (mevkiler)", "bilad": "beled (şehirler)",
+    "buldan": "beled (ülkeler/beldeler)", "mesacid": "mescid (mescidler)", "cevami": "câmi (camiler)",
+    "medaris": "medrese (medreseler)", "mekatib": "mekteb (mektepler)", "mekatip": "mekteb (mektepler)",
+    "mekam": "makam", "menazil": "menzil (konaklar)", "buyut": "beyt (evler)",
+    "hanedan": "hâne (soylar)", "tavaif": "tâife (topluluklar)", "kabail": "kabîle (kabileler)",
+    "asair": "aşîret (aşiretler)", "reaya": "raiyyet (tebaa/vergi veren)", "beraya": "beriyye (vergi muafı/halk)",
+    "fukara": "fakîr (yoksullar)", "agniya": "ganî (zenginler)", "suhuf": "sahîfe (sayfalar)",
+    "kutub": "kitâb (kitaplar)", "defatir": "defter (defterler)", "kuyud": "kayd (kayıtlar)",
+    "kuyudat": "kayd (kayıtlar)", "senedat": "sened (senetler)", "hucac": "hüccet (deliller/hüccetler)",
+    "suhud": "şâhid (şahitler)", "evliya": "velî (veliler/vâsiler)", "verese": "vâris (mirasçılar)",
+    "eytam": "yetîm (yetimler)", "eyam": "yevm (günler)", "suhur": "şehr (aylar)",
+    "sinin": "sene (yıllar)", "esvab": "sevb (elbiseler)", "alât": "âlet (aletler)",
+    "alat": "âlet (aletler)", "edevat": "edât (araç gereçler)", "hububat": "habb (tahıllar)",
+    "rusum": "resm (vergiler)", "tekalif": "teklîf (vergiler)", "avariz": "ârıza (olağanüstü vergi)",
+    "varidat": "vârid (gelirler)", "mesarif": "masraf (giderler)", "masarif": "masraf (giderler)",
+    "duyun": "deyn (borçlar)", "alacak": "matlub", "hudud": "hadd (sınırlar)",
+    "hukuk": "hakk (haklar)", "vazaif": "vazîfe (görevler)", "mevadd": "mâdde (maddeler)",
+    "mesail": "mesele (meseleler)", "meclisa": "meclis", "mecalis": "meclis (meclisler)",
+    "devair": "dâire (daireler)", "meratib": "mertebe (rütbeler)", "elkab": "lakab (unvanlar)",
+    "envar": "nûr (ışıklar)", "esrar": "sırr (sırlar)", "evkaf": "vakf (vakıflar)",
+    "vakay": "vak'a (olaylar)", "havadis": "hâdise (olaylar)", "ahval": "hâl (durumlar)",
+    "evsaf": "vasf (özellikler)", "esnaf-i": "esnaf", "mebani": "mebnâ (binalar)",
+    "enbiya": "nebî (peygamberler)", "etibba": "tabîb (hekimler)", "muhafizin": "muhafız (muhafızlar)",
+}
+
+# 36 Osmanlı padişahı Hicrî saltanat aralıkları (olgusal tarihî referans)
 SULTAN_REIGNS_HICRI: Tuple[Tuple[str, Tuple[str, ...], int, int, str], ...] = (
+    ("Osman Gazi (I. Osman)", ("osman gazi", "osman han bin ertugrul"), 699, 726, "1299-1326"),
+    ("Orhan Gazi", ("orhan gazi", "orhan bin osman"), 726, 763, "1326-1362"),
+    ("I. Murad (Hüdavendigâr)", ("hudavendigar", "murad han bin orhan", "sultan murad"), 763, 791, "1362-1389"),
+    ("I. Bayezid (Yıldırım)", ("yildirim bayezid", "bayezid bin murad"), 791, 804, "1389-1402"),
+    ("I. Mehmed (Çelebi)", ("celebi mehmed", "mehmed bin bayezid"), 816, 824, "1413-1421"),
+    ("II. Murad", ("murad han bin mehmed", "sultan murad sani"), 824, 855, "1421-1451"),
     ("Fatih Sultan Mehmed (II. Mehmed)", ("fatih", "mehmed han bin murad", "sultan mehmed sani"), 855, 886, "1451-1481"),
     ("II. Bayezid", ("bayezid han bin mehmed", "sultan bayezid"), 886, 918, "1481-1512"),
     ("Yavuz Sultan Selim (I. Selim)", ("selim han bin bayezid", "yavuz sultan selim"), 918, 926, "1512-1520"),
     ("Kanuni Sultan Süleyman (I. Süleyman)", ("suleyman han bin selim", "kanuni sultan suleyman"), 926, 974, "1520-1566"),
+    ("II. Selim", ("selim han bin suleyman", "sultan selim sani"), 974, 982, "1566-1574"),
+    ("III. Murad", ("murad han bin selim", "sultan murad salis"), 982, 1003, "1574-1595"),
+    ("III. Mehmed", ("mehmed han bin murad salis", "sultan mehmed salis"), 1003, 1012, "1595-1603"),
+    ("I. Ahmed", ("ahmed han bin mehmed", "sultan ahmed evvel"), 1012, 1026, "1603-1617"),
+    ("I. Mustafa", ("mustafa han bin mehmed", "sultan mustafa evvel"), 1026, 1032, "1617-1623"),
+    ("II. Osman (Genç Osman)", ("genc osman", "osman han bin ahmed"), 1027, 1031, "1618-1622"),
+    ("IV. Murad", ("murad han bin ahmed", "sultan murad rabi"), 1032, 1049, "1623-1640"),
+    ("İbrahim", ("sultan ibrahim", "ibrahim han bin ahmed"), 1049, 1058, "1640-1648"),
+    ("IV. Mehmed (Avcı)", ("avci mehmed", "mehmed han bin ibrahim"), 1058, 1099, "1648-1687"),
+    ("II. Süleyman", ("suleyman han bin ibrahim", "sultan suleyman sani"), 1099, 1102, "1687-1691"),
+    ("II. Ahmed", ("ahmed han bin ibrahim", "sultan ahmed sani"), 1102, 1106, "1691-1695"),
+    ("II. Mustafa", ("mustafa han bin mehmed rabi", "sultan mustafa sani"), 1106, 1115, "1695-1703"),
+    ("III. Ahmed", ("ahmed han bin mehmed", "sultan ahmed salis"), 1115, 1143, "1703-1730"),
+    ("I. Mahmud", ("mahmud han bin mustafa", "sultan mahmud evvel"), 1143, 1168, "1730-1754"),
+    ("III. Osman", ("osman han bin mustafa", "sultan osman salis"), 1168, 1171, "1754-1757"),
+    ("III. Mustafa", ("mustafa han bin ahmed", "sultan mustafa salis"), 1171, 1187, "1757-1774"),
+    ("I. Abdülhamid", ("abdulhamid han bin ahmed", "sultan abdulhamid evvel"), 1187, 1203, "1774-1789"),
     ("III. Selim", ("selim han bin mustafa", "sultan selim salis"), 1203, 1222, "1789-1807"),
+    ("IV. Mustafa", ("mustafa han bin abdulhamid", "sultan mustafa rabi"), 1222, 1223, "1807-1808"),
     ("II. Mahmud", ("mahmud han bin abdulhamid", "sultan mahmud"), 1223, 1255, "1808-1839"),
     ("Abdülmecid", ("abdulmecid", "abdulmecid han"), 1255, 1277, "1839-1861"),
     ("Abdülaziz", ("abdulaziz", "abdulaziz han"), 1277, 1293, "1861-1876"),
+    ("V. Murad", ("murad han bin abdulmecid", "sultan murad hamis"), 1293, 1293, "1876"),
     ("II. Abdülhamid", ("abdulhamid han bin abdulmecid", "sultan abdulhamid"), 1293, 1327, "1876-1909"),
     ("V. Mehmed Reşad", ("mehmed resad", "resad", "mehmed han bin abdulmecid"), 1327, 1336, "1909-1918"),
     ("VI. Mehmed Vahdeddin", ("vahdeddin", "vahideddin"), 1336, 1341, "1918-1922"),
 )
+
+# Temel Osmanlı belge türleri için yapısal diplomatik unsur kontrol listeleri
+DIPLOMATIC_TEMPLATES: Dict[str, List[Tuple[str, Tuple[str, ...]]]] = {
+    "ferman": [
+        ("tuğra / nişan", ("tugra", "nisan", "alamet")),
+        ("elkâb / hitap", ("iftihar", "kıdve", "kidve", "dustur", "vezir", "kadi", "beylerbeyi")),
+        ("emir / hüküm", ("buyurdum", "emr", "mucibince", "amel oluna", "serfsudur")),
+        ("tekîd / uyarı", ("ihmal", "musahele", "terettub", "tenbih", "itimat")),
+        ("tarih / mahal", ("tahrir", "fi", "sene", "kostantiniyye", "mahruse")),
+    ],
+    "berat": [
+        ("nişan / tuğra", ("nisan", "tugra", "alamet")),
+        ("tevcih / atama", ("tevcih", "berat", "mukarrer", "mutasarrif", "tayin")),
+        ("cihet / vazife", ("cihet", "vazife", "vezife", "ulufe", "yevmiye")),
+        ("tarih / mahal", ("tahrir", "sene", "kostantiniyye", "mahruse")),
+    ],
+    "huccet": [
+        ("meclis-i şer'", ("meclis", "ser", "mahkeme", "kadi", "naib")),
+        ("ikrar / beyan", ("ikrar", "beyan", "takrir", "dava", "mubayaa")),
+        ("tarih", ("sene", "tarih", "fi", "muharrem", "safer", "receb", "ramazan", "sevval")),
+        ("şühûdü'l-hâl", ("suhud", "hal", "sahid", "hazir")),
+    ],
+    "arzuhal": [
+        ("hitap / serlevha", ("devletlu", "atufetlu", "saadetlu", "merhametlu", "efendim", "hazretleri")),
+        ("arz girişi", ("maruz", "bendeleri", "caker", "istida")),
+        ("talep", ("lutf", "inayet", "merhamet", "emr", "ferman", "irade")),
+        ("kapanış", ("babinda", "hazretlerinindir", "kulunuz", "bendeleri")),
+    ],
+    "irade": [
+        ("sadâret arzı", ("maruz", "atufetlu", "efendim", "sadaret", "arz")),
+        ("irâde-i seniyye", ("irade", "seniyye", "padisah", "mucibince", "seref")),
+        ("tarih", ("fi", "sene", "tesrin", "kanun", "nisan", "mart", "mayis")),
+    ],
+    "tezkire": [
+        ("elkâb", ("devletlu", "atufetlu", "efendim", "hazretleri", "maruz")),
+        ("konu / nakil", ("dair", "tesyir", "mazbata", "derkenar", "havale")),
+        ("kapanış", ("babinda", "emr", "ferman", "hazretlerinindir")),
+        ("tarih / imza", ("sene", "fi", "sadrazam", "mektub")),
+    ],
+    "buyruldu": [
+        ("emir ibaresi", ("buyruldu", "mucibince", "iktiza", "amel oluna", "havale")),
+        ("kalem / kayıt", ("kayd", "derkenar", "defter", "kalem")),
+        ("tarih", ("fi", "sene", "sahh")),
+    ],
+    "vakfiye": [
+        ("tahmid / salvele", ("hamd", "salat", "selam", "bismillah")),
+        ("vâkıf / mevkûf", ("vakf", "mevkuf", "vakif", "hayrat", "musakkafat")),
+        ("şart-ı vâkıf", ("sart", "tevliyet", "galat", "meşrut", "mesrut")),
+        ("şühûdü'l-hâl", ("suhud", "hal", "sahid")),
+    ],
+    "tereke": [
+        ("müteveffâ / vâris", ("muteveffa", "verese", "tereke", "zeyl", "zeyc")),
+        ("eşya / kıymet", ("kurus", "gurus", "akce", "para", "kiymet")),
+        ("yekûn / taksim", ("yekun", "ceman", "minha", "baki", "hisse")),
+    ],
+    "kitabe": [
+        ("açılış / dua", ("huve", "baki", "sahib", "hayrat", "bismillah")),
+        ("kişi / inşa", ("merhum", "magfur", "bina", "tamir", "insa", "vefat")),
+        ("tarih", ("sene", "tarih", "fatiha", "ruhuna")),
+    ],
+}
+
+
+def _fold_ascii_tr(s: str) -> str:
+    return normalize_tr(s or "").translate(str.maketrans("çğışöü", "cgisou"))
+
+
+def validate_diplomatic_structure(text: str, belge_turu: str = "") -> Dict[str, Any]:
+    """
+    Belgenin diplomatik yapı unsurlarını tahribatsız biçimde kontrol eder.
+    `belge_turu` boşsa en yüksek eşleşmeli belge türünü otomatik önerir.
+    """
+    norm_text = _fold_ascii_tr(text or "")
+    target = _fold_ascii_tr(belge_turu or "").strip()
+
+    scores: Dict[str, Tuple[int, List[str], List[str]]] = {}
+    for btype, items in DIPLOMATIC_TEMPLATES.items():
+        found: List[str] = []
+        missing: List[str] = []
+        for label, keys in items:
+            if any(_fold_ascii_tr(k) in norm_text for k in keys):
+                found.append(label)
+            else:
+                missing.append(label)
+        scores[btype] = (len(found), found, missing)
+
+    if target and target in scores:
+        chosen = target
+    else:
+        chosen = max(scores.keys(), key=lambda k: (scores[k][0], -len(scores[k][2]))) if scores else "genel"
+
+    hit_count, found_list, missing_list = scores.get(chosen, (0, [], []))
+    total = max(1, len(found_list) + len(missing_list))
+    return {
+        "belge_turu": chosen,
+        "otomatik_tespit": not bool(target and target in scores),
+        "bulunan_unsurlar": found_list,
+        "eksik_unsurlar": missing_list,
+        "tamamlanma_orani": round(hit_count / total, 3),
+        "metin_degistirildi": False,
+    }
 
 
 def lugatim_url(word: str) -> str:
@@ -462,7 +681,160 @@ def align_dual_readings(pass_a: str, pass_b: str) -> Dict[str, Any]:
     }
 
 
-def verify_transcription(text: str, hicri_yil: int = 0, db_path: Optional[str] = None) -> Dict[str, Any]:
+def align_multi_readings(
+    readings: List[Any],
+    weights: Optional[List[float]] = None,
+    agreement_threshold: float = 0.67,
+) -> Dict[str, Any]:
+    """
+    N-yönlü (2..N model) çoklu okuma konsensüs oylayıcısı (medoid pivot + ağırlıklı oy).
+    `readings`: düz metin listesi [str, ...] veya [{"kaynak": str, "metin": str, "agirlik": float}, ...].
+    Eşitlik veya eşik altı uyuşmada token `status="uncertain"`, `needs_zoom=True` olarak işaretlenir.
+    """
+    normalized_inputs: List[Dict[str, Any]] = []
+    for i, item in enumerate(readings or []):
+        if isinstance(item, dict):
+            txt = str(item.get("metin") or item.get("text") or "").strip()
+            src = str(item.get("kaynak") or item.get("source") or f"model_{i+1}")
+            wt = float(item.get("agirlik", weights[i] if weights and i < len(weights) else 1.0) or 1.0)
+        else:
+            txt = str(item or "").strip()
+            src = f"model_{i+1}"
+            wt = float(weights[i]) if weights and i < len(weights) else 1.0
+        if txt:
+            toks = WORD_RE.findall(txt)
+            norms = [normalize_tr(t) for t in toks]
+            normalized_inputs.append({"kaynak": src, "metin": txt, "agirlik": max(0.01, wt), "toks": toks, "norms": norms})
+
+    if not normalized_inputs:
+        return {"model_sayisi": 0, "konsensus_orani": 0.0, "konsensus_yuzde": 0.0, "ortak_metin": "", "kelimeler": [], "uyusmazlik_sayisi": 0}
+    if len(normalized_inputs) == 1:
+        only = normalized_inputs[0]
+        return {
+            "model_sayisi": 1,
+            "pivot_kaynak": only["kaynak"],
+            "konsensus_orani": 1.0,
+            "konsensus_yuzde": 100.0,
+            "ortak_metin": " ".join(only["toks"]),
+            "uyusmazlik_sayisi": 0,
+            "kelimeler": [{"text": t, "status": "single_source", "agreement": 1.0, "needs_zoom": False, "variants": [t]} for t in only["toks"]],
+        }
+
+    # Medoid pivot seç: diğer okumalara en yüksek ortalama benzerliğe sahip okuma
+    n_models = len(normalized_inputs)
+    best_idx = 0
+    best_sim = -1.0
+    for i in range(n_models):
+        avg_sim = sum(
+            difflib.SequenceMatcher(None, normalized_inputs[i]["norms"], normalized_inputs[j]["norms"]).ratio()
+            for j in range(n_models) if j != i
+        ) / max(1, n_models - 1)
+        if avg_sim > best_sim:
+            best_sim = avg_sim
+            best_idx = i
+
+    pivot = normalized_inputs[best_idx]
+    p_len = len(pivot["toks"])
+    slot_votes: List[Dict[str, float]] = [{} for _ in range(p_len)]
+    slot_forms: List[Dict[str, str]] = [{} for _ in range(p_len)]
+    total_weight = sum(m["agirlik"] for m in normalized_inputs)
+
+    # Pivot oylarını ekle
+    for k in range(p_len):
+        nk = pivot["norms"][k]
+        slot_votes[k][nk] = slot_votes[k].get(nk, 0.0) + pivot["agirlik"]
+        slot_forms[k].setdefault(nk, pivot["toks"][k])
+
+    # Diğer modelleri pivota hizala
+    for j, other in enumerate(normalized_inputs):
+        if j == best_idx:
+            continue
+        sm = difflib.SequenceMatcher(None, pivot["norms"], other["norms"])
+        w_j = other["agirlik"]
+        for tag, i1, i2, j1, j2 in sm.get_opcodes():
+            if tag == "equal":
+                for offset in range(i2 - i1):
+                    pk = i1 + offset
+                    nk = other["norms"][j1 + offset]
+                    slot_votes[pk][nk] = slot_votes[pk].get(nk, 0.0) + w_j
+                    slot_forms[pk].setdefault(nk, other["toks"][j1 + offset])
+            elif tag == "replace":
+                # Çoklu kelime değişiminde pivottaki her slot'a ilgili dilimi dağıt
+                p_span = i2 - i1
+                o_span = j2 - j1
+                for offset in range(p_span):
+                    pk = i1 + offset
+                    if offset < o_span:
+                        tok_raw = other["toks"][j1 + offset] if p_span == o_span else (
+                            other["toks"][j1 + offset] if offset < p_span - 1 else " ".join(other["toks"][j1 + offset : j2])
+                        )
+                    else:
+                        tok_raw = "<bos>"
+                    nk = normalize_tr(tok_raw) if tok_raw != "<bos>" else "<bos>"
+                    slot_votes[pk][nk] = slot_votes[pk].get(nk, 0.0) + w_j
+                    slot_forms[pk].setdefault(nk, tok_raw)
+            elif tag == "delete":
+                for pk in range(i1, i2):
+                    slot_votes[pk]["<bos>"] = slot_votes[pk].get("<bos>", 0.0) + w_j
+                    slot_forms[pk].setdefault("<bos>", "")
+
+    kelimeler: List[Dict[str, Any]] = []
+    confident_count = 0
+    uncertain_count = 0
+    merged_tokens: List[str] = []
+
+    for k in range(p_len):
+        votes = slot_votes[k]
+        ranked = sorted(votes.items(), key=lambda x: x[1], reverse=True)
+        top_norm, top_w = ranked[0]
+        is_tie = len(ranked) > 1 and abs(ranked[1][1] - top_w) < 1e-6
+        agr = round(top_w / max(1e-6, total_weight), 4)
+        top_text = slot_forms[k].get(top_norm, pivot["toks"][k]) if top_norm != "<bos>" else ""
+        variants = [slot_forms[k][nm] for nm, _ in ranked if nm != "<bos>" and slot_forms[k].get(nm)]
+
+        if agr >= agreement_threshold and not is_tie and top_norm != "<bos>":
+            status = "confident"
+            needs_zoom = False
+            confident_count += 1
+        else:
+            status = "uncertain"
+            needs_zoom = True
+            uncertain_count += 1
+
+        if top_text:
+            merged_tokens.append(top_text)
+        elif pivot["toks"][k]:
+            merged_tokens.append(pivot["toks"][k])
+
+        kelimeler.append({
+            "index": k,
+            "text": top_text or pivot["toks"][k],
+            "status": status,
+            "agreement": agr,
+            "needs_zoom": needs_zoom,
+            "is_tie": is_tie,
+            "variants": variants,
+            "lugatim_url": lugatim_url(top_text or pivot["toks"][k]) if status == "uncertain" else "",
+        })
+
+    cons_ratio = round(confident_count / max(1, p_len), 4)
+    return {
+        "model_sayisi": n_models,
+        "pivot_kaynak": pivot["kaynak"],
+        "konsensus_orani": cons_ratio,
+        "konsensus_yuzde": round(cons_ratio * 100.0, 1),
+        "uyusmazlik_sayisi": uncertain_count,
+        "ortak_metin": " ".join(merged_tokens),
+        "kelimeler": kelimeler,
+    }
+
+
+def verify_transcription(
+    text: str,
+    hicri_yil: int = 0,
+    db_path: Optional[str] = None,
+    belge_turu: str = "",
+) -> Dict[str, Any]:
     """Metni sözlük, yer adları, Siyâkat tahrir, morfoloji, ricâl/tarih kronolojisi ve tanıklıklarla doğrular."""
     dbp = db_path or find_db()
     if not dbp or not os.path.exists(dbp):
@@ -490,6 +862,9 @@ def verify_transcription(text: str, hicri_yil: int = 0, db_path: Optional[str] =
         if len(nw) < 3 or nw.isdigit():
             continue
         checked += 1
+        if nw in ARABIC_BROKEN_PLURALS:
+            known += 1
+            continue
         stems = _strip_latin_suffix(nw)
         # DB'deki 63 morfoloji ek kuralından üretilen kök adaylarını da ekle
         for r in db_morph_rules:
@@ -629,6 +1004,7 @@ def verify_transcription(text: str, hicri_yil: int = 0, db_path: Optional[str] =
 
     morfoloji = analyze_morphology(text or "", conn=conn)
     tarihsel = verify_historical_consistency(text or "", hicri_yil=hicri_yil, conn=conn)
+    diplomatik_yapi = validate_diplomatic_structure(text or "", belge_turu=belge_turu)
 
     conn.close()
     cov = round(known / max(1, checked), 4)
@@ -644,6 +1020,7 @@ def verify_transcription(text: str, hicri_yil: int = 0, db_path: Optional[str] =
         "rical_dogrulama": rical_hits[:8],
         "morfoloji_analizi": morfoloji,
         "tarihsel_tutarlilik": tarihsel,
+        "diplomatik_yapi": diplomatik_yapi,
         "arsiv_tanikliklari": tanikliklar,
     }
 
@@ -825,6 +1202,8 @@ def main() -> int:
     parser.add_argument("--metin", default="", help="Doğrulanacak transkripsiyon metni veya dosya yolu")
     parser.add_argument("--okuma-a", default="", help="Çift okuma konsensüs 1. metin/dosya")
     parser.add_argument("--okuma-b", default="", help="Çift okuma konsensüs 2. metin/dosya")
+    parser.add_argument("--okumalar", nargs="+", default=[], help="N-yönlü çoklu okuma konsensüs (2..N metin veya dosya)")
+    parser.add_argument("--belge-turu", default="", help="Diplomatik yapı kontrolü için belge türü (ferman, huccet, arzuhal vb.)")
     parser.add_argument("--hicri-yil", type=int, default=0, help="Ricâl ve padişah kronoloji kontrolü için Hicrî yıl (örn. 1314)")
     parser.add_argument("--json", action="store_true", help="JSON çıktı üret")
     args = parser.parse_args()
@@ -836,10 +1215,12 @@ def main() -> int:
         return val
 
     out: Dict[str, Any] = {}
+    if args.okumalar and len(args.okumalar) >= 2:
+        out["coklu_konsensus"] = align_multi_readings([_load(x) for x in args.okumalar])
     if args.okuma_a and args.okuma_b:
         out["konsensus"] = align_dual_readings(_load(args.okuma_a), _load(args.okuma_b))
     if args.metin:
-        out["dogrulama"] = verify_transcription(_load(args.metin), hicri_yil=args.hicri_yil)
+        out["dogrulama"] = verify_transcription(_load(args.metin), hicri_yil=args.hicri_yil, belge_turu=args.belge_turu)
 
     if not out:
         parser.print_help()

@@ -1,11 +1,12 @@
 ---
 name: osmanlica-uzmani
 description: Osmanlı Türkçesi arşiv belgeleri (Rik'a, Divanî, Siyâkat, Ta'lîk, Nesih, Matbu) okuma, akademik transkripsiyon, diplomatika, siyâkat sayı çözümleme, ebced, Hicrî/Rûmî takvim dönüşümü ve tarihsel tutarlılık doğrulama becerisi.
-version: "3.0.0"
+version: "3.1.1"
 ---
 
-# Osmanlıca Uzmanı (v3.0.0) — Akademik Okuma ve Doğrulama Becerisi
+# Osmanlıca Uzmanı (v3.1.1) — Akademik Okuma ve Doğrulama Becerisi
 
+> **v3.1.1 Notu:** 17 MCP aracı (yeni `pagexml_iiif_islem` ile PAGE-XML 2013/2019, ALTO-XML v4 ve SSRF korumalı IIIF v2/v3), `212` ricâl/padişah kronolojisi (36 padişah), `159` BOA fon kodu, `75` morfoloji eki + Arapça kırık çoğullar, sürh (kırmızı mürekkep) ayrıştırma ve `--oto-yon`, `belge_varliklari` belge-içi varlık önbelleği (`<= 3.5`), `okumalar` N-yönlü çoklu model konsensüsü, Siyâkat *yekûn* sağlaması, diplomatik şablon denetimi, dönmeye dayanıklı radyal/polar mühür parmak izi ve isteğe bağlı `CHURRO-3B` / `Ota-Translit-Qwen3.5-4B` / `YOLO` kancaları desteklenir.
 > **v3.0.0 Notu:** `metin_dogrula` içinde isteğe bağlı `sinirsel_ner: true` (`ota-mdeberta-v3-base-ner`) ve `sinirsel_sirala: true` (`ota-roberta-base` / şer'iyye ve kadı sicillerinde `ota-roberta-base-kadisicilleri`) kullanılabilir. Görsel-kanıt önceliği ilkesi gereği sinirsel LM bonusu `MAX_NEURAL_LM_BONUS=6.0` ile sınırlıdır ve görselde olmayan yeni kelime uyduramaz.
 
 Bu beceri, kullanıcının mevcut yapay zekâ modelini (ek ücretli API gerektirmeden) yerel Osmanlıca bilgi bankası (`data/osmanlica_public_kb.db`), görüntü işleme, rasm iskeleti, morfoloji, diplomatika, siyâkat, ebced ve takvim araçlarıyla birleştirerek Osmanlıca belgeleri disiplinli ve denetlenebilir biçimde okumak için tasarlanmıştır.
@@ -88,9 +89,9 @@ Yerel sözlükte bulunmayan, yalnızca derlemde tanıklanmış (sözlük açıkl
 
 ---
 
-## 6. Araçlar (12 MCP Aracı + Yerel CLI)
+## 6. Araçlar (17 MCP Aracı + Yerel CLI)
 
-- **MCP Araçları (`osmanlica_mcp_server.py` — 12 araç):**
+- **MCP Araçları (`osmanlica_mcp_server.py` — 17 araç):**
   1. `belge_hazirla` *(eğim düzeltme, CLAHE, Sauvola, mühür kesiti, koşullu çapraz derkenar, satır kılavuzu ve yüksek çözünürlüklü MCP görüntü blokları)*
   2. `satir_bol` *(çok sütunlu RTL algılama, vadi bölmeli yoğun satır ayırma, isteğe bağlı `backend="kraken"`, çift görünümlü `cift_gorunum=True` ve eksiksiz sayfalama)*
   3. `bolge_yakinlastir` *(şüpheli kelime/bölge için 1.5×–4× büyütülmüş Orijinal + CLAHE + Sauvola 3'lü panel ve ilk 5 `rasm_adaylari`)*
@@ -105,6 +106,16 @@ Yerel sözlükte bulunmayan, yalnızca derlemde tanıklanmış (sözlük açıkl
   12. `takvim_cevir` *(Hicrî–Rûmî–Milâdî dönüşüm ve çapraz tutarlılık)*
   13. `satir_rasm_coz` *(satır-boyu Beam-Search / Viterbi rasm çözümleme + katmanlı FST)*
   14. `duzeltme_kaydet` *(ayrı `feedback.db` aktif öğrenme düzeltme belleği)*
-  15. `satir_htr_oku` *(isteğe bağlı yerel HTR modeli + güven-kapılı çıktı)*
+  15. `satir_htr_oku` *(isteğe bağlı yerel HTR modeli: Azra, Qwen-LoRA, CHURRO-3B, Kraken + güven-kapılı çıktı)*
+  16. `gorsel_kelime_ara` *(görsel paleografya bankasında kelime/rasm/dHash kesit arama)*
+  17. `pagexml_iiif_islem` *(PAGE-XML 2013/2019, ALTO-XML v4 dışa/içe aktarım ve SSRF korumalı IIIF v2/v3 manifest çözümleme)*
+- **Yeni v3.1.1 Doğruluk Yetenekleri:**
+  - `belge_hazirla`: `extract_red_ink_surh` (HSV+LAB sürh/kırmızı mürekkep ayrıştırma) ve `oto_yon=True` (0/90 kaba yönelim düzeltme).
+  - `satir_bol`: isteğe bağlı `backend="yolo"` (`OSMANLICA_YOLO_LINE_MODEL`) ve `--pagexml` dışa aktarım.
+  - `rasm_ara` / `satir_rasm_coz`: `belge_varliklari` belge-içi varlık önbelleği (`<= 3.5`, katı rasm katmanı önceliği korunur).
+  - `metin_dogrula`: `okumalar` N-yönlü konsensüs oylama, 36 padişah + 212 ricâl kronolojisi, Arapça kırık çoğullar ve `diplomatik_yapi` şablon kontrolü.
+  - `siyakat_coz`: `kalemler` + `beyan_edilen_yekun` ile *yekûn* toplam sağlaması ve tek-kalemlik basamak/karışıklık teşhisi.
+  - `muhur_eslestir.py`: dönmeye dayanıklı radyal/polar parmak izi ve isteğe bağlı `seal` (`ottoman-seal-embeddings`) / `dinov2` backend.
+  - `neural_lm.py`: isteğe bağlı `--task translit` (`enesyila/Ota-Translit-Qwen3.5-4B` iki aşamalı transliterasyon kancası).
 - **Yerel CLI Araçları (`scripts/`):** `belge_hazirla.py` (`--arka-kusma-temizle`), `satir_bol.py` (`--poligon-maske`), `post_ocr_dogrula.py`, `rasm_ara.py`, `rasm_scoring_v252.py`, `feedback_memory.py`, `yer_adi_ara.py`, `ibare_ara.py`, `olcu_sikke_fon.py`, `siyakat.py`, `ebced_hesapla.py`, `takvim_cevir.py`, `otonom_latinize.py`, `eval_metrics.py`
 - **Kılavuzlar (`references/`):** `1_Diplomatik_ve_Paleografya_El_Kitabi.md`, `transkripsiyon_ve_paleografya_kilavuzu.md`, `SISTEM_TALIMATI_PROMPT.md`, `hat_atlasi.md`, `hat_atlasi.json`, `siyakat/algoritma.md`, `siyakat/bitisik-yazim.md`, `siyakat/isaret-katalogu.md`, `siyakat/okuma-proseduru.md`

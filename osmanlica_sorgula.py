@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from osmanlica_core import open_kb_readonly as _open_kb_readonly, resolve_kb_path as _resolve_kb_path
-DB_PATH = str(_resolve_kb_path(profile="public_local", base_dir=Path(__file__).resolve().parent))
+DB_PATH = str(_resolve_kb_path(profile=None, base_dir=Path(__file__).resolve().parent))
 
 
 def normalize_tr(text: str) -> str:
@@ -76,6 +76,7 @@ def query_dictionary(conn: sqlite3.Connection, q: str, limit: int = 15):
         osm_str = f" [{osm}]" if osm else ""
         print(f"{idx}. {kelime}{osm_str} ({kaynak})")
         print(f"   {anlam}\n")
+    print(f"Çevrimiçi geniş sözlük (Kubbealtı Lugatı): https://lugatim.com/s/{quote(q.strip())}")
     print(f"Çevrimiçi geniş sözlük (Kubbealtı Lugatı): https://lugatim.com/s/{quote(q.strip())}")
 
 
@@ -358,7 +359,7 @@ def main():
         print(f"Hata: Veritabanı bulunamadı ({DB_PATH}). Önce build_osmanlica_kb.py çalıştırın.")
         sys.exit(1)
 
-    conn = _open_kb_readonly(profile="public_local", base_dir=Path(__file__).resolve().parent)
+    conn = _open_kb_readonly(profile=None, base_dir=Path(__file__).resolve().parent)
     if args.kelime:
         query_dictionary(conn, args.kelime, args.limit)
     if args.yer:

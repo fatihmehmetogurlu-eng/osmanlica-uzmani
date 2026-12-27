@@ -78,6 +78,72 @@ def _public_open_kb_readonly(db_path: str = None):
         env_db_path=db_path or None,
     )
 
+
+def _load_osmanlica_core():
+    import json as _json
+    import os as _os
+    import sys as _sys
+    from pathlib import Path as _Path
+    _here = _Path(__file__).resolve().parent
+    _search_roots = []
+    _env_home = _os.environ.get("OSMANLICA_HOME", "").strip()
+    if _env_home:
+        _search_roots.append(_Path(_env_home).expanduser().resolve())
+    _cur = _here
+    for _ in range(5):
+        _marker = _cur / ".osmanlica_public_managed.json"
+        if _marker.is_file():
+            try:
+                _mdata = _json.loads(_marker.read_text(encoding="utf-8"))
+                _ih = _mdata.get("install_home")
+                if isinstance(_ih, str) and _ih.strip():
+                    _search_roots.append(_Path(_ih).expanduser().resolve())
+            except Exception:
+                pass
+        _search_roots.append(_cur)
+        if _cur.parent == _cur:
+            break
+        _cur = _cur.parent
+    _search_roots.append((_Path.home() / ".osmanlica-uzmani").resolve())
+    for _r in _search_roots:
+        if (_r / "osmanlica_core.py").is_file():
+            _rs = str(_r)
+            if _rs not in _sys.path:
+                _sys.path.insert(0, _rs)
+            break
+    import osmanlica_core as _core
+    return _core
+
+
+def _public_resolve_db_path() -> str:
+    from pathlib import Path as _Path
+    if os.environ.get("OSMANLICA_PROFILE", "").strip() == "public_local" or os.environ.get("OSMANLICA_PUBLIC_ONLY", "").strip() in ("1", "true", "yes"):
+        _core = _load_osmanlica_core()
+        return str(_core.resolve_kb_path(profile="public_local", base_dir=_Path(__file__).resolve().parent))
+    env_p = os.environ.get("OSMANLICA_DB_PATH", "").strip()
+    if env_p and _Path(env_p).expanduser().is_file():
+        return str(_Path(env_p).expanduser().resolve())
+    root_kb = _Path(__file__).resolve().parent.parent.parent / "osmanlica_public_kb.db"
+    if root_kb.is_file():
+        return str(root_kb.resolve())
+    _core = _load_osmanlica_core()
+    return str(_core.resolve_kb_path(profile="public_local", base_dir=_Path(__file__).resolve().parent))
+
+
+def _public_open_kb_readonly(db_path: str = None):
+    from pathlib import Path as _Path
+    if os.environ.get("OSMANLICA_PROFILE", "").strip() == "public_local" or os.environ.get("OSMANLICA_PUBLIC_ONLY", "").strip() in ("1", "true", "yes"):
+        _core = _load_osmanlica_core()
+        return _core.open_kb_readonly(
+            profile="public_local",
+            base_dir=_Path(__file__).resolve().parent,
+            env_db_path=db_path or None,
+        )
+    target = db_path or _public_resolve_db_path()
+    conn = sqlite3.connect(f"file:{target}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    return conn
+
 import sys
 
 DEFAULT_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "data", "osmanlica_public_kb.db")
@@ -493,6 +559,7 @@ def _score_candidates(
     century=None,
     belge_turu=None,
     fon_kodu=None,
+    belge_varliklari=None,
 ):
     """v2.5.2 hat türüne duyarlı, katı rasm katmanı öncelikli puanlama motoruna yönlendirir."""
     from rasm_scoring_v252 import score_candidates_v252
@@ -511,6 +578,7 @@ def _score_candidates(
         century=century,
         belge_turu=belge_turu,
         fon_kodu=fon_kodu,
+        belge_varliklari=belge_varliklari,
     )
     return _apply_feedback_boosts(
         ranked,
@@ -538,6 +606,7 @@ def search_rasm(
     next2_latin: str = None,
     belge_turu: str = None,
     fon_kodu: str = None,
+    belge_varliklari=None,
 ):
     db_path = find_db()
     if not os.path.exists(db_path):
@@ -818,6 +887,7 @@ def search_rasm(
         century=eff_century,
         belge_turu=belge_turu,
         fon_kodu=fon_kodu,
+        belge_varliklari=belge_varliklari,
     )[:limit]
     conn.close()
     return {
@@ -849,6 +919,7 @@ def solve_line_rasm(
     beam_width: int = 12,
     per_token_k: int = 15,
     low_conf_margin: float = 2.0,
+    belge_varliklari=None,
 ):
     """Satır-boyu Beam-Search / Viterbi Rasm Çözücü (tam-eşleşme öncelikli + bigram/trigram)."""
     tokens = [str(t).strip() for t in (satir_arapca if isinstance(satir_arapca, (list, tuple)) else str(satir_arapca or "").split()) if str(t).strip()]
@@ -881,11 +952,11 @@ def solve_line_rasm(
         p_ar = tokens[idx - 1] if idx > 0 else None
         n_ar = tokens[idx + 1] if idx + 1 < len(tokens) else None
         tok_norm_ar, tok_rasm = _norm_arap_token(tok), to_rasm(tok)
-        res = search_rasm(tok, strip_suffix=True, paleo_flexible=False, limit=per_token_k, prev_word=p_ar, next_word=n_ar, script_type=hat_turu, century=yuzyil, belge_turu=belge_turu, fon_kodu=fon_kodu)
+        res = search_rasm(tok, strip_suffix=True, paleo_flexible=False, limit=per_token_k, prev_word=p_ar, next_word=n_ar, script_type=hat_turu, century=yuzyil, belge_turu=belge_turu, fon_kodu=fon_kodu, belge_varliklari=belge_varliklari)
         cands = list(res.get("sonuclar") or [])
         has_exact_ar = any(_norm_arap_token(c.get("kelime_arap", "")) == tok_norm_ar for c in cands if tok_norm_ar)
         if len(cands) < 3 or not has_exact_ar:
-            res_flex = search_rasm(tok, strip_suffix=True, paleo_flexible=True, limit=per_token_k, prev_word=p_ar, next_word=n_ar, script_type=hat_turu, century=yuzyil, belge_turu=belge_turu, fon_kodu=fon_kodu)
+            res_flex = search_rasm(tok, strip_suffix=True, paleo_flexible=True, limit=per_token_k, prev_word=p_ar, next_word=n_ar, script_type=hat_turu, century=yuzyil, belge_turu=belge_turu, fon_kodu=fon_kodu, belge_varliklari=belge_varliklari)
             seen_pairs = {(c.get("kelime_latin", ""), c.get("kelime_arap", "")) for c in cands}
             for fc in res_flex.get("sonuclar") or []:
                 pk = (fc.get("kelime_latin", ""), fc.get("kelime_arap", ""))

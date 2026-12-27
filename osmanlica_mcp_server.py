@@ -22,30 +22,17 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 
 
 def _resolve_db_path() -> Optional[Path]:
-    env_profile = os.environ.get("OSMANLICA_PROFILE", "").strip()
-    if env_profile == "public_local" or os.environ.get("OSMANLICA_PUBLIC_ONLY", "").strip() in ("1", "true", "yes"):
-        from osmanlica_core import resolve_kb_path
+    from osmanlica_core import resolve_kb_path
+    try:
         p = resolve_kb_path(profile="public_local", base_dir=SCRIPT_DIR)
         return p if p.is_file() else None
-    env_p = os.environ.get("OSMANLICA_DB_PATH", "").strip()
-    candidates: List[Path] = []
-    if env_p:
-        candidates.append(Path(env_p).expanduser())
-    candidates.extend([
-        SCRIPT_DIR / "osmanlica_public_kb.db",
-        SCRIPT_DIR.parent.parent.parent / "data" / "osmanlica_public_kb.db",
-        Path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "data", "osmanlica_public_kb.db")),
-    ])
-    for c in candidates:
-        if c.is_file():
-            return c.resolve()
-    return None
+    except PermissionError:
+        raise
 
 
 def _resolve_scripts_dir() -> Optional[Path]:
     candidates = [
         SCRIPT_DIR if (SCRIPT_DIR / "rasm_ara.py").is_file() else None,
-        SCRIPT_DIR / "osmanlica-uzmani" / "scripts",
         SCRIPT_DIR / "skills" / "osmanlica-uzmani" / "scripts",
     ]
     for c in candidates:
@@ -77,13 +64,7 @@ def _to_jsonable(obj: Any) -> Any:
 
 def _connect_db() -> sqlite3.Connection:
     from osmanlica_core import open_kb_readonly
-    env_profile = os.environ.get("OSMANLICA_PROFILE", "").strip()
-    if env_profile == "public_local" or os.environ.get("OSMANLICA_PUBLIC_ONLY", "").strip() in ("1", "true", "yes"):
-        conn = open_kb_readonly(profile="public_local", base_dir=SCRIPT_DIR)
-    else:
-        if DB_PATH is None:
-            raise FileNotFoundError("osmanlica_public_kb.db bulunamadı.")
-        conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+    conn = open_kb_readonly(profile="public_local", base_dir=SCRIPT_DIR)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -121,6 +102,7 @@ def tool_rasm_ara(args: Dict[str, Any]) -> Any:
         next2_latin=args.get("next2_latin") or None,
         belge_turu=args.get("belge_turu") or None,
         fon_kodu=args.get("fon_kodu") or None,
+        belge_varliklari=args.get("belge_varliklari") or None,
     )
     if isinstance(_res, dict):
         _res.setdefault("cevrimici_lugat_url", lugatim_url(query))
@@ -289,7 +271,11 @@ def _load_hat_atlasi_card(hat_turu: Optional[str]) -> Optional[Dict[str, Any]]:
         key = "rika"
     else:
         return None
-    for base in (SCRIPT_DIR / "skills" / "osmanlica-uzmani" / "references", SCRIPT_DIR.parent / "references"):
+    for base in (
+        SCRIPT_DIR / "osmanlica-uzmani" / "references",
+        SCRIPT_DIR / "skills" / "osmanlica-uzmani" / "references",
+        SCRIPT_DIR.parent / "references",
+    ):
         atlas_path = base / "hat_atlasi.json"
         if atlas_path.is_file():
             try:
@@ -308,6 +294,7 @@ def tool_belge_hazirla(args: Dict[str, Any]) -> Any:
     sayfa = int(args.get("sayfa", 0))
     rotate = float(args["dondur"]) if args.get("dondur") is not None else None
     arka_kusma_temizle = bool(args.get("arka_kusma_temizle", False))
+    oto_yon = bool(args.get("oto_yon", False))
     hat_turu = str(args.get("hat_turu", "") or "").strip() or None
     kayipsiz_arg = args.get("kayipsiz")
     kayipsiz: Optional[bool] = bool(kayipsiz_arg) if kayipsiz_arg is not None else None
@@ -317,7 +304,7 @@ def tool_belge_hazirla(args: Dict[str, Any]) -> Any:
     outdir = _validate_safe_output_dir(str(args.get("outdir", "")), prefix="osmanlica_belge_")
 
     manifest = belge_hazirla.prepare_document_bundle(
-        str(src_path), str(outdir), page_num=sayfa, rotate=rotate, clean_bleed_through=arka_kusma_temizle
+        str(src_path), str(outdir), page_num=sayfa, rotate=rotate, clean_bleed_through=arka_kusma_temizle, auto_orient=oto_yon
     )
     all_ids = [k["id"] for k in manifest.get("kesitler", [])]
     if isinstance(kesit_ids, list) and kesit_ids:
@@ -522,6 +509,7 @@ def tool_satir_rasm_coz(args: Dict[str, Any]) -> Any:
         yuzyil=int(args["yuzyil"]) if args.get("yuzyil") else None,
         beam_width=int(args.get("beam_width", 12)),
         per_token_k=int(args.get("per_token_k", 15)),
+        belge_varliklari=args.get("belge_varliklari") or None,
     )
 
 
@@ -812,14 +800,75 @@ def tool_ibare_ara(args: Dict[str, Any]) -> Any:
 def tool_siyakat_coz(args: Dict[str, Any]) -> Any:
     import siyakat
 
+    kalemler = args.get("kalemler")
+    beyan_yekun = args.get("beyan_edilen_yekun")
+    if isinstance(kalemler, list) and beyan_yekun is not None:
+        return siyakat.yekun_dogrula(kalemler, beyan_yekun, birim=str(args.get("birim", "akçe")))
+
     dizi = str(args.get("dizi", "")).strip()
     sayi = args.get("sayi")
     if sayi is not None and str(sayi).strip() != "":
         n = int(sayi)
         return siyakat.yaz(n)
     if not dizi:
-        return {"error": "dizi veya sayi parametresi gerekli."}
+        return {"error": "dizi, sayi veya (kalemler ve beyan_edilen_yekun) parametresi gerekli."}
     return siyakat.siyakat_coz(dizi)
+
+
+def _validate_safe_data_path(raw_path: str, allowed_exts: set) -> Path:
+    if not raw_path or not str(raw_path).strip():
+        raise ValueError("dosya yolu boş olamaz.")
+    p = Path(str(raw_path).strip()).expanduser().resolve()
+    p_str = str(p)
+    for pref in _FORBIDDEN_PATH_PREFIXES:
+        if p_str == pref or p_str.startswith(pref + "/"):
+            raise PermissionError(f"Güvenlik nedeniyle bu sistem yoluna erişilemez: {p_str}")
+    allowed_roots = _get_allowed_image_roots()
+    if not any(p == r or str(p).startswith(str(r) + os.sep) for r in allowed_roots):
+        raise PermissionError(
+            "Dosya izinli çalışma alanı dışında. Güvenlik için dosyayı çalışma dizinine kopyalayın "
+            "veya OSMANLICA_ALLOWED_IMAGE_ROOTS ile açıkça yetkilendirin."
+        )
+    if p.suffix.lower() not in allowed_exts:
+        raise ValueError(f"Desteklenmeyen dosya uzantısı: {p.suffix}")
+    if not p.is_file():
+        raise FileNotFoundError(f"Dosya bulunamadı: {p}")
+    return p
+
+
+def tool_pagexml_iiif_islem(args: Dict[str, Any]) -> Any:
+    import pagexml_iiif
+
+    islem = str(args.get("islem", "") or "").strip().lower()
+    if islem == "parse_iiif":
+        if args.get("manifest_json") is not None:
+            kaynak = args.get("manifest_json")
+        else:
+            raw_src = str(args.get("kaynak", "") or "").strip()
+            if raw_src.startswith(("http://", "https://")) or raw_src.startswith("{"):
+                kaynak = raw_src
+            else:
+                kaynak = _validate_safe_data_path(raw_src, {".json"})
+        allow_net = bool(args.get("allow_network", False))
+        return pagexml_iiif.parse_iiif_manifest(kaynak, allow_network=allow_net)
+    if islem == "import_pagexml":
+        xml_yolu = str(args.get("xml_yolu", "") or "").strip()
+        if not xml_yolu:
+            return {"error": "xml_yolu parametresi gerekli."}
+        safe_xml = _validate_safe_data_path(xml_yolu, {".xml"})
+        return pagexml_iiif.import_pagexml(safe_xml)
+    if islem in ("export_pagexml", "export_altoxml"):
+        out_dir = _validate_safe_output_dir(str(args.get("outdir", "")), prefix="osmanlica_xml_")
+        img_size = args.get("gorsel_boyut") or [1000, 1400]
+        lines = args.get("satirlar") or []
+        img_name = str(args.get("gorsel_adi", "belge.png"))
+        trans = args.get("transkripsiyonlar") or {}
+        if islem == "export_pagexml":
+            dest = pagexml_iiif.export_pagexml(tuple(img_size), lines, img_name, out_dir / "page.xml", transcriptions=trans)
+        else:
+            dest = pagexml_iiif.export_altoxml(tuple(img_size), lines, img_name, out_dir / "alto.xml", transcriptions=trans)
+        return {"durum": "ok", "islem": islem, "dosya_yolu": str(dest), "satir_sayisi": len(lines)}
+    return {"error": f"Geçersiz islem: {islem} (export_pagexml | import_pagexml | export_altoxml | parse_iiif)"}
 
 
 def tool_ebced_hesapla(args: Dict[str, Any]) -> Any:
@@ -914,19 +963,22 @@ def tool_metin_dogrula(args: Dict[str, Any]) -> Any:
     metin = str(args.get("metin", "") or "").strip()
     okuma_a = str(args.get("okuma_a", "") or "").strip()
     okuma_b = str(args.get("okuma_b", "") or "").strip()
+    okumalar = args.get("okumalar") if isinstance(args.get("okumalar"), list) else []
     hicri_yil = int(args["hicri_yil"]) if args.get("hicri_yil") else 0
     sinirsel_ner = bool(args.get("sinirsel_ner", False))
     sinirsel_sirala = bool(args.get("sinirsel_sirala", False))
     belge_turu = str(args.get("belge_turu", "") or "").strip()
 
-    if not metin and not (okuma_a and okuma_b):
-        return {"error": "metin veya (okuma_a ve okuma_b) parametreleri gerekli."}
+    if not metin and not (okuma_a and okuma_b) and len(okumalar) < 2:
+        return {"error": "metin, (okuma_a ve okuma_b) veya okumalar (en az 2 öğe) parametreleri gerekli."}
 
     out: Dict[str, Any] = {}
+    if len(okumalar) >= 2:
+        out["coklu_konsensus"] = post_ocr_dogrula.align_multi_readings(okumalar)
     if okuma_a and okuma_b:
         out["konsensus"] = post_ocr_dogrula.align_dual_readings(okuma_a, okuma_b)
     if metin:
-        out["dogrulama"] = post_ocr_dogrula.verify_transcription(metin, hicri_yil=hicri_yil)
+        out["dogrulama"] = post_ocr_dogrula.verify_transcription(metin, hicri_yil=hicri_yil, belge_turu=belge_turu)
         if sinirsel_ner:
             import neural_lm
             out["sinirsel_ner"] = neural_lm.run_neural_subprocess(
@@ -1050,6 +1102,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "yuzyil": {"type": "integer", "description": "Dönemsel kelime frekansı için yüzyıl (ör. 16, 18, 19)"},
                 "prev_latin": {"type": "string", "description": "Latin bigram/trigram bağlamı için önceki kelime"},
                 "next_latin": {"type": "string", "description": "Latin bigram/trigram bağlamı için sonraki kelime"},
+                "belge_varliklari": {"type": "array", "items": {"type": "string"}, "description": "Belge-içi varlık önbelleği (daha önce kesin okunan şahıs/yer adları)"},
             },
             "required": ["query"],
         },
@@ -1100,13 +1153,36 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "siyakat_coz",
-        "description": "Siyâkat rakam dizisini sayıya çevirir veya bir tam sayıyı siyâkat işaretlerine ayırır.",
+        "description": "Siyâkat rakam dizisini sayıya çevirir, sayıyı siyâkat işaretlerine ayırır veya defter kalemleri ile beyan edilen yekûnu doğrular.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "dizi": {"type": "string", "description": "Siyâkat işaret dizisi (örn: hams mie)"},
                 "sayi": {"type": "integer", "description": "Siyâkata çevrilecek tam sayı"},
+                "kalemler": {"type": "array", "description": "Yekûn doğrulaması için siyâkat kalemleri listesi"},
+                "beyan_edilen_yekun": {"description": "Defterdeki beyan edilen toplam (sayı veya siyâkat dizisi)"},
+                "birim": {"type": "string", "default": "akçe"},
             },
+        },
+    },
+    {
+        "name": "pagexml_iiif_islem",
+        "description": "PAGE-XML (2013/2019), ALTO-XML v4 dışa/içe aktarım ve SSRF korumalı IIIF v2/v3 manifest çözümleme aracı.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "islem": {"type": "string", "enum": ["export_pagexml", "import_pagexml", "export_altoxml", "parse_iiif"]},
+                "xml_yolu": {"type": "string"},
+                "kaynak": {"type": "string", "description": "IIIF manifest dosya yolu, JSON metni veya HTTPS URL"},
+                "manifest_json": {"type": "object"},
+                "allow_network": {"type": "boolean", "default": False},
+                "gorsel_boyut": {"type": "array", "items": {"type": "integer"}},
+                "gorsel_adi": {"type": "string", "default": "belge.png"},
+                "satirlar": {"type": "array", "items": {"type": "object"}},
+                "transkripsiyonlar": {"type": "object"},
+                "outdir": {"type": "string"},
+            },
+            "required": ["islem"],
         },
     },
     {
@@ -1164,6 +1240,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "kesit_ids": {"type": "array", "items": {"type": "string"}, "description": "Görüntülenecek belirli kesit kimlikleri"},
                 "max_inline_images": {"type": "integer", "default": 4, "description": "MCP yanıtına eklenecek en fazla görsel bloğu (0..6)"},
                 "kayipsiz": {"type": "boolean", "default": False, "description": "True ise JPEG yerine kayıpsız PNG (image/png) döndürür"},
+                "oto_yon": {"type": "boolean", "default": False, "description": "True ise 0/90 kaba yönelim düzeltmesi uygular"},
             },
             "required": ["dosya_yolu"],
         },
@@ -1178,7 +1255,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "sayfa": {"type": "integer", "default": 0},
                 "kes": {"type": "boolean", "default": True},
                 "egri_duzlestir": {"type": "boolean", "default": True},
-                "backend": {"type": "string", "enum": ["auto", "opencv", "kraken"], "default": "auto"},
+                "backend": {"type": "string", "enum": ["auto", "opencv", "kraken", "yolo"], "default": "auto"},
                 "sutun_algila": {"type": "boolean", "default": True},
                 "cift_gorunum": {"type": "boolean", "default": False},
                 "poligon_maske": {"type": "boolean", "default": True},
@@ -1188,6 +1265,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "outdir": {"type": "string"},
                 "max_inline_images": {"type": "integer", "default": 4},
                 "kayipsiz": {"type": "boolean", "default": False, "description": "True ise JPEG yerine kayıpsız PNG (image/png) döndürür"},
+                "oto_yon": {"type": "boolean", "default": False, "description": "True ise 0/90 kaba yönelim düzeltmesi uygular"},
             },
             "required": ["dosya_yolu"],
         },
@@ -1268,7 +1346,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "dosya_yolu": {"type": "string"},
                 "hat_turu": {"type": "string", "default": "genel"},
                 "guven_esigi": {"type": "number", "default": 0.65},
-                "backend": {"type": "string", "enum": ["auto", "azra", "qwen_lora", "kraken"], "default": "auto"},
+                "backend": {"type": "string", "enum": ["auto", "azra", "qwen_lora", "churro", "kraken"], "default": "auto"},
                 "cihaz": {"type": "string", "enum": ["auto", "mps", "cpu", "cuda"], "default": "auto"},
                 "rasm_coz": {"type": "boolean", "default": True},
             },
@@ -1284,6 +1362,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "metin": {"type": "string", "description": "Doğrulanacak transkripsiyon metni"},
                 "okuma_a": {"type": "string", "description": "Çift okuma konsensüs için 1. okuma"},
                 "okuma_b": {"type": "string", "description": "Çift okuma konsensüs için 2. okuma"},
+                "okumalar": {"type": "array", "description": "N-yönlü (2..N model) konsensüs oylaması için okumalar listesi"},
                 "hicri_yil": {"type": "integer", "description": "Kronoloji tutarlılık kontrolü için Hicrî yıl"},
                 "sinirsel_ner": {"type": "boolean", "default": False, "description": "İsteğe bağlı Helsinki ota-mdeberta-v3-base-ner varlık tanıma"},
                 "sinirsel_sirala": {"type": "boolean", "default": False, "description": "İsteğe bağlı Helsinki ota-roberta MLM ile görsel-kanıt korumalı OOV aday sıralama"},
@@ -1306,6 +1385,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "olcek": {"type": "number", "default": 3.0},
                 "outdir": {"type": "string"},
                 "kayipsiz": {"type": "boolean", "default": False, "description": "True ise JPEG yerine kayıpsız PNG (image/png) döndürür"},
+                "oto_yon": {"type": "boolean", "default": False, "description": "True ise 0/90 kaba yönelim düzeltmesi uygular"},
                 "supheli_kelime": {"type": "string"},
                 "onceki_kelime": {"type": "string"},
                 "sonraki_kelime": {"type": "string"},
@@ -1328,6 +1408,7 @@ TOOL_HANDLERS = {
     "yer_adi_ara": tool_yer_adi_ara,
     "ibare_ara": tool_ibare_ara,
     "siyakat_coz": tool_siyakat_coz,
+    "pagexml_iiif_islem": tool_pagexml_iiif_islem,
     "ebced_hesapla": tool_ebced_hesapla,
     "olcu_sikke_fon_ara": tool_olcu_sikke_fon_ara,
     "bilgi_bankasi_ara": tool_bilgi_bankasi_ara,

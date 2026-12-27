@@ -52,9 +52,52 @@ MAX_FREKANS_PUAN = 10.0
 MAX_DONEM_PUAN = 4.0
 MAX_BAGLAM_PUAN = 25.0
 MAX_PRIOR_PUAN = 4.0
+MAX_DOC_CACHE_BONUS = 3.5
 MAX_TOTAL_AUX = (
-    MAX_PALEO_PUAN + MAX_SOZLUK_PUAN + MAX_FREKANS_PUAN + MAX_DONEM_PUAN + MAX_BAGLAM_PUAN + MAX_PRIOR_PUAN
-)  # 66.0 < 100.0
+    MAX_PALEO_PUAN
+    + MAX_SOZLUK_PUAN
+    + MAX_FREKANS_PUAN
+    + MAX_DONEM_PUAN
+    + MAX_BAGLAM_PUAN
+    + MAX_PRIOR_PUAN
+    + MAX_DOC_CACHE_BONUS
+)  # 69.5 < 100.0
+
+
+def compute_doc_cache_bonus(
+    cand_latin: str,
+    cand_arap: str,
+    doc_entities: Optional[List[str]] = None,
+) -> float:
+    """
+    Belge-içi varlık önbelleği (Document-Level Entity Cache Prior).
+    Aynı belgede daha önce yüksek güvenle okunmuş kişi/yer/vakıf adlarıyla eşleşen
+    adaylara sınırlı bir bonus (<= MAX_DOC_CACHE_BONUS = 3.5) verir.
+    """
+    if not doc_entities:
+        return 0.0
+    c_lat = _norm_latin_simple(cand_latin or "")
+    c_ar = norm_arap_token(cand_arap or "") if cand_arap else ""
+    best = 0.0
+    for ent in doc_entities:
+        raw = str(ent or "").strip()
+        if len(raw) < 2:
+            continue
+        if re.search(r"[\u0600-\u06FF]", raw):
+            e_ar = norm_arap_token(raw)
+            if c_ar and e_ar:
+                if c_ar == e_ar:
+                    return MAX_DOC_CACHE_BONUS
+                if len(e_ar) >= 3 and (c_ar.startswith(e_ar) or e_ar.startswith(c_ar)):
+                    best = max(best, 2.0)
+        else:
+            e_lat = _norm_latin_simple(raw)
+            if c_lat and e_lat:
+                if c_lat == e_lat:
+                    return MAX_DOC_CACHE_BONUS
+                if len(e_lat) >= 4 and (c_lat.startswith(e_lat) or e_lat.startswith(c_lat)):
+                    best = max(best, 2.0)
+    return round(min(MAX_DOC_CACHE_BONUS, max(0.0, best)), 2)
 
 BELGE_TURU_TERMS: Dict[str, FrozenSet[str]] = {
     "arzuhal": frozenset({"maruz", "bendeleri", "istida", "merhamet", "inayet", "lutf", "arz", "huzur", "emr", "ferman", "hazretleri", "devletlu", "atufetlu", "saadetlu"}),
@@ -419,6 +462,7 @@ def score_candidates_v252(
     century: Optional[int] = None,
     belge_turu: Optional[str] = None,
     fon_kodu: Optional[str] = None,
+    belge_varliklari: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     """
     v2.5.2 Hat türüne duyarlı, katı rasm katmanı öncelikli ve indeksli çoklu-bağlam sıralayıcısı.
@@ -641,11 +685,15 @@ def score_candidates_v252(
                 prior_puan += 1.5
             prior_puan = min(MAX_PRIOR_PUAN, round(prior_puan, 2))
 
+        doc_cache_puan = compute_doc_cache_bonus(cand_lat, cand_arap, belge_varliklari)
         baglam_puan = min(
             MAX_BAGLAM_PUAN,
             round(ar_bg_puan + rasm_bg_puan + lat_bg_puan + lat_tg_puan + ib_fts_puan, 2),
         )
-        aux_total = round(paleo_puan + sozluk_puan + frekans_puan + donem_puan + baglam_puan + prior_puan, 2)
+        aux_total = round(
+            paleo_puan + sozluk_puan + frekans_puan + donem_puan + baglam_puan + prior_puan + doc_cache_puan,
+            2,
+        )
         total_score = round(rasm_base + aux_total, 2)
 
         if ctx_matched and "[Bağlam Destekli]" not in str(item.get("eslesme_tipi", "")):
@@ -666,6 +714,7 @@ def score_candidates_v252(
             "donem_puani": donem_puan,
             "baglam_puani": baglam_puan,
             "prior_puani": prior_puan,
+            "belge_onbellek_puani": doc_cache_puan,
             "baglam_alt_bilesenler": {
                 "arapca_bigram": round(ar_bg_puan, 2),
                 "rasm_bigram": round(rasm_bg_puan, 2),

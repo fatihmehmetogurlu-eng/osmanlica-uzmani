@@ -26,6 +26,8 @@ from typing import Any, Dict, List, Optional, Sequence
 DEFAULT_AZRA_MODEL = "OttomanNLP/Azra-1-Mini-0.8b"
 DEFAULT_AZRA_REVISION = "7c1c429e9f3d3bad1d59b6ef802264f694b171be"
 DEFAULT_AZRA_PROMPT = "Görseldeki Osmanlıca metni transkribe et:"
+DEFAULT_CHURRO_MODEL = "stanford-oval/churro-3B"
+DEFAULT_CHURRO_PROMPT = "Transcribe this historical document image accurately in its original script:"
 
 
 def align_token_probs_to_words(
@@ -165,6 +167,34 @@ def _round64_image(image_path: Path):
     return im
 
 
+def _azra_profile(model_id: str) -> str:
+    """Set OSMANLICA_AZRA_PROFILE=legacy to restore pre-tuning behavior."""
+    choice = os.environ.get("OSMANLICA_AZRA_PROFILE", "").strip().lower()
+    if choice not in ("", "legacy", "line"):
+        raise ValueError("OSMANLICA_AZRA_PROFILE must be legacy or line")
+    return choice or ("line" if model_id == DEFAULT_AZRA_MODEL else "legacy")
+
+
+def _azra_line(image_path: Path):
+    """Preserve line proportions and align the canvas with visual patches."""
+    height = 128
+    from PIL import Image
+    with Image.open(image_path) as source:
+        im = source.convert("RGB")
+    w, h = im.size
+    scale = min(height / h, 4096 / w, 512 / h)
+    size = (max(1, round(w * scale)), max(1, round(h * scale)))
+    if size != im.size:
+        im = im.resize(size, Image.Resampling.LANCZOS)
+    width, height = (64 * ((n + 63) // 64) for n in size)
+    if (width, height) == size:
+        return im
+    background = im.resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
+    canvas = Image.new("RGB", (width, height), background)
+    canvas.paste(im, ((width - size[0]) // 2, (height - size[1]) // 2))
+    return canvas
+
+
 def run_azra(
     image_paths: Sequence[Path],
     model_id: Optional[str] = None,
@@ -173,10 +203,11 @@ def run_azra(
     max_new_tokens: int = 160,
 ) -> Dict[str, Any]:
     import torch
-    from qwen_vl_utils import process_vision_info
     from transformers import AutoProcessor, Qwen3_5ForConditionalGeneration
 
     mid = (model_id or os.environ.get("OSMANLICA_HTR_MODEL_PATH", "").strip() or DEFAULT_AZRA_MODEL)
+    profile = _azra_profile(mid)
+    legacy = profile == "legacy"
     rev = os.environ.get("OSMANLICA_HTR_REVISION", "").strip() or (DEFAULT_AZRA_REVISION if mid == DEFAULT_AZRA_MODEL else None)
     trust_rc = os.environ.get("OSMANLICA_TRUST_REMOTE_CODE", "").strip().lower() in ("1", "true", "yes")
     local_only = os.environ.get("OSMANLICA_HF_OFFLINE", "").strip().lower() in ("1", "true", "yes")
@@ -193,7 +224,7 @@ def run_azra(
 
     results: List[Dict[str, Any]] = []
     for img_path in image_paths:
-        im = _round64_image(img_path)
+        im = _round64_image(img_path) if legacy else _azra_line(img_path)
         messages = [
             {
                 "role": "user",
@@ -204,7 +235,13 @@ def run_azra(
             }
         ]
         text_input = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-        image_inputs, _ = process_vision_info(messages)
+        # Legacy uses the external resize pass. The new path lets the model
+        # processor handle its own patch grid, as in the direct benchmark.
+        if legacy:
+            from qwen_vl_utils import process_vision_info
+            image_inputs, _ = process_vision_info(messages)
+        else:
+            image_inputs = [im]
         inputs = processor(text=[text_input], images=image_inputs, padding=True, return_tensors="pt").to(device)
 
         if device == "mps":
@@ -215,8 +252,8 @@ def run_azra(
                 **inputs,
                 max_new_tokens=max_new_tokens,
                 do_sample=False,
-                repetition_penalty=1.2,
-                no_repeat_ngram_size=3,
+                repetition_penalty=1.2 if legacy else 1.0,
+                no_repeat_ngram_size=3 if legacy else 0,
                 pad_token_id=processor.tokenizer.pad_token_id,
                 eos_token_id=processor.tokenizer.eos_token_id,
                 return_dict_in_generate=True,
@@ -260,12 +297,14 @@ def run_azra(
                 "token_entries": token_entries,
                 "seconds": round(dt, 3),
                 "new_tokens": len(tok_texts),
+                "hit_token_limit": len(tok_texts) >= max_new_tokens,
             }
         )
 
     return {
         "durum": "ok",
         "backend": "azra",
+        "azra_profile": profile,
         "model": mid,
         "device": device,
         "dtype": str(dtype),
@@ -505,9 +544,85 @@ def run_htr_subprocess(
     }
 
 
+def run_churro(
+    image_paths: Sequence[Path],
+    model_id: Optional[str] = None,
+    device_arg: str = "auto",
+    prompt: str = DEFAULT_CHURRO_PROMPT,
+    max_new_tokens: int = 512,
+) -> Dict[str, Any]:
+    """
+    Stanford OVAL CHURRO-3B tarihi belge OCR/HTR VLM arka ucu (isteğe bağlı yerel model).
+    Model indirilmediyse veya OSMANLICA_HF_OFFLINE=1 iken önbellekte yoksa kapalı hata döndürür.
+    """
+    import torch
+    from PIL import Image
+    from transformers import AutoModelForImageTextToText, AutoProcessor
+
+    eff_model = (model_id or os.environ.get("OSMANLICA_CHURRO_MODEL", "") or DEFAULT_CHURRO_MODEL).strip()
+    local_only = os.environ.get("OSMANLICA_HF_OFFLINE", "").strip().lower() in ("1", "true", "yes")
+    trust_rc = os.environ.get("OSMANLICA_TRUST_REMOTE_CODE", "").strip().lower() in ("1", "true", "yes")
+    device, dtype = _select_torch_device_and_dtype(device_arg)
+    t0 = time.perf_counter()
+
+    processor = AutoProcessor.from_pretrained(eff_model, local_files_only=local_only, trust_remote_code=trust_rc)
+    model = AutoModelForImageTextToText.from_pretrained(
+        eff_model,
+        dtype=dtype,
+        local_files_only=local_only,
+        trust_remote_code=trust_rc,
+    ).to(device)
+    model.eval()
+
+    results: List[Dict[str, Any]] = []
+    for p in image_paths:
+        ti = time.perf_counter()
+        im = Image.open(p).convert("RGB")
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image", "image": im},
+                    {"type": "text", "text": prompt},
+                ],
+            }
+        ]
+        prompt_text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        inputs = processor(text=[prompt_text], images=[im], return_tensors="pt").to(device)
+        with torch.inference_mode():
+            gen = model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False, return_dict_in_generate=True, output_scores=True)
+        in_len = inputs["input_ids"].shape[1]
+        out_ids = gen.sequences[0][in_len:]
+        text = processor.tokenizer.decode(out_ids, skip_special_tokens=True).strip()
+        tok_texts = [processor.tokenizer.decode([tid], skip_special_tokens=True) for tid in out_ids.tolist()]
+        tok_probs: List[float] = []
+        if getattr(gen, "scores", None):
+            for step_idx, sc in enumerate(gen.scores):
+                if step_idx >= len(out_ids):
+                    break
+                pr = torch.softmax(sc[0].float(), dim=-1)[int(out_ids[step_idx])].item()
+                tok_probs.append(float(pr))
+        words = align_token_probs_to_words(tok_texts, tok_probs)
+        results.append({
+            "image": str(p),
+            "text": text,
+            "tokens": words,
+            "elapsed_sec": round(time.perf_counter() - ti, 3),
+        })
+
+    return {
+        "durum": "ok",
+        "backend": "churro",
+        "model": eff_model,
+        "device": device,
+        "elapsed_sec": round(time.perf_counter() - t0, 3),
+        "sonuclar": results,
+    }
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Osmanlıca yerel HTR motoru (v2.8.0)")
-    parser.add_argument("--backend", choices=["auto", "azra", "qwen_lora", "kraken"], default="auto")
+    parser = argparse.ArgumentParser(description="Osmanlıca yerel HTR motoru (v3.1.1)")
+    parser.add_argument("--backend", choices=["auto", "azra", "qwen_lora", "churro", "kraken"], default="auto")
     parser.add_argument("--device", choices=["auto", "mps", "cpu", "cuda"], default="auto")
     parser.add_argument("--model", default="", help="Model yolu veya Hugging Face kimliği")
     parser.add_argument("--images", nargs="+", type=Path, required=True, help="Satır görsel yolları")
@@ -534,6 +649,8 @@ def main() -> int:
         if backend == "qwen_lora":
             ad_path = args.model or os.environ.get("OSMANLICA_HTR_MODEL_PATH", "").strip()
             out = run_qwen_lora(imgs, ad_path, device_arg=args.device, max_new_tokens=max(args.max_new_tokens, 220))
+        elif backend == "churro":
+            out = run_churro(imgs, model_id=args.model or None, device_arg=args.device, max_new_tokens=max(args.max_new_tokens, 320))
         elif backend == "kraken":
             k_path = args.model or os.environ.get("OSMANLICA_KRAKEN_MODEL", "").strip()
             if not k_path or not Path(k_path).is_file():

@@ -375,6 +375,96 @@ def yaz(n: int) -> dict:
     }
 
 
+def _decode_ledger_value(item: Union[int, str, Sequence[str]]) -> int:
+    if isinstance(item, bool):
+        raise ValueError("Boolean değer siyâkat kalemi olamaz.")
+    if isinstance(item, int):
+        if item < 0:
+            raise ValueError(f"Negatif siyâkat kalemi kabul edilmez: {item}")
+        return item
+    if isinstance(item, str):
+        stripped = item.strip()
+        if not stripped:
+            raise ValueError("Boş siyâkat kalemi.")
+        if re.fullmatch(r"\d+", stripped) or re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", stripped):
+            return int(re.sub(r"\D", "", stripped))
+        if re.fullmatch(r"\d+[.,]\d+", stripped):
+            raise ValueError(f"Belirsiz ondalıklı/geçersiz siyâkat sayı biçimi: {stripped}")
+        return siyakat_coz(stripped).sayi
+    if isinstance(item, (list, tuple)):
+        return siyakat_coz(item).sayi
+    raise ValueError(f"Desteklenmeyen siyâkat kalem türü: {type(item).__name__}")
+
+
+_SIYAKAT_CONFUSION_PAIRS = (
+    (2, 3), (3, 2), (4, 40), (40, 4), (6, 7), (7, 6),
+    (20, 30), (30, 20), (40, 50), (50, 40),
+    (200, 300), (300, 200), (600, 700), (700, 600),
+)
+
+
+def yekun_dogrula(
+    kalemler: Sequence[Union[int, str, Sequence[str]]],
+    beyan_edilen_yekun: Union[int, str, Sequence[str]],
+    birim: str = "akçe",
+) -> dict:
+    """
+    Maliye/tahrir/tereke defterlerindeki Siyâkat kalemlerinin toplamını beyan edilen
+    'yekûn' değeriyle doğrular. Fark varsa tek-kalemlik basamak kayması (x10/x100/x1000)
+    ve yaygın Siyâkat paleografik karışıklıklarını (2<->3, 4<->40, 6<->7 vb.) tarar.
+    """
+    if not kalemler:
+        raise ValueError("En az bir siyâkat kalemi verilmelidir.")
+
+    cozulmus_kalemler = []
+    for idx, raw in enumerate(kalemler, start=1):
+        val = _decode_ledger_value(raw)
+        cozulmus_kalemler.append({"sira": idx, "ham": raw, "deger": val})
+
+    hedef = _decode_ledger_value(beyan_edilen_yekun)
+    hesaplanan = sum(k["deger"] for k in cozulmus_kalemler)
+    fark = hedef - hesaplanan
+    uyumlu = (fark == 0)
+
+    olasi_hatalar = []
+    if not uyumlu:
+        for k in cozulmus_kalemler:
+            val = k["deger"]
+            beklenen_val = val + fark
+            nedenler = []
+            if beklenen_val >= 0:
+                # 1) 10/100/1000 katı (elf ekleme/düşürme veya basamak kayması)
+                for carpan in (10, 100, 1000):
+                    if val > 0 and (beklenen_val == val * carpan or val == beklenen_val * carpan):
+                        nedenler.append(f"basamak_kaymasi_x{carpan}")
+                # 2) Yaygın siyâkat rakam karışıklıkları (yalnızca kalemin kanonik işaretlerinde `a` varsa!)
+                item_signs = set(siyakat_parcala(val)) if val > 0 else set()
+                for a, b in _SIYAKAT_CONFUSION_PAIRS:
+                    if (b - a) == fark and str(a) in item_signs:
+                        nedenler.append(f"siyakat_karisikligi_{a}_ve_{b}")
+                # 3) Onluk/birlik/yüzlük tek işaret farkı (ör. ±1, ±10, ±100, ±1000)
+                if abs(fark) in (1, 10, 100, 1000, 10000):
+                    nedenler.append("tek_basamak_farki")
+            if nedenler:
+                olasi_hatalar.append({
+                    "sira": k["sira"],
+                    "mevcut_deger": val,
+                    "onerilen_deger": beklenen_val,
+                    "gerekceler": nedenler,
+                })
+
+    return {
+        "uyumlu": uyumlu,
+        "birim": birim,
+        "kalem_sayisi": len(cozulmus_kalemler),
+        "hesaplanan_toplam": hesaplanan,
+        "beyan_edilen_yekun": hedef,
+        "fark": fark,
+        "kalemler": cozulmus_kalemler,
+        "olasi_hatali_kalemler": olasi_hatalar,
+    }
+
+
 def _test() -> int:
     veri = json.loads((DATA_KLASORU / "ornekler.json").read_text(encoding="utf-8"))
     hata = 0
@@ -413,9 +503,22 @@ def main(argv: Sequence[str]) -> int:
         sonuc = siyakat_coz(" ".join(args))
         print(json.dumps(sonuc.sozluk(), ensure_ascii=False, indent=2))
         return 0
+    if komut == "yekun":
+        if len(args) < 2:
+            print("Kullanım: python siyakat.py yekun <kalem1> <kalem2> ... --yekun <toplam>")
+            return 2
+        if "--yekun" in args:
+            yi = args.index("--yekun")
+            kalem_args = args[:yi]
+            yekun_arg = args[yi + 1] if yi + 1 < len(args) else ""
+        else:
+            kalem_args = args[:-1]
+            yekun_arg = args[-1]
+        print(json.dumps(yekun_dogrula(kalem_args, yekun_arg), ensure_ascii=False, indent=2))
+        return 0
     if komut == "test":
         return _test()
-    print(f"Bilinmeyen komut: {komut}  (yaz | coz | test)")
+    print(f"Bilinmeyen komut: {komut}  (yaz | coz | yekun | test)")
     return 2
 
 

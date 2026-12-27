@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Osmanlıca Uzmanı v3.0.0 — Tek Komutla Çok Platformlu Kurulum, Güncelleme ve
+Osmanlıca Uzmanı v3.1.1 — Tek Komutla Çok Platformlu Kurulum, Güncelleme ve
 Kaldırma Aracı (kurulum.py)
 
 Desteklenen ortamlar: macOS (ARM64/x86_64), Linux (x86_64/ARM64), Raspberry Pi OS, Windows.
@@ -96,6 +96,7 @@ REQUIRED_MANIFEST_FILES = (
     "skills/osmanlica-uzmani/scripts/neural_lm.py",
     "skills/osmanlica-uzmani/scripts/olcu_sikke_fon.py",
     "skills/osmanlica-uzmani/scripts/otonom_latinize.py",
+    "skills/osmanlica-uzmani/scripts/pagexml_iiif.py",
     "skills/osmanlica-uzmani/scripts/post_ocr_dogrula.py",
     "skills/osmanlica-uzmani/scripts/rasm_ara.py",
     "skills/osmanlica-uzmani/scripts/rasm_scoring_v252.py",
@@ -112,7 +113,7 @@ OPTIONAL_LOCAL_BUNDLE_FILES = (
 
 def _read_version() -> str:
     vp = REPO_ROOT / "VERSION"
-    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "3.0.0"
+    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "3.1.1"
 
 
 def _sha256_file(path: Path) -> str:
@@ -738,7 +739,7 @@ def _run_smoke_test(
         "OSMANLICA_PROFILE": "public_local",
         "OSMANLICA_PUBLIC_ONLY": "1",
     }
-    # 1. MCP smoke: initialize + tools/list (15) + TÜM 15 aracın fonksiyonel testi
+    # 1. MCP smoke: initialize + tools/list (17) + TÜM 17 aracın fonksiyonel testi
     expected_tools = {
         "belge_hazirla",
         "satir_bol",
@@ -756,6 +757,7 @@ def _run_smoke_test(
         "siyakat_coz",
         "ebced_hesapla",
         "takvim_cevir",
+        "pagexml_iiif_islem",
     }
     smoke_tmp = Path(tempfile.mkdtemp(prefix="osmanlica_smoke_"))
     try:
@@ -791,6 +793,7 @@ def _run_smoke_test(
             ("ebced_hesapla", {"metin": "دولت"}),
             ("takvim_cevir", {"hicri": "1314-1-1"}),
             ("metin_dogrula", {"metin": "Devlet-i Aliyye fermanı", "okuma_a": "Devlet-i Aliyye", "okuma_b": "Devlet-i Aliyye"}),
+            ("pagexml_iiif_islem", {"islem": "parse_iiif", "manifest_json": {"@context": "http://iiif.io/api/presentation/3/context.json", "items": []}}),
         ]
         reqs = [
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "kurulum-smoke", "version": "1.0"}}},
@@ -813,9 +816,9 @@ def _run_smoke_test(
 
         tools = resps[1].get("result", {}).get("tools", [])
         found_tool_names = {t.get("name") for t in tools}
-        if len(tools) != 16 or found_tool_names != expected_tools:
+        if len(tools) != 17 or found_tool_names != expected_tools:
             raise RuntimeError(
-                f"Beklenen 16 MCP aracı ({sorted(expected_tools)}), bulunan ({len(tools)}): {sorted(found_tool_names)}"
+                f"Beklenen 17 MCP aracı ({sorted(expected_tools)}), bulunan ({len(tools)}): {sorted(found_tool_names)}"
             )
 
         by_name: Dict[str, Dict[str, Any]] = {}
@@ -835,6 +838,8 @@ def _run_smoke_test(
             raise RuntimeError(f"metin_dogrula smoke sonucu hatalı: {by_name['metin_dogrula']}")
         if by_name["satir_htr_oku"].get("durum") not in ("yerel_model_yapilandirilmadi", "ok", "yerel_model_bulunamadi"):
             raise RuntimeError(f"satir_htr_oku smoke sonucu hatalı: {by_name['satir_htr_oku']}")
+        if by_name["pagexml_iiif_islem"].get("iiif_version") != "3":
+            raise RuntimeError(f"pagexml_iiif_islem smoke sonucu hatalı: {by_name['pagexml_iiif_islem']}")
     finally:
         shutil.rmtree(smoke_tmp, ignore_errors=True)
 
@@ -1246,7 +1251,7 @@ def uninstall(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Osmanlıca Uzmanı tek komutlu kurulum, güncelleme ve kaldırma (v3.0.0)")
+    parser = argparse.ArgumentParser(description="Osmanlıca Uzmanı tek komutlu kurulum, güncelleme ve kaldırma (v3.1.1)")
     parser.add_argument("--client", choices=("antigravity", "codex", "claude", "all"), default="antigravity")
     parser.add_argument("--update", action="store_true", help="Mevcut kurulumu güncelle")
     parser.add_argument("--uninstall", action="store_true", help="Mevcut yönetilen kurulumu kaldır")
@@ -1262,6 +1267,12 @@ def main() -> int:
     parser.add_argument("--skip-pip", action="store_true", help="Görüntü/PDF pip bağımlılıklarını atla")
     parser.add_argument("--pip-find-links", type=Path, default=None, help="Yerel wheel dizini (çevrimdışı pip)")
     parser.add_argument(
+        "--profile",
+        choices=("core", "academic-nlp", "local-htr"),
+        default="core",
+        help="Kurulum profili: core (MIT, hafif), academic-nlp (ticari olmayan Helsinki MLM/NER/Translit), local-htr (yerel Azra/CHURRO/Kraken/YOLO).",
+    )
+    parser.add_argument(
         "--with-htr",
         action="store_true",
         help="İsteğe bağlı izole .venv_htr (Azra HTR + Helsinki sinirsel LM) ortamını kur (Python 3.10+)",
@@ -1274,6 +1285,20 @@ def main() -> int:
     )
     parser.add_argument("--force", action="store_true", help="Mevcut özel kurulumun üzerine yazmaya zorla")
     args = parser.parse_args()
+
+    effective_with_htr = bool(args.with_htr or args.profile in ("academic-nlp", "local-htr"))
+    if args.profile == "academic-nlp":
+        print(
+            "[BİLGİ] academic-nlp profili: Helsinki modelleri (ota-roberta-base, ota-mdeberta-v3-base-ner, "
+            "Ota-Translit-Qwen3.5-4B) yalnızca ticari olmayan akademik kullanım lisansına tabidir.",
+            file=sys.stderr,
+        )
+    elif args.profile == "local-htr":
+        print(
+            "[BİLGİ] local-htr profili: Azra-1-Mini, Stanford CHURRO-3B, Kraken ve YOLO satır ağırlıkları "
+            "kendi lisanslarına tabidir ve depo dışında yerel önbellekten yüklenir.",
+            file=sys.stderr,
+        )
 
     clients: List[str] = ["antigravity", "codex", "claude"] if args.client == "all" else [args.client]
     results = []
@@ -1296,7 +1321,7 @@ def main() -> int:
                 create_venv=not args.no_venv,
                 install_pip_deps=not args.skip_pip,
                 pip_find_links=args.pip_find_links,
-                with_htr=args.with_htr,
+                with_htr=effective_with_htr,
                 htr_python=args.htr_python,
                 force=args.force,
             )

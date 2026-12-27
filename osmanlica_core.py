@@ -65,6 +65,7 @@ ALLOWED_PUBLIC_SOURCE_LABELS: Set[str] = {
     "TurkOpenData (Apache-2.0)",
     "ottoDict / joom/dilacar (MIT)",
     "Ottoman Gazetteer (whanley/Ottoman-Gazetteer, CC BY-NC 4.0)",
+    "OttomanNLP Place Names Gazetteer (CC BY-NC 4.0)",
     "BUCOLIN HisTR (CC BY-NC 4.0)",
     "Open Historical Corpora (Attested Latin Form)",
     "Open Historical Corpora (Attested Ottoman Form)",

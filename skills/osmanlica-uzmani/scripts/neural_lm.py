@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional, Sequence
 DEFAULT_MLM_GENERAL = "enesyila/ota-roberta-base"
 DEFAULT_MLM_KADI = "enesyila/ota-roberta-base-kadisicilleri"
 DEFAULT_NER_MODEL = "enesyila/ota-mdeberta-v3-base-ner"
+DEFAULT_TRANSLIT_MODEL = "enesyila/Ota-Translit-Qwen3.5-4B"
 DEFAULT_MODEL_REVISIONS = {
     DEFAULT_MLM_GENERAL: "e72330cba4d92be65609b346ec9ea22d620a7fed",
     DEFAULT_MLM_KADI: "635dfbe4b332bf8f73a85778a92896e5fcd0293f",
@@ -260,20 +261,66 @@ def run_neural_subprocess(
     return {"durum": "backend_hatasi", "task": task, "error": f"JSON çıktı ayrıştırılamadı: {proc.stdout[-300:]}"}
 
 
+def run_translit(arabic_text: str, model_id: Optional[str] = None, max_new_tokens: int = 256) -> Dict[str, Any]:
+    """
+    İki aşamalı okuma için isteğe bağlı Osmanlıca Arap harfli -> akademik Latin transliterasyon
+    modeli (varsayılan: enesyila/Ota-Translit-Qwen3.5-4B). Ticari olmayan akademik kullanım.
+    """
+    src = (arabic_text or "").strip()
+    if not src:
+        return {"durum": "hata", "task": "translit", "error": "Boş metin translitere edilemez."}
+
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    import torch
+
+    eff_model = (model_id or os.environ.get("OSMANLICA_TRANSLIT_MODEL", "") or DEFAULT_TRANSLIT_MODEL).strip()
+    local_only = os.environ.get("OSMANLICA_HF_OFFLINE", "").strip().lower() in ("1", "true", "yes")
+    trust_rc = os.environ.get("OSMANLICA_TRUST_REMOTE_CODE", "").strip().lower() in ("1", "true", "yes")
+
+    tok = AutoTokenizer.from_pretrained(eff_model, local_files_only=local_only, trust_remote_code=trust_rc)
+    mdl = AutoModelForCausalLM.from_pretrained(
+        eff_model,
+        local_files_only=local_only,
+        trust_remote_code=trust_rc,
+        dtype=torch.bfloat16 if (torch.cuda.is_available() or (hasattr(torch.backends, "mps") and torch.backends.mps.is_available())) else torch.float32,
+    )
+    device = "cuda" if torch.cuda.is_available() else ("mps" if (hasattr(torch.backends, "mps") and torch.backends.mps.is_available()) else "cpu")
+    mdl = mdl.to(device)
+    mdl.eval()
+
+    prompt = f"Aşağıdaki Osmanlıca metni akademik Latin harflerine aktar:\n{src}\nTransliterasyon:"
+    inp = tok(prompt, return_tensors="pt").to(device)
+    with torch.inference_mode():
+        out = mdl.generate(**inp, max_new_tokens=max_new_tokens, do_sample=False)
+    gen_ids = out[0][inp["input_ids"].shape[1]:]
+    latin = tok.decode(gen_ids, skip_special_tokens=True).strip()
+    return {
+        "durum": "ok",
+        "task": "translit",
+        "model": eff_model,
+        "kaynak_arapca": src,
+        "transliterasyon": latin,
+        "gorsel_dogrulama_gerekli": True,
+    }
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="İsteğe bağlı Helsinki Osmanlıca MLM/NER motoru (v3.0.0)")
-    parser.add_argument("--task", choices=["ner", "mlm_rerank"], required=True)
+    parser = argparse.ArgumentParser(description="İsteğe bağlı Helsinki Osmanlıca MLM/NER/Translit motoru (v3.1.1)")
+    parser.add_argument("--task", choices=["ner", "mlm_rerank", "translit"], required=True)
     parser.add_argument("--text", default="")
     parser.add_argument("--prev", default="")
     parser.add_argument("--next", default="")
     parser.add_argument("--belge-turu", default="")
     parser.add_argument("--fon-kodu", default="")
+    parser.add_argument("--model", default="")
     parser.add_argument("--candidates-json", default="[]")
     args = parser.parse_args()
 
     try:
         if args.task == "ner":
             res = run_ner(args.text)
+        elif args.task == "translit":
+            res = run_translit(args.text, model_id=args.model or None)
         else:
             cands = json.loads(args.candidates_json or "[]")
             res = run_mlm_rerank(args.prev, args.next, cands, belge_turu=args.belge_turu, fon_kodu=args.fon_kodu)
