@@ -73,3 +73,14 @@ def test_verify_source_manifest_passes() -> None:
     result = kurulum._verify_source_manifest()
     assert result["verified"] is True
     assert result["checked_files"] >= 40
+
+
+def test_validate_htr_index_url() -> None:
+    import pytest
+
+    ok = kurulum._validate_htr_index_url("  https://download.pytorch.org/whl/cu124  ")
+    assert ok == "https://download.pytorch.org/whl/cu124"
+
+    for bad in ("", "http://example.com/simple", "--trusted-host foo", "https://example.com/a b", "file:///tmp/x"):
+        with pytest.raises(ValueError):
+            kurulum._validate_htr_index_url(bad)

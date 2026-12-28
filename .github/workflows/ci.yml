@@ -43,9 +43,57 @@ jobs:
           PYTHONIOENCODING: "utf-8"
         run: python -m pytest -q tests/
 
-      - name: Run full installer and 17-tool smoke test
+      - name: Run multi-client installer, config, uninstall & 17-tool smoke test
+        shell: bash
         env:
           PYTHONUTF8: "1"
           PYTHONIOENCODING: "utf-8"
         run: |
-          python -c "import pathlib, subprocess, sys, tempfile; d = pathlib.Path(tempfile.mkdtemp(prefix='osmanlica_ci_')); subprocess.run([sys.executable, 'kurulum.py', '--client', 'antigravity', '--install-home', str(d / 'home'), '--skill-dir', str(d / 'skill'), '--mcp-config', str(d / 'mcp_config.json'), '--force'], check=True)"
+          python - <<'PY'
+          import json, pathlib, subprocess, sys, tempfile, tomllib
+
+          with tempfile.TemporaryDirectory(prefix="osmanlica_ci_") as tmp:
+              d = pathlib.Path(tmp)
+              home = d / "home"
+
+              # 1. Antigravity (JSON)
+              ag_cfg = d / "mcp_config.json"
+              subprocess.run(
+                  [sys.executable, "kurulum.py", "--client", "antigravity", "--install-home", str(home), "--skill-dir", str(d / "skill_ag"), "--mcp-config", str(ag_cfg), "--force"],
+                  check=True,
+              )
+              ag_data = json.loads(ag_cfg.read_text(encoding="utf-8"))
+              assert ag_data["mcpServers"]["osmanlica-uzmani"]["env"]["PYTHONUTF8"] == "1"
+
+              # 2. Codex (TOML with Windows backslash escaping)
+              cx_cfg = d / "config.toml"
+              subprocess.run(
+                  [sys.executable, "kurulum.py", "--client", "codex", "--install-home", str(home), "--skill-dir", str(d / "skill_cx"), "--mcp-config", str(cx_cfg), "--force"],
+                  check=True,
+              )
+              cx_data = tomllib.loads(cx_cfg.read_text(encoding="utf-8"))
+              assert cx_data["mcp_servers"]["osmanlica-uzmani"]["env"]["PYTHONUTF8"] == "1"
+
+              # 3. Claude (JSON)
+              cl_cfg = d / ".claude.json"
+              subprocess.run(
+                  [sys.executable, "kurulum.py", "--client", "claude", "--install-home", str(home), "--skill-dir", str(d / "skill_cl"), "--mcp-config", str(cl_cfg), "--force"],
+                  check=True,
+              )
+              cl_data = json.loads(cl_cfg.read_text(encoding="utf-8"))
+              assert cl_data["mcpServers"]["osmanlica-uzmani"]["env"]["PYTHONUTF8"] == "1"
+
+              # 4. Uninstall Claude — shared install_home must be preserved for Antigravity & Codex
+              un_proc = subprocess.run(
+                  [sys.executable, "kurulum.py", "--client", "claude", "--uninstall", "--install-home", str(home), "--skill-dir", str(d / "skill_cl"), "--mcp-config", str(cl_cfg)],
+                  check=True,
+                  capture_output=True,
+                  text=True,
+                  encoding="utf-8",
+              )
+              un_res = json.loads(un_proc.stdout)
+              assert un_res["status"] == "UNINSTALLED"
+              assert un_res["removed_install_home"] is False
+              assert home.is_dir()
+              print("MULTI_CLIENT_CI_OK", un_res["remaining_clients"])
+          PY

@@ -1050,6 +1050,13 @@ def _resolve_htr_python_candidate(explicit_py: Optional[str] = None) -> str:
     )
 
 
+def _validate_htr_index_url(url: str) -> str:
+    cleaned = (url or "").strip()
+    if not cleaned or not cleaned.startswith("https://") or any(ch.isspace() for ch in cleaned):
+        raise ValueError(f"Güvensiz veya geçersiz --htr-index-url değeri (yalnızca boşluksuz https:// URL kabul edilir): {url!r}")
+    return cleaned
+
+
 def _install_htr_venv(
     install_home: Path,
     htr_python: Optional[str] = None,
@@ -1083,7 +1090,7 @@ def _install_htr_venv(
         if pip_find_links is not None:
             pip_cmd.extend(["--no-index", "--find-links", str(pip_find_links)])
         elif htr_index_url:
-            pip_cmd.extend(["--extra-index-url", str(htr_index_url).strip()])
+            pip_cmd.extend(["--extra-index-url", _validate_htr_index_url(htr_index_url)])
         subprocess.run(pip_cmd, check=True, stdout=sys.stderr, stderr=sys.stderr)
         print("[--with-htr] torch ve transformers doğrulanıyor...", file=sys.stderr, flush=True)
         subprocess.run(
