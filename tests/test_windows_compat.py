@@ -84,3 +84,61 @@ def test_validate_htr_index_url() -> None:
     for bad in ("", "http://example.com/simple", "--trusted-host foo", "https://example.com/a b", "file:///tmp/x"):
         with pytest.raises(ValueError):
             kurulum._validate_htr_index_url(bad)
+
+
+def test_f4_verify_sqlite_db_handles_hash_in_path(tmp_path: Path) -> None:
+    import sqlite3
+
+    db_path = tmp_path / "dir#1" / "kb.db"
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute("CREATE TABLE sozluk (kelime TEXT)")
+        conn.execute("INSERT INTO sozluk (kelime) VALUES ('devlet')")
+        conn.execute("CREATE TABLE db_meta (key TEXT PRIMARY KEY, value TEXT)")
+        conn.execute("INSERT INTO db_meta (key, value) VALUES ('profile', 'public_local')")
+        conn.commit()
+    finally:
+        conn.close()
+
+    try:
+        kurulum._verify_sqlite_db(db_path, ROOT)
+    except sqlite3.OperationalError as exc:
+        raise AssertionError(f"SQLite URI failed to open path containing '#': {exc}") from exc
+    except Exception:
+        # Policy checks after SQLite open are acceptable for this minimal fixture.
+        pass
+
+
+def test_f5_update_codex_toml_config_escapes_quotes(tmp_path: Path) -> None:
+    home = tmp_path / 'dir"quote' / "home"
+    toml_path = tmp_path / "config.toml"
+    kurulum._update_codex_toml_config(
+        toml_path,
+        home / "python.exe",
+        home / "osmanlica_mcp_server.py",
+        home,
+    )
+    parser = kurulum._load_toml_parser(allow_bootstrap=False)
+    parsed = parser.loads(toml_path.read_text(encoding="utf-8"))
+    srv = parsed["mcp_servers"]["osmanlica-uzmani"]
+    assert srv["command"] == str(home / "python.exe")
+    assert srv["env"]["OSMANLICA_HOME"] == str(home.resolve())
+
+
+def test_f6_allowed_image_roots_rejects_windows_drive_root(monkeypatch) -> None:
+    from pathlib import PureWindowsPath
+
+    import osmanlica_mcp_server as srv
+
+    class _FakeWinPath(PureWindowsPath):
+        def expanduser(self):
+            return self
+
+        def resolve(self):
+            return self
+
+    monkeypatch.setenv("OSMANLICA_ALLOWED_IMAGE_ROOTS", "C:\\")
+    monkeypatch.setattr(os, "pathsep", ";")
+    monkeypatch.setattr(srv, "Path", _FakeWinPath)
+    assert srv._get_allowed_image_roots() == []

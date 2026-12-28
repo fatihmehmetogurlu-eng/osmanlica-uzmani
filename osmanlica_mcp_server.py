@@ -88,7 +88,7 @@ def _connect_db() -> sqlite3.Connection:
     else:
         if DB_PATH is None:
             raise FileNotFoundError("osmanlica_kb.db bulunamadı.")
-        conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+        conn = sqlite3.connect(f"{Path(DB_PATH).resolve().as_uri()}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -148,6 +148,10 @@ def _file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _is_filesystem_root(p: Path) -> bool:
+    return str(p) in ("/", "\\") or p == p.parent or len(p.parts) <= 1
+
+
 def _get_allowed_image_roots() -> List[Path]:
     """
     İzinli görüntü okuma/yazma çalışma alanlarını döndürür.
@@ -157,7 +161,7 @@ def _get_allowed_image_roots() -> List[Path]:
     allowed_env = os.environ.get("OSMANLICA_ALLOWED_IMAGE_ROOTS", "").strip()
     if allowed_env:
         roots = [Path(r).expanduser().resolve() for r in allowed_env.split(os.pathsep) if r.strip()]
-        return [r for r in roots if str(r) != "/"]
+        return [r for r in roots if not _is_filesystem_root(r)]
     candidates = [
         (SCRIPT_DIR / "work").resolve(),
         Path.cwd().resolve(),
@@ -169,7 +173,7 @@ def _get_allowed_image_roots() -> List[Path]:
     safe_roots: List[Path] = []
     for r in candidates:
         rs = str(r)
-        if rs == "/" or r == Path.home().resolve():
+        if _is_filesystem_root(r) or r == Path.home().resolve():
             continue
         if any(rs == p or rs.startswith(p + "/") for p in _FORBIDDEN_PATH_PREFIXES):
             continue

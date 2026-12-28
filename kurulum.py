@@ -470,7 +470,7 @@ def _verify_sqlite_db(db_path: Path, install_home: Path, expected_db_sha256: Opt
     if expected_db_sha256 and actual_sha.lower() != expected_db_sha256.strip().lower():
         raise ValueError(f"Açılmış DB SHA-256 uyuşmazlığı: {actual_sha} != {expected_db_sha256}")
 
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn = sqlite3.connect(f"{Path(db_path).resolve().as_uri()}?mode=ro", uri=True)
     try:
         qc = conn.execute("PRAGMA quick_check").fetchone()[0]
         if qc != "ok":
@@ -574,6 +574,14 @@ def _install_database(
     return target_db, actual_db_sha
 
 
+def _is_filesystem_root(p: Path) -> bool:
+    return str(p) in ("/", "\\") or p == p.parent or len(p.parts) <= 1
+
+
+def _toml_escape_basic(val: str) -> str:
+    return json.dumps(str(val), ensure_ascii=False)[1:-1]
+
+
 def _default_allowed_image_roots(install_home: Path) -> str:
     work_dir = (install_home / "work").resolve()
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -587,7 +595,7 @@ def _default_allowed_image_roots(install_home: Path) -> str:
     uniq: List[str] = []
     for r in roots:
         rs = str(r)
-        if rs != "/" and rs not in uniq:
+        if not _is_filesystem_root(r) and rs not in uniq:
             uniq.append(rs)
     return os.pathsep.join(uniq)
 
@@ -644,10 +652,10 @@ def _update_codex_toml_config(
             _parse_and_validate_toml(cleaned, pip_find_links=pip_find_links) if cleaned.strip() else {}
         )
     cleaned = cleaned.rstrip()
-    py_esc = str(python_bin).replace("\\", "\\\\")
-    srv_esc = str(mcp_server_py).replace("\\", "\\\\")
-    home_esc = str(install_home.resolve()).replace("\\", "\\\\")
-    roots_esc = _default_allowed_image_roots(install_home).replace("\\", "\\\\")
+    py_esc = _toml_escape_basic(str(python_bin))
+    srv_esc = _toml_escape_basic(str(mcp_server_py))
+    home_esc = _toml_escape_basic(str(install_home.resolve()))
+    roots_esc = _toml_escape_basic(_default_allowed_image_roots(install_home))
     prev_approval = None
     m_prev = re.search(
         rf"{re.escape(CODEX_BEGIN_MARKER)}(.*?){re.escape(CODEX_END_MARKER)}",
@@ -665,7 +673,7 @@ def _update_codex_toml_config(
         m_ap = re.search(r'^\s*default_tools_approval_mode\s*=\s*"([^"]+)"', m_prev.group(1), flags=re.M)
         if m_ap:
             prev_approval = m_ap.group(1)
-    approval_line = f'default_tools_approval_mode = "{prev_approval}"\n' if prev_approval else ""
+    approval_line = f'default_tools_approval_mode = "{_toml_escape_basic(prev_approval)}"\n' if prev_approval else ""
     block = (
         f"\n\n{CODEX_BEGIN_MARKER}\n"
         f"[mcp_servers.{MCP_SERVER_NAME}]\n"
