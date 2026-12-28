@@ -128,6 +128,40 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+_WINDOWS_PASSTHROUGH_ENV = (
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "TEMP",
+    "TMP",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PATHEXT",
+    "PROGRAMDATA",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+)
+
+
+def _build_clean_env(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    env: Dict[str, str] = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(Path.home()),
+        "PYTHONUTF8": "1",
+        "PYTHONIOENCODING": "utf-8",
+    }
+    for key in _WINDOWS_PASSTHROUGH_ENV:
+        val = os.environ.get(key)
+        if val is not None:
+            env[key] = val
+    if extra:
+        env.update(extra)
+    return env
+
+
 def _venv_python(venv_dir: Path) -> Path:
     if platform.system().lower() == "windows":
         return venv_dir / "Scripts" / "python.exe"
@@ -211,7 +245,7 @@ def _load_toml_parser(
             if pip_find_links is not None:
                 pip_cmd.extend(["--no-index", "--find-links", str(pip_find_links)])
             pip_cmd.append("tomli>=2.0.1")
-            proc = subprocess.run(pip_cmd, capture_output=True, text=True)
+            proc = subprocess.run(pip_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
             if proc.returncode == 0:
                 _TOML_BOOTSTRAP_DIR = tmp_dir
                 tmp_str = str(tmp_dir)
@@ -576,6 +610,8 @@ def _update_json_mcp_config(mcp_config_path: Path, python_bin: Path, mcp_server_
             "OSMANLICA_PROFILE": "public_local",
             "OSMANLICA_PUBLIC_ONLY": "1",
             "OSMANLICA_ALLOWED_IMAGE_ROOTS": allowed_roots,
+            "PYTHONUTF8": "1",
+            "PYTHONIOENCODING": "utf-8",
         },
     }
     mcp_config_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -636,7 +672,7 @@ def _update_codex_toml_config(
         f"{approval_line}"
         f'command = "{py_esc}"\n'
         f'args = ["{srv_esc}"]\n'
-        f'env = {{ OSMANLICA_HOME = "{home_esc}", OSMANLICA_PROFILE = "public_local", OSMANLICA_PUBLIC_ONLY = "1", OSMANLICA_ALLOWED_IMAGE_ROOTS = "{roots_esc}" }}\n'
+        f'env = {{ OSMANLICA_HOME = "{home_esc}", OSMANLICA_PROFILE = "public_local", OSMANLICA_PUBLIC_ONLY = "1", OSMANLICA_ALLOWED_IMAGE_ROOTS = "{roots_esc}", PYTHONUTF8 = "1", PYTHONIOENCODING = "utf-8" }}\n'
         f"{CODEX_END_MARKER}\n"
     )
     final_toml = (cleaned + block).lstrip("\n")
@@ -706,6 +742,8 @@ def _venv_is_healthy(venv_dir: Path) -> bool:
             [str(py_bin), "-c", "import encodings, sys; print(sys.prefix)"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
         )
         return chk.returncode == 0
@@ -719,6 +757,8 @@ def _configure_venv_pth(py_bin: Path, install_home: Path) -> None:
         [str(py_bin), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=True,
     )
     purelib = Path(proc.stdout.strip())
@@ -733,13 +773,13 @@ def _run_smoke_test(
     check_imaging_deps: bool = True,
 ) -> Dict[str, Any]:
     mcp_py = install_home / "osmanlica_mcp_server.py"
-    env = {
-        "PATH": os.environ.get("PATH", ""),
-        "HOME": str(Path.home()),
-        "OSMANLICA_HOME": str(install_home.resolve()),
-        "OSMANLICA_PROFILE": "public_local",
-        "OSMANLICA_PUBLIC_ONLY": "1",
-    }
+    env = _build_clean_env(
+        {
+            "OSMANLICA_HOME": str(install_home.resolve()),
+            "OSMANLICA_PROFILE": "public_local",
+            "OSMANLICA_PUBLIC_ONLY": "1",
+        }
+    )
     # 1. MCP smoke: initialize + tools/list (17) + TÜM 17 aracın fonksiyonel testi
     expected_tools = {
         "belge_hazirla",
@@ -804,7 +844,16 @@ def _run_smoke_test(
             reqs.append({"jsonrpc": "2.0", "id": idx, "method": "tools/call", "params": {"name": tname, "arguments": targs}})
 
         payload = "\n".join(json.dumps(r, ensure_ascii=False) for r in reqs) + "\n"
-        proc = subprocess.run([str(python_bin), str(mcp_py)], input=payload, env=env, capture_output=True, text=True, timeout=60)
+        proc = subprocess.run(
+            [str(python_bin), str(mcp_py)],
+            input=payload,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+        )
         if proc.returncode != 0:
             raise RuntimeError(f"MCP smoke testi başarısız: {proc.stderr}")
         resps = [json.loads(ln) for ln in proc.stdout.splitlines() if ln.strip()]
@@ -845,7 +894,7 @@ def _run_smoke_test(
         shutil.rmtree(smoke_tmp, ignore_errors=True)
 
     # 2. Kurulu skill dizininden doğrudan CLI araçları smoke testi (OSMANLICA_HOME vermeden de çalışmalı!)
-    cli_env = {"PATH": os.environ.get("PATH", ""), "HOME": str(Path.home())}
+    cli_env = _build_clean_env()
     scripts_dir = skill_dir / "scripts"
     cli_checks: Dict[str, bool] = {}
 
@@ -854,6 +903,8 @@ def _run_smoke_test(
         env=cli_env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=25,
     )
     if rasm_p.returncode != 0 or not rasm_p.stdout.strip() or "bulunamadı" in rasm_p.stderr.lower():
@@ -865,6 +916,8 @@ def _run_smoke_test(
         env=cli_env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=15,
     )
     if siy_p.returncode != 0 or "25" not in siy_p.stdout:
@@ -876,6 +929,8 @@ def _run_smoke_test(
         env=cli_env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=15,
     )
     if tak_p.returncode != 0 or not tak_p.stdout.strip():
@@ -887,6 +942,8 @@ def _run_smoke_test(
         env=cli_env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=15,
     )
     if ebc_p.returncode != 0 or not ebc_p.stdout.strip():
@@ -898,6 +955,8 @@ def _run_smoke_test(
         env=cli_env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=15,
     )
     if belge_p.returncode != 0:
@@ -912,6 +971,8 @@ def _run_smoke_test(
             env=cli_env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=20,
         )
         if dep_p.returncode != 0 or "IMAGING_OK" not in dep_p.stdout:
@@ -932,10 +993,34 @@ def _resolve_htr_python_candidate(explicit_py: Optional[str] = None) -> str:
     if explicit_py:
         candidates.append(explicit_py)
     else:
-        for name in ("python3.12", "python3.11", "python3.10"):
-            found = shutil.which(name)
-            if found:
-                candidates.append(found)
+        if platform.system().lower() == "windows":
+            py_launcher = shutil.which("py")
+            if py_launcher:
+                for ver_flag in ("-3.12", "-3.11", "-3.10"):
+                    try:
+                        lp = subprocess.run(
+                            [py_launcher, ver_flag, "-c", "import sys; print(sys.executable)"],
+                            check=True,
+                            capture_output=True,
+                            text=True,
+                            encoding="utf-8",
+                            errors="replace",
+                            timeout=10,
+                        )
+                        exe = lp.stdout.strip()
+                        if exe:
+                            candidates.append(exe)
+                    except Exception:
+                        continue
+            for name in ("python3.12", "python3.11", "python3.10", "python"):
+                found = shutil.which(name)
+                if found:
+                    candidates.append(found)
+        else:
+            for name in ("python3.12", "python3.11", "python3.10"):
+                found = shutil.which(name)
+                if found:
+                    candidates.append(found)
         candidates.append(_resolve_real_python())
 
     seen = set()
@@ -949,6 +1034,8 @@ def _resolve_htr_python_candidate(explicit_py: Optional[str] = None) -> str:
                 check=True,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=10,
             )
             parts = proc.stdout.strip().split(".")
@@ -968,6 +1055,7 @@ def _install_htr_venv(
     htr_python: Optional[str] = None,
     install_pip_deps: bool = True,
     pip_find_links: Optional[Path] = None,
+    htr_index_url: Optional[str] = None,
 ) -> Dict[str, Any]:
     htr_venv_dir = install_home / ".venv_htr"
     req_file = install_home / "requirements-htr.txt"
@@ -980,7 +1068,7 @@ def _install_htr_venv(
         if platform.system().lower() != "windows":
             venv_cmd.append("--symlinks")
         venv_cmd.append(str(htr_venv_dir))
-        subprocess.run(venv_cmd, check=True, capture_output=True, text=True)
+        subprocess.run(venv_cmd, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if not _venv_is_healthy(htr_venv_dir):
             raise RuntimeError(
                 f"İzole .venv_htr oluşturuldu ancak sağlıklı başlatılamadı: {htr_venv_dir}"
@@ -994,6 +1082,8 @@ def _install_htr_venv(
         pip_cmd = [str(htr_py), "-m", "pip", "install", "-r", str(req_file)]
         if pip_find_links is not None:
             pip_cmd.extend(["--no-index", "--find-links", str(pip_find_links)])
+        elif htr_index_url:
+            pip_cmd.extend(["--extra-index-url", str(htr_index_url).strip()])
         subprocess.run(pip_cmd, check=True, stdout=sys.stderr, stderr=sys.stderr)
         print("[--with-htr] torch ve transformers doğrulanıyor...", file=sys.stderr, flush=True)
         subprocess.run(
@@ -1001,6 +1091,8 @@ def _install_htr_venv(
             check=True,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=60,
         )
         print("[--with-htr] .venv_htr kurulumu tamamlandı.", file=sys.stderr, flush=True)
@@ -1028,6 +1120,7 @@ def install_or_update(
     pip_find_links: Optional[Path] = None,
     with_htr: bool = False,
     htr_python: Optional[str] = None,
+    htr_index_url: Optional[str] = None,
     force: bool = False,
 ) -> Dict[str, Any]:
     if sys.version_info < (3, 9):
@@ -1090,7 +1183,7 @@ def install_or_update(
                 if platform.system().lower() != "windows":
                     venv_cmd.append("--symlinks")
                 venv_cmd.append(str(venv_dir))
-                subprocess.run(venv_cmd, check=True, capture_output=True, text=True)
+                subprocess.run(venv_cmd, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
                 if not _venv_is_healthy(venv_dir):
                     raise RuntimeError(
                         f"İzole .venv oluşturuldu ancak sağlıklı başlatılamadı (encodings kontrolü başarısız): {venv_dir}"
@@ -1106,7 +1199,7 @@ def install_or_update(
                     pip_cmd.extend(["-r", str(req_file)])
                 else:
                     pip_cmd.extend(["pillow", "numpy", "opencv-python-headless", "pymupdf"])
-                subprocess.run(pip_cmd, check=True, capture_output=True, text=True)
+                subprocess.run(pip_cmd, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
         else:
             py_bin = Path(sys.executable)
 
@@ -1118,6 +1211,7 @@ def install_or_update(
                 htr_python=htr_python,
                 install_pip_deps=install_pip_deps,
                 pip_find_links=pip_find_links,
+                htr_index_url=htr_index_url,
             )
 
         # 3. Veritabanını kur ve SHA-256 + quick_check + public politika doğrula
@@ -1252,6 +1346,12 @@ def uninstall(
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     parser = argparse.ArgumentParser(description="Osmanlıca Uzmanı tek komutlu kurulum, güncelleme ve kaldırma (v3.1.1)")
     parser.add_argument("--client", choices=("antigravity", "codex", "claude", "all"), default="antigravity")
     parser.add_argument("--update", action="store_true", help="Mevcut kurulumu güncelle")
@@ -1283,6 +1383,12 @@ def main() -> int:
         type=str,
         default=None,
         help="--with-htr için özel Python 3.10+ yorumlayıcı yolu",
+    )
+    parser.add_argument(
+        "--htr-index-url",
+        type=str,
+        default=None,
+        help="--with-htr pip kurulumu için ek indeks URL'si (ör. CUDA: https://download.pytorch.org/whl/cu124)",
     )
     parser.add_argument("--force", action="store_true", help="Mevcut özel kurulumun üzerine yazmaya zorla")
     args = parser.parse_args()
@@ -1324,6 +1430,7 @@ def main() -> int:
                 pip_find_links=args.pip_find_links,
                 with_htr=effective_with_htr,
                 htr_python=args.htr_python,
+                htr_index_url=args.htr_index_url,
                 force=args.force,
             )
         results.append(res)

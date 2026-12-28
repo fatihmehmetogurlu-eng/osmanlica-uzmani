@@ -708,7 +708,7 @@ def tool_satir_htr_oku(args: Dict[str, Any]) -> Any:
             "durum": "yerel_model_bulunamadi",
             "backend": target_backend,
             "OSMANLICA_HTR_MODEL_PATH": target_model,
-            "mesaj": ".venv_htr/bin/python veya OSMANLICA_HTR_PYTHON bulunamadı.",
+            "mesaj": ".venv_htr (bin/python veya Scripts/python.exe) veya OSMANLICA_HTR_PYTHON bulunamadı.",
         }
     res = htr_engine.run_htr_subprocess(
         [src_path],
@@ -1606,6 +1606,12 @@ def _handle_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def main() -> None:
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     rpt = _get_runtime_report()
     min_ver = os.environ.get("OSMANLICA_MIN_VERSION", "").strip()
     if min_ver and _parse_semver(rpt["version"]) < _parse_semver(min_ver):

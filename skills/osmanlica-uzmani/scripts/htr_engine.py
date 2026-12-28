@@ -214,16 +214,31 @@ def resolve_htr_python(script_dir: Optional[Path] = None) -> Optional[Path]:
         if p.is_file():
             return Path(os.path.abspath(str(p)))
     base = Path(script_dir).resolve() if script_dir else Path(__file__).resolve().parent
-    candidates = [
-        base / ".venv_htr" / "bin" / "python",
-        base.parent / ".venv_htr" / "bin" / "python",
-        base.parent.parent / ".venv_htr" / "bin" / "python",
-        base.parent.parent.parent / ".venv_htr" / "bin" / "python",
-    ]
-    for c in candidates:
-        if c.is_file():
-            return Path(os.path.abspath(str(c)))
+    roots: List[Path] = [base, base.parent, base.parent.parent, base.parent.parent.parent]
+    env_home = os.environ.get("OSMANLICA_HOME", "").strip()
+    if env_home:
+        roots.append(Path(env_home).expanduser())
+    rel_bins = (
+        (("Scripts", "python.exe"), ("bin", "python"))
+        if os.name == "nt"
+        else (("bin", "python"), ("Scripts", "python.exe"))
+    )
+    for root in roots:
+        for rel in rel_bins:
+            cand = root / ".venv_htr" / rel[0] / rel[1]
+            if cand.is_file():
+                return Path(os.path.abspath(str(cand)))
     return None
+
+
+def _select_cuda_dtype(torch_mod):
+    is_bf16 = getattr(torch_mod.cuda, "is_bf16_supported", None)
+    try:
+        if callable(is_bf16) and is_bf16():
+            return torch_mod.bfloat16
+    except Exception:
+        pass
+    return torch_mod.float16
 
 
 def _select_torch_device_and_dtype(device_arg: str = "auto"):
@@ -232,12 +247,12 @@ def _select_torch_device_and_dtype(device_arg: str = "auto"):
     req = (device_arg or os.environ.get("OSMANLICA_HTR_DEVICE", "auto") or "auto").strip().lower()
     if req == "auto":
         if torch.cuda.is_available():
-            return "cuda", torch.bfloat16
+            return "cuda", _select_cuda_dtype(torch)
         if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
             return "mps", torch.bfloat16
         return "cpu", torch.float32
     if req == "cuda":
-        return "cuda", torch.bfloat16
+        return "cuda", _select_cuda_dtype(torch)
     if req == "mps":
         return "mps", torch.bfloat16
     return "cpu", torch.float32
@@ -632,8 +647,22 @@ def run_htr_subprocess(
     if model_path:
         cmd.extend(["--model", str(model_path)])
 
-    env = {**os.environ, "HF_HUB_DISABLE_XET": "1", "TOKENIZERS_PARALLELISM": "false"}
-    proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout)
+    env = {
+        **os.environ,
+        "HF_HUB_DISABLE_XET": "1",
+        "TOKENIZERS_PARALLELISM": "false",
+        "PYTHONUTF8": "1",
+        "PYTHONIOENCODING": "utf-8",
+    }
+    proc = subprocess.run(
+        cmd,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+    )
     if proc.returncode != 0:
         return {
             "durum": "backend_hatasi",
@@ -755,6 +784,12 @@ def run_churro(
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     parser = argparse.ArgumentParser(description="Osmanlıca yerel HTR motoru (v3.1.1)")
     parser.add_argument("--backend", choices=["auto", "azra", "qwen_lora", "churro", "kraken"], default="auto")
     parser.add_argument("--device", choices=["auto", "mps", "cpu", "cuda"], default="auto")

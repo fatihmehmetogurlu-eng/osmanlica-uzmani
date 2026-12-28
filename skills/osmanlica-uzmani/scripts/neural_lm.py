@@ -128,6 +128,11 @@ def _score_candidate_pll(model, tokenizer, prev_text: str, next_text: str, candi
         batch_rows.append(row)
 
     input_tensor = torch.tensor(batch_rows, dtype=torch.long)
+    try:
+        model_device = next(model.parameters()).device
+        input_tensor = input_tensor.to(model_device)
+    except (StopIteration, AttributeError):
+        pass
     with torch.inference_mode():
         logits = model(input_ids=input_tensor).logits
         total_lp = 0.0
@@ -137,6 +142,20 @@ def _score_candidate_pll(model, tokenizer, prev_text: str, next_text: str, candi
     return round(total_lp / len(cand_ids), 4)
 
 
+def _select_neural_device_and_dtype(torch_mod):
+    if torch_mod.cuda.is_available():
+        is_bf16 = getattr(torch_mod.cuda, "is_bf16_supported", None)
+        use_bf16 = False
+        try:
+            use_bf16 = bool(callable(is_bf16) and is_bf16())
+        except Exception:
+            use_bf16 = False
+        return "cuda", (torch_mod.bfloat16 if use_bf16 else torch_mod.float16)
+    if hasattr(torch_mod.backends, "mps") and torch_mod.backends.mps.is_available():
+        return "mps", torch_mod.bfloat16
+    return "cpu", torch_mod.float32
+
+
 def run_mlm_rerank(
     prev_text: str,
     next_text: str,
@@ -144,14 +163,17 @@ def run_mlm_rerank(
     belge_turu: str = "",
     fon_kodu: str = "",
 ) -> Dict[str, Any]:
+    import torch
     from transformers import AutoModelForMaskedLM, AutoTokenizer
 
     model_id = select_mlm_model(belge_turu=belge_turu, fon_kodu=fon_kodu)
     rev = os.environ.get("OSMANLICA_LM_REVISION", "").strip() or DEFAULT_MODEL_REVISIONS.get(model_id)
     local_only = os.environ.get("OSMANLICA_HF_OFFLINE", "").strip().lower() in ("1", "true", "yes")
     trust_rc = os.environ.get("OSMANLICA_TRUST_REMOTE_CODE", "").strip().lower() in ("1", "true", "yes")
+    device, _ = _select_neural_device_and_dtype(torch)
     tokenizer = AutoTokenizer.from_pretrained(model_id, revision=rev, local_files_only=local_only, trust_remote_code=trust_rc)
     model = AutoModelForMaskedLM.from_pretrained(model_id, revision=rev, local_files_only=local_only, trust_remote_code=trust_rc)
+    model = model.to(device)
     model.eval()
     if tokenizer.mask_token_id is None:
         return {"durum": "hata", "error": "Mask token kimliği bulunamadı.", "model": model_id}
@@ -170,6 +192,7 @@ def run_mlm_rerank(
         "task": "mlm_rerank",
         "scoring_method": "multi_token_pll",
         "model": model_id,
+        "device": device,
         "revision": rev or "default",
         "max_bonus": MAX_NEURAL_LM_BONUS,
         "logprobs": cand_lp,
@@ -178,15 +201,18 @@ def run_mlm_rerank(
 
 
 def run_ner(text: str) -> Dict[str, Any]:
+    import torch
     from transformers import AutoModelForTokenClassification, AutoTokenizer, pipeline
 
     model_id = select_ner_model()
     rev = os.environ.get("OSMANLICA_NER_REVISION", "").strip() or DEFAULT_MODEL_REVISIONS.get(model_id)
     local_only = os.environ.get("OSMANLICA_HF_OFFLINE", "").strip().lower() in ("1", "true", "yes")
     trust_rc = os.environ.get("OSMANLICA_TRUST_REMOTE_CODE", "").strip().lower() in ("1", "true", "yes")
+    device_name, _ = _select_neural_device_and_dtype(torch)
+    pipeline_device = 0 if device_name == "cuda" else ("mps" if device_name == "mps" else -1)
     tok = AutoTokenizer.from_pretrained(model_id, revision=rev, local_files_only=local_only, trust_remote_code=trust_rc)
     mdl = AutoModelForTokenClassification.from_pretrained(model_id, revision=rev, local_files_only=local_only, trust_remote_code=trust_rc)
-    ner = pipeline("token-classification", model=mdl, tokenizer=tok, aggregation_strategy="simple")
+    ner = pipeline("token-classification", model=mdl, tokenizer=tok, aggregation_strategy="simple", device=pipeline_device)
     ents = ner(text or "")
     cleaned = [
         {
@@ -198,7 +224,7 @@ def run_ner(text: str) -> Dict[str, Any]:
         }
         for e in ents
     ]
-    return {"durum": "ok", "task": "ner", "model": model_id, "entities": cleaned}
+    return {"durum": "ok", "task": "ner", "model": model_id, "device": device_name, "entities": cleaned}
 
 
 def run_neural_subprocess(
@@ -247,8 +273,22 @@ def run_neural_subprocess(
     if candidates:
         cmd.extend(["--candidates-json", json.dumps(list(candidates), ensure_ascii=False)])
 
-    env = {**os.environ, "HF_HUB_DISABLE_XET": "1", "TOKENIZERS_PARALLELISM": "false"}
-    proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout)
+    env = {
+        **os.environ,
+        "HF_HUB_DISABLE_XET": "1",
+        "TOKENIZERS_PARALLELISM": "false",
+        "PYTHONUTF8": "1",
+        "PYTHONIOENCODING": "utf-8",
+    }
+    proc = subprocess.run(
+        cmd,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+    )
     if proc.returncode != 0:
         return {"durum": "backend_hatasi", "task": task, "error": (proc.stderr or proc.stdout)[-500:]}
     for line in reversed(proc.stdout.splitlines()):
@@ -301,9 +341,7 @@ def run_translit(arabic_text: str, model_id: Optional[str] = None, max_new_token
     eff_model = (model_id or os.environ.get("OSMANLICA_TRANSLIT_MODEL", "") or DEFAULT_TRANSLIT_MODEL).strip()
     local_only = os.environ.get("OSMANLICA_HF_OFFLINE", "").strip().lower() in ("1", "true", "yes")
     trust_rc = os.environ.get("OSMANLICA_TRUST_REMOTE_CODE", "").strip().lower() in ("1", "true", "yes")
-    use_bf16 = torch.cuda.is_available() or (hasattr(torch.backends, "mps") and torch.backends.mps.is_available())
-    dtype = torch.bfloat16 if use_bf16 else torch.float32
-    device = "cuda" if torch.cuda.is_available() else ("mps" if (hasattr(torch.backends, "mps") and torch.backends.mps.is_available()) else "cpu")
+    device, dtype = _select_neural_device_and_dtype(torch)
 
     adapter_cfg = _detect_peft_adapter(eff_model, local_only=local_only)
     base_model_id: Optional[str] = None
@@ -381,6 +419,12 @@ def run_translit(arabic_text: str, model_id: Optional[str] = None, max_new_token
 
 
 def main() -> int:
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     parser = argparse.ArgumentParser(description="İsteğe bağlı Helsinki Osmanlıca MLM/NER/Translit motoru (v3.1.1)")
     parser.add_argument("--task", choices=["ner", "mlm_rerank", "translit"], required=True)
     parser.add_argument("--text", default="")
