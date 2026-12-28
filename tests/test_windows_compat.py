@@ -146,3 +146,43 @@ def test_f6_allowed_image_roots_rejects_windows_drive_root(monkeypatch) -> None:
     monkeypatch.setattr(os, "pathsep", ";")
     monkeypatch.setattr(srv, "Path", _FakeWinPath)
     assert srv._get_allowed_image_roots() == []
+
+
+def test_detect_nvidia_cuda_index_url(monkeypatch) -> None:
+    import subprocess
+
+    monkeypatch.delenv("OSMANLICA_HTR_NO_CUDA_AUTO", raising=False)
+    monkeypatch.setattr(kurulum.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(kurulum.shutil, "which", lambda name: "nvidia-smi.exe" if name == "nvidia-smi" else None)
+
+    cases = [
+        ("CUDA Version: 12.8", "https://download.pytorch.org/whl/cu128"),
+        ("CUDA Version: 12.6", "https://download.pytorch.org/whl/cu126"),
+        ("CUDA Version: 12.4", "https://download.pytorch.org/whl/cu124"),
+        ("CUDA Version: 12.1", "https://download.pytorch.org/whl/cu121"),
+        ("CUDA Version: 11.8", "https://download.pytorch.org/whl/cu118"),
+        ("CUDA Version: 11.2", None),
+    ]
+    for stdout_line, expected in cases:
+        fake_cp = subprocess.CompletedProcess(["nvidia-smi"], 0, stdout=f"| NVIDIA-SMI 560  {stdout_line} |", stderr="")
+        monkeypatch.setattr(kurulum.subprocess, "run", lambda *a, _cp=fake_cp, **kw: _cp)
+        assert kurulum._detect_nvidia_cuda_index_url() == expected
+
+    # Disable via env var
+    monkeypatch.setenv("OSMANLICA_HTR_NO_CUDA_AUTO", "1")
+    assert kurulum._detect_nvidia_cuda_index_url() is None
+    monkeypatch.delenv("OSMANLICA_HTR_NO_CUDA_AUTO", raising=False)
+
+    # Missing nvidia-smi returns None
+    monkeypatch.setattr(kurulum.shutil, "which", lambda _name: None)
+    assert kurulum._detect_nvidia_cuda_index_url() is None
+
+    # macOS returns None
+    monkeypatch.setattr(kurulum.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(kurulum.shutil, "which", lambda _name: "/usr/bin/nvidia-smi")
+    assert kurulum._detect_nvidia_cuda_index_url() is None
+
+
+def test_extract_torch_requirements() -> None:
+    reqs = kurulum._extract_torch_requirements(ROOT / "requirements-htr.txt")
+    assert reqs == ["torch==2.16.0", "torchvision==0.29.2"]

@@ -1065,6 +1065,71 @@ def _validate_htr_index_url(url: str) -> str:
     return cleaned
 
 
+def _detect_nvidia_cuda_index_url() -> Optional[str]:
+    """Windows/Linux'ta nvidia-smi üzerinden CUDA sürümünü algılayıp PyTorch wheel index URL'si döndürür."""
+    if os.environ.get("OSMANLICA_HTR_NO_CUDA_AUTO", "").strip().lower() in ("1", "true", "yes"):
+        return None
+    sys_name = platform.system().lower()
+    if sys_name not in ("windows", "linux"):
+        return None
+    smi_candidates: List[str] = []
+    found = shutil.which("nvidia-smi")
+    if found:
+        smi_candidates.append(found)
+    if sys_name == "windows":
+        prog_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+        sys_root = os.environ.get("SystemRoot", r"C:\Windows")
+        for extra in (
+            Path(prog_files) / "NVIDIA Corporation" / "NVSMI" / "nvidia-smi.exe",
+            Path(sys_root) / "System32" / "nvidia-smi.exe",
+        ):
+            if extra.is_file():
+                smi_candidates.append(str(extra))
+    for smi in smi_candidates:
+        try:
+            proc = subprocess.run(
+                [smi],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
+            )
+            if proc.returncode != 0:
+                continue
+            m = re.search(r"CUDA Version:\s*(\d+)\.(\d+)", proc.stdout or "")
+            if not m:
+                continue
+            ver = (int(m.group(1)), int(m.group(2)))
+            if ver >= (12, 8):
+                return "https://download.pytorch.org/whl/cu128"
+            if ver >= (12, 6):
+                return "https://download.pytorch.org/whl/cu126"
+            if ver >= (12, 4):
+                return "https://download.pytorch.org/whl/cu124"
+            if ver >= (12, 1):
+                return "https://download.pytorch.org/whl/cu121"
+            if ver >= (11, 8):
+                return "https://download.pytorch.org/whl/cu118"
+            return None
+        except Exception:
+            continue
+    return None
+
+
+def _extract_torch_requirements(req_file: Path) -> List[str]:
+    torch_pkgs = {"torch", "torchvision", "torchaudio"}
+    out: List[str] = []
+    for raw in req_file.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        pkg = re.split(r"[=<>~!;\[ ]", line, maxsplit=1)[0].strip().lower()
+        if pkg in torch_pkgs:
+            out.append(line)
+    return out
+
+
 def _install_htr_venv(
     install_home: Path,
     htr_python: Optional[str] = None,
@@ -1090,15 +1155,50 @@ def _install_htr_venv(
             )
     htr_py = _venv_python(htr_venv_dir)
     _configure_venv_pth(htr_py, install_home)
+    effective_index_url: Optional[str] = None
+    auto_detected_cuda = False
     if install_pip_deps:
         if not req_file.is_file():
             raise FileNotFoundError(f"HTR bağımlılık dosyası bulunamadı: {req_file}")
+        if pip_find_links is None:
+            if htr_index_url:
+                effective_index_url = _validate_htr_index_url(htr_index_url)
+            else:
+                effective_index_url = _detect_nvidia_cuda_index_url()
+                auto_detected_cuda = bool(effective_index_url)
+        if effective_index_url:
+            torch_reqs = _extract_torch_requirements(req_file)
+            if torch_reqs:
+                prefix = "NVIDIA CUDA tespit edildi; " if auto_detected_cuda else ""
+                print(
+                    f"[--with-htr] {prefix}PyTorch CUDA wheel kuruluyor ({effective_index_url})...",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                torch_cmd = [
+                    str(htr_py),
+                    "-m",
+                    "pip",
+                    "install",
+                    "--index-url",
+                    effective_index_url,
+                    *torch_reqs,
+                ]
+                try:
+                    subprocess.run(torch_cmd, check=True, stdout=sys.stderr, stderr=sys.stderr)
+                except subprocess.CalledProcessError as exc:
+                    if not auto_detected_cuda:
+                        raise
+                    print(
+                        f"[--with-htr] UYARI: CUDA wheel kurulumu başarısız oldu ({exc}); standart PyPI'dan devam ediliyor.",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    effective_index_url = None
         print(f"[--with-htr] Bağımlılıklar kuruluyor ({req_file.name})...", file=sys.stderr, flush=True)
         pip_cmd = [str(htr_py), "-m", "pip", "install", "-r", str(req_file)]
         if pip_find_links is not None:
             pip_cmd.extend(["--no-index", "--find-links", str(pip_find_links)])
-        elif htr_index_url:
-            pip_cmd.extend(["--extra-index-url", _validate_htr_index_url(htr_index_url)])
         subprocess.run(pip_cmd, check=True, stdout=sys.stderr, stderr=sys.stderr)
         print("[--with-htr] torch ve transformers doğrulanıyor...", file=sys.stderr, flush=True)
         subprocess.run(
@@ -1117,6 +1217,8 @@ def _install_htr_venv(
         "python_bin": str(htr_py),
         "pip_installed": bool(install_pip_deps),
         "requirements": str(req_file),
+        "cuda_index_url": effective_index_url,
+        "cuda_auto_detected": auto_detected_cuda,
     }
 
 
