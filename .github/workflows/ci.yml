@@ -34,8 +34,8 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Install pytest
-        run: python -m pip install --upgrade pytest
+      - name: Install dependencies and pytest
+        run: python -m pip install --upgrade pytest -r requirements.txt
 
       - name: Run unit tests
         env:
@@ -44,16 +44,8 @@ jobs:
         run: python -m pytest -q tests/
 
       - name: Run full installer and 17-tool smoke test
-        shell: bash
         env:
           PYTHONUTF8: "1"
           PYTHONIOENCODING: "utf-8"
         run: |
-          TMP_BASE="$(mktemp -d)"
-          trap 'rm -rf "$TMP_BASE"' EXIT
-          python kurulum.py \
-            --client antigravity \
-            --install-home "$TMP_BASE/home" \
-            --skill-dir "$TMP_BASE/skill" \
-            --mcp-config "$TMP_BASE/mcp_config.json" \
-            --force
+          python -c "import pathlib, subprocess, sys, tempfile; d = pathlib.Path(tempfile.mkdtemp(prefix='osmanlica_ci_')); subprocess.run([sys.executable, 'kurulum.py', '--client', 'antigravity', '--install-home', str(d / 'home'), '--skill-dir', str(d / 'skill'), '--mcp-config', str(d / 'mcp_config.json'), '--force'], check=True)"
