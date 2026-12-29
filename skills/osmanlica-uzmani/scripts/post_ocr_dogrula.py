@@ -90,7 +90,7 @@ def _public_open_kb_readonly(db_path: str = None):
             env_db_path=db_path or None,
         )
     target = db_path or _public_resolve_db_path()
-    conn = sqlite3.connect(f"file:{target}?mode=ro", uri=True)
+    conn = sqlite3.connect(f"{_Path(target).resolve().as_uri()}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     return conn
 

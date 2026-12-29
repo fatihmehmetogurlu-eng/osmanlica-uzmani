@@ -206,3 +206,36 @@ def test_f7_open_kb_readonly_handles_hash_in_path(tmp_path: Path) -> None:
         assert ro_con.execute("SELECT kelime FROM sozluk").fetchone() == ("ferman",)
     finally:
         ro_con.close()
+
+
+def test_f12_all_readonly_sqlite_uris_handle_hash_in_path(tmp_path: Path) -> None:
+    import importlib.util
+    import sqlite3
+
+    scripts = ROOT / "skills" / "osmanlica-uzmani" / "scripts"
+    targets = [
+        scripts / "rasm_ara.py",
+        scripts / "post_ocr_dogrula.py",
+        scripts / "feedback_memory.py",
+        ROOT / "scripts" / "eval_ottoarch_gold.py",
+    ]
+    for p in targets:
+        assert 'f"file:{' not in p.read_text(encoding="utf-8"), f"unescaped SQLite URI in {p.name}"
+
+    db_dir = tmp_path / "dir#1"
+    db_dir.mkdir()
+    db_path = db_dir / "fb.db"
+    con = sqlite3.connect(str(db_path))
+    con.execute("CREATE TABLE sozluk (id INTEGER PRIMARY KEY, kelime TEXT)")
+    con.execute("INSERT INTO sozluk (kelime) VALUES ('ferman')")
+    con.commit()
+    con.close()
+
+    spec = importlib.util.spec_from_file_location("fm_f12_reg", str(scripts / "feedback_memory.py"))
+    fm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fm)
+    ro_con = fm._connect(db_path, readonly=True)
+    try:
+        assert ro_con.execute("SELECT kelime FROM sozluk").fetchone()[0] == "ferman"
+    finally:
+        ro_con.close()

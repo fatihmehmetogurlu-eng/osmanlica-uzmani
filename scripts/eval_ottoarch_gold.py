@@ -111,7 +111,7 @@ def check_kb_leakage(
             "matches": [],
         }
 
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn = sqlite3.connect(f"{Path(db_path).resolve().as_uri()}?mode=ro", uri=True)
     cur = conn.cursor()
     existing_tables = {
         r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()

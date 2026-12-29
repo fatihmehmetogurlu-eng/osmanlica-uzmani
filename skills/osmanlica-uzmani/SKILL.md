@@ -116,7 +116,7 @@ Yerel sözlükte bulunmayan, yalnızca derlemde tanıklanmış (sözlük açıkl
   - `belge_hazirla`: `extract_red_ink_surh` (HSV+LAB sürh/kırmızı mürekkep ayrıştırma) ve `oto_yon=True` (0/90 kaba yönelim düzeltme).
   - `satir_bol`: isteğe bağlı `backend="yolo"` (`OSMANLICA_YOLO_LINE_MODEL`) ve `--pagexml` dışa aktarım.
   - `rasm_ara` / `satir_rasm_coz`: `belge_varliklari` belge-içi varlık önbelleği (`<= 3.5`, katı rasm katmanı önceliği korunur).
-  - `metin_dogrula`: `okumalar` N-yönlü konsensüs oylama, 36 padişah + 212 ricâl kronolojisi, Arapça kırık çoğullar ve `diplomatik_yapi` şablon kontrolü.
+  - `metin_dogrula`: `okumalar` N-yönlü konsensüs oylama, 36 padişah dâhil 1.308 Osmanlı & yabancı ricâl kronolojisi, Arapça kırık çoğullar ve `diplomatik_yapi` şablon kontrolü.
   - `siyakat_coz`: `kalemler` + `beyan_edilen_yekun` ile *yekûn* toplam sağlaması ve tek-kalemlik basamak/karışıklık teşhisi.
   - `muhur_eslestir.py`: dönmeye dayanıklı radyal/polar parmak izi ve isteğe bağlı `seal` (`ottoman-seal-embeddings`) / `dinov2` backend.
   - `neural_lm.py`: isteğe bağlı `--task translit` (`enesyila/Ota-Translit-Qwen3.5-4B` iki aşamalı transliterasyon kancası).
