@@ -1,0 +1,14 @@
+# Audit evidence & local scratch
+.temp_files/
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.venv/
+.venv_htr/
+
+# OS metadata
+.DS_Store
+Thumbs.db

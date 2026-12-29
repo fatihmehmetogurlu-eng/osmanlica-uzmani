@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import json
+import re
 import socket
 import urllib.parse
 import urllib.request
@@ -151,9 +152,8 @@ def import_pagexml(xml_path: Union[str, Path]) -> Dict[str, Any]:
     """PAGE-XML (2013 veya 2019 şeması) dosyasını güvenli biçimde okuyup normalize eder."""
     src = Path(xml_path)
     raw_bytes = src.read_bytes()
-    # Basit XXE / entity expansion koruması
-    head_low = raw_bytes[:4096].lower()
-    if b"<!doctype" in head_low or b"<!entity" in head_low:
+    # XXE / entity expansion koruması (tüm belge üzerinde)
+    if re.search(rb"<!\s*(?:doctype|entity)\b", raw_bytes, flags=re.IGNORECASE):
         raise ValueError("Güvensiz XML bildirimi (DOCTYPE/ENTITY) reddedildi.")
 
     root = ET.fromstring(raw_bytes)
@@ -431,10 +431,12 @@ def parse_iiif_manifest(
                 "service_id": service_id,
             })
 
+    req_stmt = data.get("requiredStatement")
+    req_val = req_stmt.get("value", "") if isinstance(req_stmt, dict) else ""
     return {
         "iiif_version": version,
         "label": _extract_label(data.get("label")),
-        "attribution": _extract_label(data.get("attribution") or data.get("requiredStatement", {}).get("value", "")),
+        "attribution": _extract_label(data.get("attribution") or req_val),
         "canvas_count": len(canvases),
         "canvases": canvases,
     }

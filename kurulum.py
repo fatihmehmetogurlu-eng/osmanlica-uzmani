@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Osmanlıca Uzmanı v3.1.1 — Tek Komutla Çok Platformlu Kurulum, Güncelleme ve
+Osmanlıca Uzmanı v3.2.5 — Tek Komutla Çok Platformlu Kurulum, Güncelleme ve
 Kaldırma Aracı (kurulum.py)
 
 Desteklenen ortamlar: macOS (ARM64/x86_64), Linux (x86_64/ARM64), Raspberry Pi OS, Windows.
@@ -114,7 +114,7 @@ OPTIONAL_LOCAL_BUNDLE_FILES = (
 
 def _read_version() -> str:
     vp = REPO_ROOT / "VERSION"
-    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "3.1.1"
+    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "3.2.5"
 
 
 def _sha256_file(path: Path) -> str:
@@ -1469,7 +1469,7 @@ def main() -> int:
                 stream.reconfigure(encoding="utf-8", errors="replace")
             except Exception:
                 pass
-    parser = argparse.ArgumentParser(description="Osmanlıca Uzmanı tek komutlu kurulum, güncelleme ve kaldırma (v3.1.1)")
+    parser = argparse.ArgumentParser(description=f"Osmanlıca Uzmanı tek komutlu kurulum, güncelleme ve kaldırma (v{get_package_version()})")
     parser.add_argument("--client", choices=("antigravity", "codex", "claude", "all"), default="antigravity")
     parser.add_argument("--update", action="store_true", help="Mevcut kurulumu güncelle")
     parser.add_argument("--uninstall", action="store_true", help="Mevcut yönetilen kurulumu kaldır")

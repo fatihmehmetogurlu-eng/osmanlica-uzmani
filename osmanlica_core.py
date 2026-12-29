@@ -365,7 +365,7 @@ def open_kb_readonly(
             f"Açık bilgi bankası bulunamadı: {db_path.name}. "
             f"Lütfen `python3 kurulum.py` ile kurulumu tamamlayın veya OSMANLICA_DB_PATH ayarlayın."
         )
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
     try:
         verify_db_allowed_for_profile(
             conn,

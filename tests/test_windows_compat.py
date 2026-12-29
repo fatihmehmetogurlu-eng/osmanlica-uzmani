@@ -186,3 +186,23 @@ def test_detect_nvidia_cuda_index_url(monkeypatch) -> None:
 def test_extract_torch_requirements() -> None:
     reqs = kurulum._extract_torch_requirements(ROOT / "requirements-htr.txt")
     assert reqs == ["torch==2.16.0", "torchvision==0.29.2"]
+
+
+def test_f7_open_kb_readonly_handles_hash_in_path(tmp_path: Path) -> None:
+    import sqlite3
+    import osmanlica_core as core
+
+    db_dir = tmp_path / "dir#1"
+    db_dir.mkdir()
+    db_path = db_dir / "test.db"
+    con = sqlite3.connect(str(db_path))
+    con.execute("CREATE TABLE sozluk (id INTEGER PRIMARY KEY, kelime TEXT)")
+    con.execute("INSERT INTO sozluk (kelime) VALUES ('ferman')")
+    con.commit()
+    con.close()
+
+    ro_con = core.open_kb_readonly(profile="private_local", env_db_path=str(db_path))
+    try:
+        assert ro_con.execute("SELECT kelime FROM sozluk").fetchone() == ("ferman",)
+    finally:
+        ro_con.close()

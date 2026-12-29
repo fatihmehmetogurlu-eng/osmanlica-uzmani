@@ -194,3 +194,30 @@ def test_public_eval_metrics_and_partial_stamp_qc():
     assert qc_w["bolge_turu"] == "ana_metin"
     assert qc_w["qc_durum"] == "inceleme_gerekli"
     assert "damga_metin_cakismasi" in qc_w["qc_uyarilari"]
+
+
+def test_f8_import_pagexml_rejects_doctype_beyond_4kb(tmp_path: Path):
+    px = _load("px_f8", SCRIPTS / "pagexml_iiif.py")
+    pad = b"<!-- " + (b"x" * 4200) + b" -->\n"
+    late_xml = tmp_path / "late_doctype.xml"
+    late_xml.write_bytes(
+        b'<?xml version="1.0" encoding="utf-8"?>\n'
+        + pad
+        + b'<!DOCTYPE PcGts [<!ENTITY x "a">]>\n'
+        + b'<PcGts><Page imageFilename="a.png" imageWidth="10" imageHeight="10"/></PcGts>'
+    )
+    with pytest.raises(ValueError, match="DOCTYPE|ENTITY"):
+        px.import_pagexml(late_xml)
+
+
+def test_f9_parse_iiif_handles_null_required_statement():
+    px = _load("px_f9", SCRIPTS / "pagexml_iiif.py")
+    manifest = {
+        "@context": "http://iiif.io/api/presentation/3/context.json",
+        "label": {"tr": ["Belge"]},
+        "requiredStatement": None,
+        "items": [],
+    }
+    res = px.parse_iiif_manifest(manifest)
+    assert res["iiif_version"] == "3"
+    assert res["attribution"] == ""
