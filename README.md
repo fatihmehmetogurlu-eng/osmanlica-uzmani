@@ -1,4 +1,4 @@
-# Osmanlıca Uzmanı (v3.2.4)
+# Osmanlıca Uzmanı (v3.2.5)
 
 **Osmanlıca Uzmanı**, kendi yapay zekâ modelinizle (Antigravity, Codex, Claude Code veya MCP destekli diğer istemcilerle) Osmanlı Türkçesi arşiv belgelerini, matbu metinleri ve el yazmalarını yüksek disiplinle okumanızı, transkribe etmenizi ve tarihsel olarak doğrulamanızı sağlayan açık kaynaklı bir uzmanlık becerisi ve yerel araç setidir.
 
@@ -14,6 +14,10 @@
 > **Okuma Doğruluğu Nasıl Belirlenir? (Önemli Not):**
 > Bu paket görsel ön-işleme (`belge_hazirla`), eğri satır bölütleme (`satir_bol`), 17 yerel MCP aracıyla rasm/sözlük/prosopografi/diplomatik doğrulama ve okuma disiplinini sağlar. **Ham karakter okuma (CER/WER) ise öncelikle istemcinizde seçtiğiniz çok-kipli (vision) modele (Gemini / Claude / GPT) veya isteğe bağlı `--with-htr` ile kurulan yerel HTR modeline (`Azra-1-Mini-0.8b` / `CHURRO-3B`) bağlıdır.** En iyi sonuç için güçlü bir vision modelini yerel dosya yolu ve (isteğe bağlı) `--with-htr` ile birlikte kullanın.
 
+> **v3.2.5 yenilikleri:**
+> - **İzole istatistiksel ibare yedeği (`ibare_ara.py`):** Ana `osmanlica_ibareler` tablosunda bulunmayan resmî/arşiv kalıpları için `latin_ibare_frekans` (`5.450` kayıt) ikincil (fallback) sorgusu eklendi (`post_ocr_dogrula.py` içindeki `latin_unigram_frekans` ile paralel).
+> - **Genişletilmiş açık istatistiksel ve olgusal bilgi bankası (`osmanlica_public_kb.db`):** `latin_bigram` **`3.034.276`** (`+1.046.023`), `latin_trigram` **`2.024.804`** (`+238.558`), `donem_kelime_frekans` **`407.268`** (`+33.426`), izole `latin_unigram_frekans` **`55.170`** (`+26.278`), izole `latin_ibare_frekans` **`5.450`**, `rical_kronoloji` **`1.308`**, `elkab_resmiyye` **`44`**, `diplomatik_kaliplar` **`2.066`**, `siyakat_tahrir_sozlugu` **`46`**, `olcu_sikke_birimleri` **`36`**. Tüm ham-metin tabloları `0`, sızıntı taraması `leak_count=0`.
+>
 > **v3.2.4 yenilikleri:**
 > - **Genişletilmiş açık istatistiksel bilgi bankası (`osmanlica_public_kb.db`):** `latin_bigram` **`1.988.253`**, `latin_trigram` **`1.786.246`**, yüzyıl-normalize `donem_kelime_frekans` **`373.842`** (14.–20. yy tutarlı PPM), izole `latin_unigram_frekans` **`28.892`**, `yer_adlari` **`150.067`** (`+1.214`) ve **`347`** resmî BOA fon kodu (`+39`). Ham metin tabloları `0` tutulmuştur.
 > - **BOA fon, rasm ve diyakritik düzeltmeleri:** `olcu_sikke_fon.py`, `rasm_scoring_v252.py`, `rasm_ara.py` ve `post_ocr_dogrula.py` içinde `.d`/`.e` & Türkçe/ASCII büyük-küçük harf katlama, 2 harfli fon kodlarında dosya uzantısı (`.md`) koruması, NFC/makron normalizasyonu, `kelime_trigram` köprüsü ve `latin_unigram_frekans` doğrulama yedeği eklendi.
