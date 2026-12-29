@@ -1,4 +1,4 @@
-# Osmanlıca Uzmanı (v3.2.3)
+# Osmanlıca Uzmanı (v3.2.4)
 
 **Osmanlıca Uzmanı**, kendi yapay zekâ modelinizle (Antigravity, Codex, Claude Code veya MCP destekli diğer istemcilerle) Osmanlı Türkçesi arşiv belgelerini, matbu metinleri ve el yazmalarını yüksek disiplinle okumanızı, transkribe etmenizi ve tarihsel olarak doğrulamanızı sağlayan açık kaynaklı bir uzmanlık becerisi ve yerel araç setidir.
 
@@ -14,6 +14,10 @@
 > **Okuma Doğruluğu Nasıl Belirlenir? (Önemli Not):**
 > Bu paket görsel ön-işleme (`belge_hazirla`), eğri satır bölütleme (`satir_bol`), 17 yerel MCP aracıyla rasm/sözlük/prosopografi/diplomatik doğrulama ve okuma disiplinini sağlar. **Ham karakter okuma (CER/WER) ise öncelikle istemcinizde seçtiğiniz çok-kipli (vision) modele (Gemini / Claude / GPT) veya isteğe bağlı `--with-htr` ile kurulan yerel HTR modeline (`Azra-1-Mini-0.8b` / `CHURRO-3B`) bağlıdır.** En iyi sonuç için güçlü bir vision modelini yerel dosya yolu ve (isteğe bağlı) `--with-htr` ile birlikte kullanın.
 
+> **v3.2.4 yenilikleri:**
+> - **Genişletilmiş açık istatistiksel bilgi bankası (`osmanlica_public_kb.db`):** `latin_bigram` **`1.988.253`**, `latin_trigram` **`1.786.246`**, yüzyıl-normalize `donem_kelime_frekans` **`373.842`** (14.–20. yy tutarlı PPM), izole `latin_unigram_frekans` **`28.892`**, `yer_adlari` **`150.067`** (`+1.214`) ve **`347`** resmî BOA fon kodu (`+39`). Ham metin tabloları `0` tutulmuştur.
+> - **BOA fon, rasm ve diyakritik düzeltmeleri:** `olcu_sikke_fon.py`, `rasm_scoring_v252.py`, `rasm_ara.py` ve `post_ocr_dogrula.py` içinde `.d`/`.e` & Türkçe/ASCII büyük-küçük harf katlama, 2 harfli fon kodlarında dosya uzantısı (`.md`) koruması, NFC/makron normalizasyonu, `kelime_trigram` köprüsü ve `latin_unigram_frekans` doğrulama yedeği eklendi.
+>
 > **v3.2.3 düzeltmeleri:**
 > - **Uyarlanabilir tekrar döngüsü (anti-loop) koruması (`htr_engine.py`):** Yoğun *Dîvânî* ve *Siyâkat* satırlarında `Azra-1-Mini-0.8b`'nin tekrar döngüsüne girmesini yakalayıp otomatik olarak `repetition_penalty=1.25` + `no_repeat_ngram_size=4` ile yeniden deneyen ve gerekirse kuyruk tekrarı budayan 2 aşamalı koruma eklendi (`loop_detected`, `loop_recovered`).
 > - **README şeffaflığı ve sıralaması:** Antigravity en-iyi-sonuç rehberi ve *"Okuma Doğruluğu Nasıl Belirlenir?"* notu sürüm yeniliklerinin önüne taşındı.
@@ -101,9 +105,9 @@ Osmanlıca Uzmanı ayrı bir yapay zekâ API anahtarı istemez. Kendi kullandı�
 
 - **382.818** açık sözlük ve açık derlemde tanıklanmış kelime kaydı (**110.251** benzersiz Arap harfli yazılış, **69.185** doğrulanmış Latin transkripsiyon, **40.181** doğrudan sözlük anlamı + **29.892** çekim formu)
 - **38.760** Osmanlıca ibare ve kalıp
-- **148.853** tarihî Osmanlı yer adı
-- **164.679** Osmanlıca bigram + **1.262.357** Latin bigram + **1.162.926** Latin trigram + **98.109** dönemsel kelime frekansı (`ppm`) *(tamamı doğrulanmış açık lisanslı ve 19. yy kamu malı derlemlerden sıfırdan üretilmiştir)*
-- **2.054** diplomatik kalıp, **101** siyâkat işareti, **308** resmî BOA fon kodu, **1.175** Osmanlı & yabancı ricâl/hükümdar kronolojisi, **75** morfoloji ek kuralı ve ölçü/sikke tabloları
+- **150.067** tarihî Osmanlı yer adı
+- **164.679** Osmanlıca bigram + **1.988.253** Latin bigram + **1.786.246** Latin trigram + **373.842** dönemsel kelime frekansı (`ppm`) + **28.892** izole Latin unigram frekansı *(doğrulanmış açık lisanslı derlemler ve açık yayınlardan türetilen ham metin içermeyen istatistiksel özetler)*
+- **2.054** diplomatik kalıp, **101** siyâkat işareti, **347** resmî BOA fon kodu, **1.175** Osmanlı & yabancı ricâl/hükümdar kronolojisi, **75** morfoloji ek kuralı ve ölçü/sikke tabloları
 - Tüm görsel iyileştirme (`WEBP`, `JPG`, `PNG`, `PDF`, sürh/kırmızı mürekkep ayrıştırma, `--oto-yon`), satır bölme/sayfalama, PAGE-XML/ALTO-XML/IIIF, güvenli çalışma alanı kısıtlaması, hat türüne duyarlı `v2.5.2` rasm (`belge_varliklari` önbellekli), N-yönlü konsensüs, morfoloji/kırık çoğul, diplomatik şablon, tarihsel tutarlılık, siyâkat *yekûn* sağlaması, ebced ve takvim araçları
 
 *(Yalnızca geniş ansiklopedik sözlük açıklaması için sunulan isteğe bağlı `https://lugatim.com/s/<kelime>` bağlantısı tarayıcınızda internet gerektirir.)*

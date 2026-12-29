@@ -35,6 +35,7 @@ from __future__ import annotations
 import math
 import re
 import sqlite3
+import unicodedata
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 RASM_TIER_MAP: Dict[str, int] = {
@@ -114,6 +115,13 @@ BELGE_TURU_TERMS: Dict[str, FrozenSet[str]] = {
 _STOPWORDS_PRIOR = frozenset({"ile", "icin", "olan", "olarak", "dair", "veya", "gibi", "bu", "bir", "ve", "de", "da", "ise", "kadar", "uzere"})
 
 
+_BOA_FOLD_MAP = str.maketrans("İiıŞşÇçĞğÖöÜü", "IIISSCCGGOOUU")
+
+
+def _fold_boa_key(s: str) -> str:
+    return (s or "").strip().translate(_BOA_FOLD_MAP).upper()
+
+
 def resolve_fon_prior(fon_kodu: Optional[str]) -> Dict[str, Any]:
     """BOA fon kodunu `olcu_sikke_fon.BOA_FONLAR` üzerinden eşleştirir."""
     out: Dict[str, Any] = {"fon_key": None, "inferred_century": None, "domain_terms": set()}
@@ -124,12 +132,13 @@ def resolve_fon_prior(fon_kodu: Optional[str]) -> Dict[str, Any]:
     except Exception:
         return out
 
-    raw = str(fon_kodu).strip().upper()
-    matched_key = raw if raw in BOA_FONLAR else None
+    raw = _fold_boa_key(str(fon_kodu))
+    upper_map = {_fold_boa_key(k): k for k in BOA_FONLAR.keys()}
+    matched_key = upper_map.get(raw)
     if not matched_key:
-        for key in sorted(BOA_FONLAR.keys(), key=len, reverse=True):
-            if raw == key or raw.startswith(key + ".") or raw.startswith(key + " "):
-                matched_key = key
+        for k_up in sorted(upper_map.keys(), key=len, reverse=True):
+            if raw == k_up or raw.startswith(k_up + ".") or raw.startswith(k_up + " "):
+                matched_key = upper_map[k_up]
                 break
     if not matched_key:
         return out
@@ -142,10 +151,14 @@ def resolve_fon_prior(fon_kodu: Optional[str]) -> Dict[str, Any]:
         y_min, y_max = min(years), max(years)
         if (y_max - y_min) <= 120:
             out["inferred_century"] = int(((y_min + y_max) / 2.0) // 100) + 1
+    else:
+        cents = [int(c) for c in re.findall(r"\b(1[4-9]|20)\s*\.", donem_str)]
+        if cents and (max(cents) - min(cents)) <= 2:
+            out["inferred_century"] = int(round((min(cents) + max(cents)) / 2.0))
 
     blob = " ".join([str(meta.get("ad") or ""), str(meta.get("kurum") or ""), str(meta.get("aciklama") or "")])
     norm_blob = _norm_latin_simple(blob)
-    out["domain_terms"] = {t for t in re.findall(r"[a-z]{4,}", norm_blob) if t not in _STOPWORDS_PRIOR}
+    out["domain_terms"] = {t for t in re.findall(r"[a-zçğıöşü]{4,}", norm_blob) if t not in _STOPWORDS_PRIOR}
     return out
 
 # Aynı rasm (noktasız harf gövdesi) grupları
@@ -315,19 +328,66 @@ _RASM_CHAR_MAP: Dict[str, str] = {
     "ه": "ه", "ة": "ه", "ا": "ا", "أ": "ا", "إ": "ا", "آ": "ا", "ء": "",
 }
 
+_RASM_ASCII_MAP: Dict[str, str] = {
+    "ا": "A", "آ": "A", "أ": "A", "إ": "A", "ء": "A", "ٱ": "A",
+    "ب": "B", "پ": "B", "ت": "B", "ث": "B", "ن": "B", "ں": "B",
+    "ی": "B", "ي": "B", "ئ": "B", "ى": "B", "ے": "B", "ۍ": "B",
+    "ج": "H", "چ": "H", "ح": "H", "خ": "H",
+    "د": "D", "ذ": "D",
+    "ر": "R", "ز": "R", "ژ": "R",
+    "س": "S", "ش": "S",
+    "ص": "P", "ض": "P",
+    "ط": "T", "ظ": "T",
+    "ع": "G", "غ": "G",
+    "ف": "F", "ق": "F",
+    "ك": "K", "ک": "K", "گ": "K", "ڭ": "K", "ݣ": "K",
+    "ل": "L",
+    "م": "M",
+    "و": "V", "ؤ": "V",
+    "ه": "E", "ة": "E", "ۀ": "E", "ھ": "E", "ە": "E", "ہ": "E", "ۂ": "E", "ۃ": "E",
+}
+
 _LATIN_NORM_TRANS = str.maketrans({
     "â": "a", "î": "i", "û": "u", "ā": "a", "ī": "i", "ū": "u", "ê": "e", "ô": "o",
     "ḳ": "k", "ṣ": "s", "ṭ": "t", "ḥ": "h", "ḫ": "h", "ġ": "g",
     "ż": "z", "ẓ": "z", "ẕ": "z", "ś": "s", "ñ": "n", "ḍ": "d",
-    "‘": "", "’": "", "'": "", "`": "", "ʿ": "", "ʾ": "",
+    "‘": "", "’": "", "'": "", "ʻ": "", "ʼ": "", "`": "", "ʿ": "", "ʾ": "",
+    "\u0307": "", "\u0323": "", "\u0331": "", "\u0332": "", "\u0304": "", "\u0306": "",
 })
 
 
 def norm_arap_token(w: str) -> str:
     if not w:
         return ""
-    w = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", w.strip())
-    return w.replace("ي", "ی").replace("ك", "ک").replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+    w = unicodedata.normalize("NFC", w.strip())
+    w = re.sub(r"[\u064B-\u065F\u0670\u0640\u200C\u200D\uFEFF\u200E\u200F\u202F]", "", w)
+    return (
+        w.replace("ي", "ی")
+        .replace("ى", "ی")
+        .replace("ے", "ی")
+        .replace("ۍ", "ی")
+        .replace("ك", "ک")
+        .replace("ݣ", "ڭ")
+        .replace("أ", "ا")
+        .replace("إ", "ا")
+        .replace("آ", "ا")
+        .replace("ٱ", "ا")
+        .replace("ە", "ه")
+        .replace("ہ", "ه")
+        .replace("ھ", "ه")
+        .replace("ۀ", "ه")
+        .replace("ۂ", "ه")
+        .replace("ۃ", "ه")
+        .replace("ں", "ن")
+    )
+
+
+def to_rasm_ascii(w: str) -> str:
+    """osmanlica_kb.db (rasm_ara.to_rasm) ile birebir uyumlu ASCII rasm iskeleti."""
+    if not w:
+        return ""
+    cleaned = re.sub(r"[\u064B-\u065F\u0670\u0640\u200C\u200D\uFEFF\u200E\u200F\u202F]", "", w.strip())
+    return "".join(_RASM_ASCII_MAP.get(ch, "") for ch in cleaned)
 
 
 def to_rasm_fast(w: str) -> str:
@@ -337,7 +397,9 @@ def to_rasm_fast(w: str) -> str:
 def _norm_latin_simple(w: str) -> str:
     if not w:
         return ""
-    return w.strip().lower().replace("İ", "i").replace("I", "ı").translate(_LATIN_NORM_TRANS).strip("-")
+    s = unicodedata.normalize("NFC", w.strip())
+    s = s.replace("İ", "i").replace("I", "ı").lower().replace("s̱", "s")
+    return s.translate(_LATIN_NORM_TRANS).strip("-")
 
 
 def _same_rasm_group(a: str, b: str) -> bool:
@@ -453,7 +515,9 @@ def score_candidates_v252(
     results: List[Dict[str, Any]],
     query_word: Optional[str] = None,
     prev_word: Optional[str] = None,
+    prev2_word: Optional[str] = None,
     next_word: Optional[str] = None,
+    next2_word: Optional[str] = None,
     prev_latin: Optional[str] = None,
     prev2_latin: Optional[str] = None,
     next_latin: Optional[str] = None,
@@ -476,6 +540,7 @@ def score_candidates_v252(
     }
     has_kf = "kelime_frekans" in existing_tables
     has_bg = "kelime_bigram" in existing_tables
+    has_kt = "kelime_trigram" in existing_tables
     has_lb = "latin_bigram" in existing_tables
     has_lt = "latin_trigram" in existing_tables
     has_donem = "donem_kelime_frekans" in existing_tables
@@ -487,9 +552,11 @@ def score_candidates_v252(
     has_rasm_bg = ("onceki_rasm" in bg_cols and "sonraki_rasm" in bg_cols)
 
     prev_clean = norm_arap_token(prev_word) if prev_word else None
+    prev2_clean = norm_arap_token(prev2_word) if prev2_word else None
     next_clean = norm_arap_token(next_word) if next_word else None
-    prev_rasm = to_rasm_fast(prev_clean) if prev_clean else None
-    next_rasm = to_rasm_fast(next_clean) if next_clean else None
+    next2_clean = norm_arap_token(next2_word) if next2_word else None
+    prev_rasm = to_rasm_ascii(prev_clean) if prev_clean else None
+    next_rasm = to_rasm_ascii(next_clean) if next_clean else None
 
     p_lat = _norm_latin_simple(prev_latin) if prev_latin else None
     p2_lat = _norm_latin_simple(prev2_latin) if prev2_latin else None
@@ -499,6 +566,24 @@ def score_candidates_v252(
         p_lat = _norm_latin_simple(prev_word)
     if not n_lat and next_word and not re.search(r"[\u0600-\u06FF]", next_word):
         n_lat = _norm_latin_simple(next_word)
+    # Cross-script bridge: fall back to clean disambiguated `kelime_frekans.norm_kelime` when Latin neighbors absent
+    if has_kf:
+        def _kf_norm_latin(tok_clean: Optional[str]) -> Optional[str]:
+            if not tok_clean:
+                return None
+            r = c.execute(
+                "SELECT norm_kelime FROM kelime_frekans WHERE osmanlica_yazilis = ? LIMIT 1",
+                (tok_clean,),
+            ).fetchone()
+            return _norm_latin_simple(r[0]) if (r and r[0]) else None
+        if not p_lat and prev_clean:
+            p_lat = _kf_norm_latin(prev_clean)
+        if not p2_lat and prev2_clean:
+            p2_lat = _kf_norm_latin(prev2_clean)
+        if not n_lat and next_clean:
+            n_lat = _kf_norm_latin(next_clean)
+        if not n2_lat and next2_clean:
+            n2_lat = _kf_norm_latin(next2_clean)
 
     st = (script_type or "genel").strip().lower()
     if st not in SCRIPT_CONFUSION_COSTS:
@@ -519,7 +604,11 @@ def score_candidates_v252(
 
         cand_arap = (item.get("kelime_arap") or "").strip()
         cand_norm = norm_arap_token(cand_arap)
-        cand_rasm = (item.get("rasm_iskelet") or "").strip() or (to_rasm_fast(cand_norm) if cand_norm else "")
+        raw_cand_rasm = (item.get("rasm_iskelet") or "").strip()
+        if raw_cand_rasm and raw_cand_rasm.isascii():
+            cand_rasm = raw_cand_rasm
+        else:
+            cand_rasm = to_rasm_ascii(cand_norm) if cand_norm else ""
         cand_lat = _norm_latin_simple(item.get("kelime_latin") or item.get("kelime") or "")
 
         # 1. Hat türüne özel ağırlıklı paleografik mesafe (<= 15.0)
@@ -549,13 +638,16 @@ def score_candidates_v252(
 
         # 3. Kelime frekansı puanı (<= 10.0)
         frekans_ham = 0
+        kf_norm_hit = 0
         if has_kf and cand_arap:
             row = c.execute(
-                "SELECT frekans FROM kelime_frekans WHERE osmanlica_yazilis = ? OR osmanlica_yazilis = ? LIMIT 1",
+                "SELECT frekans, norm_kelime FROM kelime_frekans WHERE osmanlica_yazilis = ? OR osmanlica_yazilis = ? LIMIT 1",
                 (cand_arap, cand_norm),
             ).fetchone()
             if row and row[0]:
                 frekans_ham = int(row[0])
+                if row[1] and cand_lat and _norm_latin_simple(row[1]) == cand_lat:
+                    kf_norm_hit = 1
         frekans_puan = min(MAX_FREKANS_PUAN, round(2.2 * math.log1p(frekans_ham), 2))
 
         # 4. Dönemsel kelime frekansı (yüzyıl-normalize ppm, <= 4.0)
@@ -570,6 +662,7 @@ def score_candidates_v252(
 
         # 5. İndeksli Çoklu-Bağlam Puanı (<= 25.0 SERT ÜST TAVAN; LIKE '%...%' YOK!)
         ar_bg_puan = 0.0
+        ar_tg_puan = 0.0
         rasm_bg_puan = 0.0
         lat_bg_puan = 0.0
         lat_tg_puan = 0.0
@@ -610,6 +703,34 @@ def score_candidates_v252(
                     if rbg and rbg[0]:
                         rasm_bg_puan += min(6.0, 2.0 * math.log1p(int(rbg[0])))
                         ctx_matched = True
+
+        # Arap harfli trigram bağlamı (indeksli PRIMARY KEY sorguları, <= 8.0)
+        if has_kt and cand_norm:
+            if prev2_clean and prev_clean:
+                ktr = c.execute(
+                    "SELECT frekans FROM kelime_trigram WHERE w1_osm = ? AND w2_osm = ? AND w3_osm = ? LIMIT 1",
+                    (prev2_clean, prev_clean, cand_norm),
+                ).fetchone()
+                if ktr and ktr[0]:
+                    ar_tg_puan += min(6.0, 2.2 * math.log1p(int(ktr[0])))
+                    ctx_matched = True
+            if prev_clean and next_clean:
+                ktr = c.execute(
+                    "SELECT frekans FROM kelime_trigram WHERE w1_osm = ? AND w2_osm = ? AND w3_osm = ? LIMIT 1",
+                    (prev_clean, cand_norm, next_clean),
+                ).fetchone()
+                if ktr and ktr[0]:
+                    ar_tg_puan += min(6.0, 2.2 * math.log1p(int(ktr[0])))
+                    ctx_matched = True
+            if next_clean and next2_clean:
+                ktr = c.execute(
+                    "SELECT frekans FROM kelime_trigram WHERE w1_osm = ? AND w2_osm = ? AND w3_osm = ? LIMIT 1",
+                    (cand_norm, next_clean, next2_clean),
+                ).fetchone()
+                if ktr and ktr[0]:
+                    ar_tg_puan += min(6.0, 2.2 * math.log1p(int(ktr[0])))
+                    ctx_matched = True
+            ar_tg_puan = min(8.0, ar_tg_puan)
 
         # Latin bigram & trigram bağlamı (indeksli PRIMARY KEY sorguları)
         if has_lb and cand_lat:
@@ -688,7 +809,7 @@ def score_candidates_v252(
         doc_cache_puan = compute_doc_cache_bonus(cand_lat, cand_arap, belge_varliklari)
         baglam_puan = min(
             MAX_BAGLAM_PUAN,
-            round(ar_bg_puan + rasm_bg_puan + lat_bg_puan + lat_tg_puan + ib_fts_puan, 2),
+            round(ar_bg_puan + ar_tg_puan + rasm_bg_puan + lat_bg_puan + lat_tg_puan + ib_fts_puan, 2),
         )
         aux_total = round(
             paleo_puan + sozluk_puan + frekans_puan + donem_puan + baglam_puan + prior_puan + doc_cache_puan,
@@ -717,6 +838,7 @@ def score_candidates_v252(
             "belge_onbellek_puani": doc_cache_puan,
             "baglam_alt_bilesenler": {
                 "arapca_bigram": round(ar_bg_puan, 2),
+                "arapca_trigram": round(ar_tg_puan, 2),
                 "rasm_bigram": round(rasm_bg_puan, 2),
                 "latin_bigram": round(lat_bg_puan, 2),
                 "latin_trigram": round(lat_tg_puan, 2),
@@ -733,7 +855,14 @@ def score_candidates_v252(
         item["puanlayici_surumu"] = "v2.5.2"
         # NOT: `kesin_okuma_olarak_sunulabilir` kuralı v2.5.2'de KALDIRILMIŞTIR!
         item.pop("kesin_okuma_olarak_sunulabilir", None)
+        # 0-point deterministic tie-breaker (does NOT alter `skor` or cap invariants)
+        raw_kl = str(item.get("kelime_latin") or "").strip()
+        item["_tie_kf_norm"] = kf_norm_hit
+        item["_tie_not_allcaps"] = 0 if (raw_kl.isupper() and len(raw_kl) >= 3) else 1
         scored.append(item)
 
-    scored.sort(key=lambda x: (x["rasm_katmani"], x["skor"]), reverse=True)
+    scored.sort(key=lambda x: (x["rasm_katmani"], x["skor"], x["_tie_kf_norm"], x["_tie_not_allcaps"]), reverse=True)
+    for x in scored:
+        x.pop("_tie_kf_norm", None)
+        x.pop("_tie_not_allcaps", None)
     return scored

@@ -987,6 +987,50 @@ _EXTRA_BOA_FONLAR: Dict[str, Dict[str, str]] = {
 for _k, _v in _EXTRA_BOA_FONLAR.items():
     BOA_FONLAR.setdefault(_k, _v)
 
+_LM_V1_BOA_FONLAR: Dict[str, Dict[str, str]] = {
+    "TD": {"ad": "Tapu Tahrir Defterleri", "kurum": "Defterhâne-i Âmire", "donem": "15.-17. yy", "aciklama": "Osmanlı yerleşme, nüfus ve vergi tahrir defterleri (TT.d / TD atıfları)."},
+    "A.DVNS.MHM.d": {"ad": "Bâb-ı Âsafî Dîvân-ı Hümâyûn Sicilleri Mühimme Defterleri", "kurum": "Dîvân-ı Hümâyûn", "donem": "16.-20. yy", "aciklama": "Padişah ve Dîvân-ı Hümâyûn hükümlerinin kaydedildiği temel mühimme defterleri."},
+    "A.RSK": {"ad": "Bâb-ı Âsafî Ruûs Kalemi", "kurum": "Dîvân-ı Hümâyûn / Ruûs Kalemi", "donem": "16.-19. yy", "aciklama": "Tevcihat, atama, berat ve maaş ruûs kayıtları."},
+    "MHM.d": {"ad": "Mühimme Defterleri (Kısa Atıf)", "kurum": "Dîvân-ı Hümâyûn", "donem": "16.-20. yy", "aciklama": "Mühimme defterlerine yapılan kısa arşiv atfı (A.DVNS.MHM.d eşdeğeri)."},
+    "BŞK": {"ad": "Bâb-ı Âlî / Başkitâbet Tasnifi (Kısa Atıf)", "kurum": "Bâb-ı Âlî / Sadâret", "donem": "19.-20. yy", "aciklama": "Arşiv belgelerinde Başkitâbet veya ilgili kaleme yapılan kısa atıf."},
+    "A.DVNS.NMH.d": {"ad": "Dîvân-ı Hümâyûn Nâme-i Hümâyûn Defterleri", "kurum": "Dîvân-ı Hümâyûn", "donem": "17.-20. yy", "aciklama": "Yabancı hükümdar ve hanlara gönderilen nâme-i hümâyûnların suret defterleri."},
+    "MD": {"ad": "Mühimme Defteri (Yayın/Tahlil Kısa Atfı)", "kurum": "Dîvân-ı Hümâyûn", "donem": "16.-19. yy", "aciklama": "Devlet Arşivleri yayınlarında kullanılan standart Mühimme Defteri kısaltması."},
+    "MM": {"ad": "Mâliyeden Müdevver Defterler (Kısa Atıf)", "kurum": "Mâliye Nezâreti", "donem": "15.-19. yy", "aciklama": "MAD.d fonu için kullanılan yaygın kısaltma."},
+    "A.DVNS.KLB.d": {"ad": "Dîvân-ı Hümâyûn Kalebend Defterleri", "kurum": "Dîvân-ı Hümâyûn", "donem": "18.-19. yy", "aciklama": "Sürgün ve kalebendlik hükümlerinin kaydedildiği defterler."},
+    "HR.HMŞ.İŞO": {"ad": "Hâriciye Nezâreti Hukuk Müşâvirliği İstişâre Odası", "kurum": "Hâriciye Nezâreti", "donem": "19.-20. yy", "aciklama": "Uluslararası hukuk, antlaşmalar ve konsolosluk ihtilafları mütalaaları."},
+    "HR.SFR.3": {"ad": "Hâriciye Nezâreti Londra Sefâreti Belgeleri", "kurum": "Hâriciye Nezâreti", "donem": "19.-20. yy", "aciklama": "Londra Büyükelçiliği yazışma ve raporları."},
+    "A.DVNS.AHK": {"ad": "Dîvân-ı Hümâyûn Ahkâm Defterleri", "kurum": "Dîvân-ı Hümâyûn", "donem": "18.-19. yy", "aciklama": "Vilâyet bazlı şikâyet ve ahkâm kayıtları."},
+    "A.DVNS.DVE.d": {"ad": "Dîvân-ı Hümâyûn Düvel-i Ecnebiyye Defterleri", "kurum": "Dîvân-ı Hümâyûn", "donem": "16.-20. yy", "aciklama": "Yabancı devletlerle ahidnâme, ticaret ve diplomatik ilişki defterleri."},
+    "DH.EUM.MH": {"ad": "Dâhiliye Nezâreti Emniyet-i Umûmiyye Müdîriyeti Muhâsebe Kalemi", "kurum": "Dâhiliye Nezâreti", "donem": "1909-1922", "aciklama": "Emniyet-i Umûmiyye mali ve muhasebe evrakı."},
+    "A.DFE": {"ad": "Bâb-ı Âsafî Defterhâne-i Âmire", "kurum": "Defterhâne-i Âmire", "donem": "16.-19. yy", "aciklama": "Tımar, zeâmet ve has kayıtlarıyla ilgili defterhâne evrakı."},
+    "A.MTZ": {"ad": "Bâb-ı Âsafî Eyalât-ı Mümtâze Kalemi", "kurum": "Sadâret / Eyalât-ı Mümtâze", "donem": "19.-20. yy", "aciklama": "İmtiyazlı eyaletlere (Mısır, Bulgaristan, Kıbrıs vb.) dair evrak."},
+    "D.YNÇ.d": {"ad": "Bâb-ı Defterî Yeniçeri Kalemi Defterleri", "kurum": "Bâb-ı Defterî", "donem": "16.-19. yy", "aciklama": "Yeniçeri ulûfe, esâme ve yoklama defterleri."},
+    "AE.SSLM.III": {"ad": "Ali Emîrî Tasnifi — Sultan III. Selim", "kurum": "Dîvân-ı Hümâyûn / Bâb-ı Âlî", "donem": "1789-1807", "aciklama": "III. Selim dönemine ait Ali Emîrî belgeleri."},
+    "HH.d": {"ad": "Hatt-ı Hümâyûn Defterleri", "kurum": "Mâbeyn / Sadâret", "donem": "18.-19. yy", "aciklama": "Hatt-ı hümâyûn kayıt defterleri."},
+    "DH.EUM.KADL": {"ad": "Dâhiliye Emniyet-i Umûmiyye Kalem-i Adlî", "kurum": "Dâhiliye Nezâreti", "donem": "1909-1922", "aciklama": "Adlî zabıta ve tahkikat evrakı."},
+    "AE.SMMD.IV": {"ad": "Ali Emîrî Tasnifi — Sultan IV. Mehmed", "kurum": "Dîvân-ı Hümâyûn / Bâb-ı Âlî", "donem": "1648-1687", "aciklama": "IV. Mehmed dönemine ait Ali Emîrî belgeleri."},
+    "A.DVN.DVE.d": {"ad": "Dîvân-ı Hümâyûn Düvel-i Ecnebiyye Defterleri (A.DVN)", "kurum": "Dîvân-ı Hümâyûn", "donem": "16.-19. yy", "aciklama": "Düvel-i Ecnebiyye defter serisi."},
+    "Y.PRK.A": {"ad": "Yıldız Perakende — Sadâret Maruzatı", "kurum": "Yıldız Sarayı / Mâbeyn", "donem": "1876-1909", "aciklama": "Sadâret'ten Yıldız Sarayı'na sunulan perakende maruzat."},
+    "Y.PRK.EV": {"ad": "Yıldız Perakende — Evkâf Nezâreti Maruzatı", "kurum": "Yıldız Sarayı / Evkâf", "donem": "1876-1909", "aciklama": "Evkâf Nezâreti'nden Yıldız Sarayı'na sunulan maruzat."},
+    "DH.EUM.EMN": {"ad": "Dâhiliye Emniyet-i Umûmiyye Emniyet Şubesi", "kurum": "Dâhiliye Nezâreti", "donem": "1909-1922", "aciklama": "İç güvenlik, asayiş ve istihbarat yazışmaları."},
+    "DH.EUM.MEM": {"ad": "Dâhiliye Emniyet-i Umûmiyye Memûrîn Kalemi", "kurum": "Dâhiliye Nezâreti", "donem": "1909-1922", "aciklama": "Emniyet teşkilatı memur tayin ve sicil işleri."},
+    "Y.PRK.M": {"ad": "Yıldız Perakende — Müfettişlikler ve Komisyonlar", "kurum": "Yıldız Sarayı / Mâbeyn", "donem": "1876-1909", "aciklama": "Yıldız dönemi müfettiş ve komisyon raporları."},
+    "A.DVNS.ŞKT.d": {"ad": "Dîvân-ı Hümâyûn Şikâyet Defterleri", "kurum": "Dîvân-ı Hümâyûn", "donem": "17.-19. yy", "aciklama": "Tebaanın şikâyetleri ve verilen hükümlerin kaydedildiği defterler."},
+    "DH.EUM.ADL": {"ad": "Dâhiliye Emniyet-i Umûmiyye Adlî İşler", "kurum": "Dâhiliye Nezâreti", "donem": "1909-1922", "aciklama": "Emniyet-i Umûmiyye adlî takip evrakı."},
+    "DH.EUM.LVZ": {"ad": "Dâhiliye Emniyet-i Umûmiyye Levâzım Kalemi", "kurum": "Dâhiliye Nezâreti", "donem": "1909-1922", "aciklama": "Polis teşkilatı teçhizat ve levâzım yazışmaları."},
+    "A.AMD.KRM": {"ad": "Bâb-ı Âsafî Âmedî Kalemi — Kırım", "kurum": "Sadâret / Âmedî Kalemi", "donem": "18.-19. yy", "aciklama": "Kırım ile ilgili Âmedî Kalemi yazışmaları."},
+    "Y.PRK.MŞ": {"ad": "Yıldız Perakende — Meşihat Dairesi Maruzatı", "kurum": "Yıldız Sarayı / Meşihat", "donem": "1876-1909", "aciklama": "Şeyhülislâmlık'tan Yıldız Sarayı'na sunulan maruzat."},
+    "D.BRZ.d": {"ad": "Bâb-ı Defterî Büyük Rûznâmçe Kalemi Defterleri", "kurum": "Bâb-ı Defterî", "donem": "16.-19. yy", "aciklama": "Hazine günlük gelir-gider rûznâmçe defterleri."},
+    "D.TŞF.d": {"ad": "Bâb-ı Defterî Teşrîfât Kalemi Defterleri", "kurum": "Bâb-ı Defterî", "donem": "17.-19. yy", "aciklama": "Devlet teşrifat ve protokol defterleri."},
+    "Y.PRK.TNF": {"ad": "Yıldız Perakende — Tenkîhat ve Islâhat", "kurum": "Yıldız Sarayı / Mâbeyn", "donem": "1876-1909", "aciklama": "Islahat ve teşkilat düzenleme raporları."},
+    "Y.PRK.GZT": {"ad": "Yıldız Perakende — Gazeteler ve Matbûât", "kurum": "Yıldız Sarayı / Mâbeyn", "donem": "1876-1909", "aciklama": "Basın takibi ve gazete kupür/raporları."},
+    "DH.İUM": {"ad": "Dâhiliye Nezâreti İdâre-i Umûmiyye", "kurum": "Dâhiliye Nezâreti", "donem": "1914-1922", "aciklama": "I. Dünya Savaşı ve Mütareke dönemi genel idare evrakı."},
+    "DH.SN.M": {"ad": "Dâhiliye Sicill-i Nüfûs Tahrîrât Müdîriyeti", "kurum": "Dâhiliye Nezâreti", "donem": "19.-20. yy", "aciklama": "Nüfus kayıt ve istatistik yazışmaları."},
+    "DH.EUM.SSM": {"ad": "Dâhiliye Emniyet-i Umûmiyye Seyrüsefer / Sicil", "kurum": "Dâhiliye Nezâreti", "donem": "1909-1922", "aciklama": "Emniyet-i Umûmiyye özel şube yazışmaları."},
+}
+for _k, _v in _LM_V1_BOA_FONLAR.items():
+    BOA_FONLAR.setdefault(_k, _v)
+
 ELKAB_RESMIYYE: List[Dict[str, str]] = [
     {"anahtar": "fehâmetlü", "sinif": "Mülkiye / Sadrazamlık", "unvan": "Fehâmetlü Devletlü (Sadrazam / Eski Sadrazamlar)"},
     {"anahtar": "devletlü", "sinif": "Mülkiye / Seyfiye (Üst)", "unvan": "Devletlü (Vezir, Müşîr, Nâzır ve Bâlâ/Ulyâ Rütbesi)"},
@@ -1023,17 +1067,20 @@ UNIT_DEFS = [
 ]
 
 
+_BOA_FOLD_MAP = str.maketrans("İiıŞşÇçĞğÖöÜü", "IIISSCCGGOOUU")
+
+
 def resolve_boa_fon(text_or_filename: str) -> List[Dict[str, str]]:
     if not text_or_filename:
         return []
-    upper = text_or_filename.upper()
-    # Türkçe karakter normalizasyonu için varyant ekle
-    norm = upper.replace("İ", "İ").replace("ŞD", "ŞD")
+    norm = text_or_filename.translate(_BOA_FOLD_MAP).upper()
     hits = []
     seen = set()
-    # Önce uzun noktalı fon kodlarını tara (A.MKT.MHM gibi)
+    # Önce uzun noktalı fon kodlarını tara (A.DVNS.MHM.d, A.MKT.MHM vb.)
     for code in sorted(BOA_FONLAR.keys(), key=len, reverse=True):
-        pat = r"(?<![A-ZÇĞİÖŞÜ])" + re.escape(code) + r"(?![A-ZÇĞİÖŞÜ])"
+        code_up = code.translate(_BOA_FOLD_MAP).upper()
+        left = r"(?<![A-Z0-9.])" if len(code_up) <= 2 else r"(?<![A-Z0-9])"
+        pat = left + re.escape(code_up) + r"(?![A-Z0-9])"
         if re.search(pat, norm):
             info = BOA_FONLAR[code]
             if info["ad"] not in seen:

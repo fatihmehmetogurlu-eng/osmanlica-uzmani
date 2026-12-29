@@ -1051,6 +1051,11 @@ def verify_transcription(
                 f"SELECT 1 FROM siyakat_tahrir_sozlugu WHERE latin_norm IN ({placeholders}) LIMIT 1",
                 stems,
             ).fetchone()
+        if not hit and "latin_unigram_frekans" in existing_tables:
+            hit = c.execute(
+                f"SELECT 1 FROM latin_unigram_frekans WHERE norm_kelime IN ({placeholders}) LIMIT 1",
+                stems,
+            ).fetchone()
 
         if hit:
             known += 1

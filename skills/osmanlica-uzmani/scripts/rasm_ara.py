@@ -27,7 +27,6 @@ import os
 import re
 import sqlite3
 
-
 def _load_osmanlica_core():
     import json as _json
     import os as _os
@@ -94,13 +93,14 @@ def _public_open_kb_readonly(db_path: str = None):
     return conn
 
 import sys
+import unicodedata
 
 DEFAULT_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "data", "osmanlica_public_kb.db")
 
 RASM_MAP = {
     "ا": "A", "آ": "A", "أ": "A", "إ": "A", "ء": "A", "ٱ": "A",
-    "ب": "B", "پ": "B", "ت": "B", "ث": "B", "ن": "B",
-    "ی": "B", "ي": "B", "ئ": "B", "ى": "B", "ے": "B",
+    "ب": "B", "پ": "B", "ت": "B", "ث": "B", "ن": "B", "ں": "B",
+    "ی": "B", "ي": "B", "ئ": "B", "ى": "B", "ے": "B", "ۍ": "B",
     "ج": "H", "چ": "H", "ح": "H", "خ": "H",
     "د": "D", "ذ": "D",
     "ر": "R", "ز": "R", "ژ": "R",
@@ -109,19 +109,19 @@ RASM_MAP = {
     "ط": "T", "ظ": "T",
     "ع": "G", "غ": "G",
     "ف": "F", "ق": "F",
-    "ك": "K", "ک": "K", "گ": "K", "ڭ": "K",
+    "ك": "K", "ک": "K", "گ": "K", "ڭ": "K", "ݣ": "K",
     "ل": "L",
     "م": "M",
     "و": "V", "ؤ": "V",
-    "ه": "E", "ة": "E", "ۀ": "E", "ھ": "E",
+    "ه": "E", "ة": "E", "ۀ": "E", "ھ": "E", "ە": "E", "ہ": "E", "ۂ": "E", "ۃ": "E",
     "?": "?", "؟": "?", "*": "*", ".": "?"
 }
 
 PALEO_TWIN_MAP = {
     "ا": "L", "آ": "L", "أ": "L", "إ": "L", "ء": "L", "ٱ": "L",
     "ل": "L", "ك": "L", "ک": "L", "گ": "L", "ڭ": "L",
-    "ب": "B", "پ": "B", "ت": "B", "ث": "B", "ن": "B",
-    "ی": "B", "ي": "B", "ئ": "B", "ى": "B", "ے": "B",
+    "ب": "B", "پ": "B", "ت": "B", "ث": "B", "ن": "B", "ں": "B",
+    "ی": "B", "ي": "B", "ئ": "B", "ى": "B", "ے": "B", "ۍ": "B",
     "ج": "H", "چ": "H", "ح": "H", "خ": "H",
     "د": "R", "ذ": "R", "ر": "R", "ز": "R", "ژ": "R", "و": "R", "ؤ": "R",
     "س": "S", "ش": "S",
@@ -175,7 +175,7 @@ OSMANLICA_EKLER = [
 def to_rasm(text: str, loose: bool = False) -> str:
     if not text:
         return ""
-    cleaned = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", text.strip())
+    cleaned = re.sub(r"[\u064B-\u065F\u0670\u0640\u200C\u200D\uFEFF\u200E\u200F\u202F]", "", text.strip())
     if loose:
         return to_paleo_twin(cleaned)
     return "".join(RASM_MAP.get(ch, "") for ch in cleaned)
@@ -184,7 +184,7 @@ def to_rasm(text: str, loose: bool = False) -> str:
 def to_paleo_twin(text: str) -> str:
     if not text:
         return ""
-    cleaned = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", text.strip())
+    cleaned = re.sub(r"[\u064B-\u065F\u0670\u0640\u200C\u200D\uFEFF\u200E\u200F\u202F]", "", text.strip())
     raw = "".join(PALEO_TWIN_MAP.get(ch, "") for ch in cleaned)
     return raw.replace("BBB", "S")
 
@@ -240,16 +240,17 @@ def build_bracket_rasm_glob(query_str: str) -> str:
 def normalize_tr(text: str) -> str:
     if not text:
         return ""
-    text = text.strip().replace("\u0331", "").replace("\u0323", "").replace("\u0307", "")
+    s = unicodedata.normalize("NFC", text.strip())
+    s = s.replace("İ", "i").replace("I", "ı").lower().replace("s̱", "s")
     tr_map = str.maketrans({
         "â": "a", "î": "i", "û": "u", "ê": "e", "ô": "o",
-        "Â": "a", "Î": "i", "Û": "u", "İ": "i", "I": "ı",
-        "‘": "", "’": "", "'": "", "ʻ": "", "ʼ": "", "`": "",
-        "ḥ": "h", "ḫ": "h", "ġ": "g", "ḳ": "k", "ṣ": "s",
-        "ḍ": "d", "ż": "z", "ṭ": "t", "ẓ": "z", "ẕ": "z",
-        "ñ": "n"
+        "ā": "a", "ī": "i", "ū": "u",
+        "‘": "", "’": "", "'": "", "ʻ": "", "ʼ": "", "`": "", "ʿ": "", "ʾ": "",
+        "ḥ": "h", "ḫ": "h", "ġ": "g", "ḳ": "k", "ṣ": "s", "ś": "s",
+        "ḍ": "d", "ż": "z", "ṭ": "t", "ẓ": "z", "ẕ": "z", "ñ": "n",
+        "\u0304": "", "\u0306": "", "\u0307": "", "\u0323": "", "\u0331": "", "\u0332": "",
     })
-    return text.translate(tr_map).lower().replace("\u0307", "")
+    return s.translate(tr_map).strip("-")
 
 
 def find_db() -> str:
@@ -487,10 +488,24 @@ def _apply_feedback_boosts(ranked, rasm_q="", script_type="genel", prev_latin=No
     for item in ranked:
         b = boosts.get((item.get("kelime_latin") or "").strip().lower(), 0.0)
         if b > 0:
+            cur_score = float(
+                item.get("skor")
+                if item.get("skor") is not None
+                else (item.get("baglam_puani") or item.get("puan") or 0.0)
+            )
             item["feedback_boost"] = b
-            item["baglam_puani"] = round(float(item.get("baglam_puani") or 0.0) + b, 3)
-            item["puan"] = round(float(item.get("puan") or item.get("baglam_puani") or 0.0), 3)
-    ranked.sort(key=lambda x: float(x.get("baglam_puani") or 0.0), reverse=True)
+            item["skor"] = round(cur_score + b, 3)
+    ranked.sort(
+        key=lambda x: (
+            int(x.get("rasm_katmani", 0) or 0),
+            float(
+                x.get("skor")
+                if x.get("skor") is not None
+                else (x.get("baglam_puani") or x.get("puan") or 0.0)
+            ),
+        ),
+        reverse=True,
+    )
     return ranked
 
 
@@ -498,7 +513,9 @@ def _score_candidates(
     conn,
     results,
     prev_word=None,
+    prev2_word=None,
     next_word=None,
+    next2_word=None,
     query_word=None,
     prev_latin=None,
     prev2_latin=None,
@@ -518,7 +535,9 @@ def _score_candidates(
         results,
         query_word=query_word,
         prev_word=prev_word,
+        prev2_word=prev2_word,
         next_word=next_word,
+        next2_word=next2_word,
         prev_latin=prev_latin,
         prev2_latin=prev2_latin,
         next_latin=next_latin,
@@ -546,7 +565,9 @@ def search_rasm(
     paleo_flexible: bool = False,
     limit: int = 20,
     prev_word: str = None,
+    prev2_word: str = None,
     next_word: str = None,
+    next2_word: str = None,
     script_type: str = "genel",
     century: int = None,
     prev_latin: str = None,
@@ -573,7 +594,39 @@ def search_rasm(
     results = []
     seen = set()
 
-    def _add_hit(kel_lat, kel_arap, iskelet, anlam, kaynak, tip, kategori, ek=None):
+    # Load Arabic/Persian noun-tagged spellings lazily only when verbal-only suffixes are checked
+    _VERBAL_ONLY_PREFIXES = ("وب ", "يوب ", "یوب ", "يور ", "یور ", "مق ", "مك ", "مک ")
+    _AR_NOUN_TAG_RE = re.compile(r"^\s*\((?:a|f)\.(?:i|s|c|ha|zf|e)\.\)", flags=re.IGNORECASE)
+    _noun_ar_cache = None
+
+    def _is_blocked_verbal_noun(kel_arap, anlam, ek, kok_adayi):
+        nonlocal _noun_ar_cache
+        if not ek or not str(ek).startswith(_VERBAL_ONLY_PREFIXES):
+            return False
+        if anlam and _AR_NOUN_TAG_RE.match(str(anlam)):
+            return True
+        norm_ka = _norm_arap_token(kel_arap or "")
+        norm_stem = _norm_arap_token(kok_adayi or "")
+        if norm_ka and norm_stem and norm_ka != norm_stem:
+            if _noun_ar_cache is None:
+                _noun_ar_cache = {
+                    _norm_arap_token(row[0])
+                    for row in c.execute(
+                        "SELECT DISTINCT osmanlica_yazilis FROM sozluk "
+                        "WHERE osmanlica_yazilis != '' AND ("
+                        "anlam LIKE '(a.i.)%' OR anlam LIKE '(f.i.)%' OR anlam LIKE '(a.s.)%' "
+                        "OR anlam LIKE '(f.s.)%' OR anlam LIKE '(a.ha.)%' OR anlam LIKE '(a.c.)%' "
+                        "OR anlam LIKE '(a.zf.)%' OR anlam LIKE '(a.e.)%' OR anlam LIKE '(f.e.)%')"
+                    ).fetchall()
+                    if row[0]
+                }
+            if norm_ka in _noun_ar_cache:
+                return True
+        return False
+
+    def _add_hit(kel_lat, kel_arap, iskelet, anlam, kaynak, tip, kategori, ek=None, kok_adayi=None):
+        if ek and _is_blocked_verbal_noun(kel_arap, anlam, ek, kok_adayi):
+            return
         key = (kel_lat or "", kel_arap or "")
         if key not in seen and len(results) < fetch_cap:
             seen.add(key)
@@ -615,7 +668,9 @@ def search_rasm(
             conn,
             results,
             prev_word=prev_word,
+            prev2_word=prev2_word,
             next_word=next_word,
+            next2_word=next2_word,
             query_word=query,
             prev_latin=prev_latin,
             prev2_latin=prev2_latin,
@@ -686,6 +741,7 @@ def search_rasm(
                         f"Harf Grubu Jokeri ({glob_q})" if not ek_bilgisi else f"Harf Grubu + Ek ({ek_bilgisi})",
                         "Özel Harf Grubu Eşleşmesi",
                         ek_bilgisi,
+                        kok_adayi=kok_adayi,
                     )
             continue
 
@@ -724,6 +780,7 @@ def search_rasm(
                     "Tam İskelet (Rasm) Eşleşmesi" if not ek_bilgisi else f"Kök + Ek Çözümlemesi ({ek_bilgisi})",
                     "Tam İskelet (Rasm)" if not ek_bilgisi else "Kök + Türkçe Ek",
                     ek_bilgisi,
+                    kok_adayi=kok_adayi,
                 )
 
     # 3. AŞAMA B: Diş (Dendâne) & Paleografik İkiz Çözücü
@@ -746,6 +803,7 @@ def search_rasm(
                             dend_aciklama if not ek_bilgisi else f"{dend_aciklama} + Ek ({ek_bilgisi})",
                             "Diş (Dendâne) & Paleografik İkiz",
                             ek_bilgisi,
+                            kok_adayi=kok_adayi,
                         )
 
             paleo_q = to_paleo_twin(kok_adayi)
@@ -784,6 +842,7 @@ def search_rasm(
                         f"Paleografik İkiz / Diş Eşleşmesi (د/ر/و, ا/ل/ك, س/3-diş -> {paleo_q})",
                         "Diş (Dendâne) & Paleografik İkiz",
                         ek_bilgisi,
+                        kok_adayi=kok_adayi,
                     )
 
     # 4. AŞAMA C: Terkip ve İbareler Tablosunda (osmanlica_ibareler) İndeksli Eşleşme (LIKE '%...%' YOK!)
@@ -826,7 +885,9 @@ def search_rasm(
         conn,
         results,
         prev_word=prev_word,
+        prev2_word=prev2_word,
         next_word=next_word,
+        next2_word=next2_word,
         query_word=query,
         prev_latin=prev_latin,
         prev2_latin=prev2_latin,
@@ -887,25 +948,28 @@ def solve_line_rasm(
     def _bi_bonus(w1: str, w2: str) -> float:
         if not has_lbi or not w1 or not w2:
             return 0.0
-        row = cur.execute("SELECT frekans FROM latin_bigram WHERE onceki=? AND sonraki=? LIMIT 1", (w1.lower(), w2.lower())).fetchone()
+        row = cur.execute("SELECT frekans FROM latin_bigram WHERE onceki=? AND sonraki=? LIMIT 1", (normalize_tr(w1), normalize_tr(w2))).fetchone()
         return min(10.0, 2.6 * math.log1p(float(row[0]))) if (row and row[0]) else 0.0
 
     def _tri_bonus(w1: str, w2: str, w3: str) -> float:
         if not has_ltri or not w1 or not w2 or not w3:
             return 0.0
-        row = cur.execute("SELECT frekans FROM latin_trigram WHERE w1=? AND w2=? AND w3=? LIMIT 1", (w1.lower(), w2.lower(), w3.lower())).fetchone()
+        row = cur.execute("SELECT frekans FROM latin_trigram WHERE w1=? AND w2=? AND w3=? LIMIT 1", (normalize_tr(w1), normalize_tr(w2), normalize_tr(w3))).fetchone()
         return min(12.0, 3.2 * math.log1p(float(row[0]))) if (row and row[0]) else 0.0
 
     token_cands = []
     for idx, tok in enumerate(tokens):
         p_ar = tokens[idx - 1] if idx > 0 else None
+        p2_ar = tokens[idx - 2] if idx > 1 else None
         n_ar = tokens[idx + 1] if idx + 1 < len(tokens) else None
+        n2_ar = tokens[idx + 2] if idx + 2 < len(tokens) else None
         tok_norm_ar, tok_rasm = _norm_arap_token(tok), to_rasm(tok)
-        res = search_rasm(tok, strip_suffix=True, paleo_flexible=False, limit=per_token_k, prev_word=p_ar, next_word=n_ar, script_type=hat_turu, century=yuzyil, belge_turu=belge_turu, fon_kodu=fon_kodu, belge_varliklari=belge_varliklari)
+        fetch_k = max(per_token_k * 4, 48)
+        res = search_rasm(tok, strip_suffix=True, paleo_flexible=False, limit=fetch_k, prev_word=p_ar, prev2_word=p2_ar, next_word=n_ar, next2_word=n2_ar, script_type=hat_turu, century=yuzyil, belge_turu=belge_turu, fon_kodu=fon_kodu, belge_varliklari=belge_varliklari)
         cands = list(res.get("sonuclar") or [])
         has_exact_ar = any(_norm_arap_token(c.get("kelime_arap", "")) == tok_norm_ar for c in cands if tok_norm_ar)
         if len(cands) < 3 or not has_exact_ar:
-            res_flex = search_rasm(tok, strip_suffix=True, paleo_flexible=True, limit=per_token_k, prev_word=p_ar, next_word=n_ar, script_type=hat_turu, century=yuzyil, belge_turu=belge_turu, fon_kodu=fon_kodu, belge_varliklari=belge_varliklari)
+            res_flex = search_rasm(tok, strip_suffix=True, paleo_flexible=True, limit=fetch_k, prev_word=p_ar, prev2_word=p2_ar, next_word=n_ar, next2_word=n2_ar, script_type=hat_turu, century=yuzyil, belge_turu=belge_turu, fon_kodu=fon_kodu, belge_varliklari=belge_varliklari)
             seen_pairs = {(c.get("kelime_latin", ""), c.get("kelime_arap", "")) for c in cands}
             for fc in res_flex.get("sonuclar") or []:
                 pk = (fc.get("kelime_latin", ""), fc.get("kelime_arap", ""))
@@ -913,21 +977,27 @@ def solve_line_rasm(
                     seen_pairs.add(pk)
                     cands.append(fc)
         if not cands:
-            cands = [{"kelime_latin": tok, "kelime_arap": tok, "baglam_puani": -10.0, "anlam": "", "eslesme_tipi": "Aday Bulunamadı"}]
+            cands = [{"kelime_latin": tok, "kelime_arap": tok, "skor": -10.0, "baglam_puani": -10.0, "anlam": "", "eslesme_tipi": "Aday Bulunamadı"}]
         dedup = {}
         for item in cands:
             kl, ka = (item.get("kelime_latin") or "").strip(), item.get("kelime_arap") or ""
             kn = normalize_tr(kl)
-            sc = float(item.get("baglam_puani") or item.get("puan") or 0.0)
+            sc = float(
+                item.get("skor")
+                if item.get("skor") is not None
+                else (item.get("baglam_puani") or item.get("puan") or 0.0)
+            )
             if tok_norm_ar and _norm_arap_token(ka) == tok_norm_ar:
                 sc += 15.0
             elif tok_rasm and to_rasm(ka) == tok_rasm:
                 sc += 6.0
-            if kn and (kn not in dedup or sc > dedup[kn]["_em"]):
+            is_lower_pref = 0 if (kl.isupper() and len(kl) >= 3) else 1
+            if kn and (kn not in dedup or (sc, is_lower_pref) > (dedup[kn]["_em"], dedup[kn]["_lp"])):
                 d = dict(item)
                 d["_em"] = sc
+                d["_lp"] = is_lower_pref
                 dedup[kn] = d
-        token_cands.append(sorted(dedup.values(), key=lambda x: x["_em"], reverse=True)[:per_token_k])
+        token_cands.append(sorted(dedup.values(), key=lambda x: (x["_em"], x["_lp"]), reverse=True)[:per_token_k])
 
     beams = [(0.0, [])]
     for cands in token_cands:
@@ -939,12 +1009,34 @@ def solve_line_rasm(
                 w_cur = normalize_tr(cand["kelime_latin"])
                 em = float(cand["_em"])
                 tr = _bi_bonus(w_prev, w_cur) + _tri_bonus(w_prev2, w_prev, w_cur)
-                next_beams.append((score + em + tr, path + [{"kelime_latin": cand["kelime_latin"], "kelime_arap": cand.get("kelime_arap", ""), "em_skor": round(em, 2), "gecis_skor": round(tr, 2)}]))
+                next_beams.append((
+                    score + em + tr,
+                    path + [{
+                        "kelime_latin": cand["kelime_latin"],
+                        "kelime_arap": cand.get("kelime_arap", ""),
+                        "em_skor": round(em, 2),
+                        "gecis_skor": round(tr, 2),
+                        "ek_bilgisi": cand.get("ek_bilgisi"),
+                        "eslesme_tipi": cand.get("eslesme_tipi"),
+                        "metinsel_aday_durumu": cand.get("metinsel_aday_durumu"),
+                        "rasm_katmani": cand.get("rasm_katmani"),
+                        "paleografik_mesafe": cand.get("paleografik_mesafe"),
+                    }],
+                ))
         next_beams.sort(key=lambda x: x[0], reverse=True)
         beams = next_beams[: max(1, int(beam_width))]
 
     conn.close()
     best_score, best_path = beams[0]
+    def _fmt_display(item_p):
+        kl_base = item_p["kelime_latin"]
+        ek = item_p.get("ek_bilgisi")
+        if ek and " ->" in str(ek):
+            ek_suf = str(ek).split(" ->", 1)[0].strip()
+            if ek_suf:
+                return f"{kl_base}[+{ek_suf}]"
+        return kl_base
+
     kelimeler = []
     for i, tok in enumerate(tokens):
         chosen, cands = best_path[i], token_cands[i]
@@ -952,17 +1044,24 @@ def solve_line_rasm(
         alts = [c for c in cands if normalize_tr(c["kelime_latin"]) != chosen_norm][:3]
         second_em = float(alts[0]["_em"]) if alts else (chosen["em_skor"] - 10.0)
         margin = round(chosen["em_skor"] + chosen["gecis_skor"] - second_em, 2)
+        aday_durumu = chosen.get("metinsel_aday_durumu") or ""
+        tier = chosen.get("rasm_katmani")
+        weak_tier = (tier is not None and int(tier) <= 2) or (aday_durumu in ("Zayıf aday", "Görsel doğrulama gerekli", "Okunamadı"))
+        is_low_conf = bool(margin < low_conf_margin or chosen["em_skor"] < 0 or weak_tier)
+        disp_lat = _fmt_display(chosen)
         kelimeler.append({
-            "sira": i + 1, "girdi_arap": tok, "secilen_latin": chosen["kelime_latin"], "secilen_arap": chosen["kelime_arap"],
+            "sira": i + 1, "girdi_arap": tok, "secilen_latin": disp_lat, "kok_latin": chosen["kelime_latin"],
+            "secilen_arap": chosen["kelime_arap"], "ek_bilgisi": chosen.get("ek_bilgisi"),
+            "metinsel_aday_durumu": aday_durumu or None, "rasm_katmani": tier,
             "skor": round(chosen["em_skor"] + chosen["gecis_skor"], 2), "emisyon_skoru": chosen["em_skor"], "gecis_skoru": chosen["gecis_skor"],
-            "marj": margin, "dusuk_guven": bool(margin < low_conf_margin or chosen["em_skor"] < 0),
+            "marj": margin, "dusuk_guven": is_low_conf,
             "alternatifler": [a["kelime_latin"] for a in alts],
         })
     return {
         "en_iyi_satir": " ".join(k["secilen_latin"] for k in kelimeler), "toplam_skor": round(best_score, 2),
         "token_sayisi": len(tokens), "hat_turu": hat_turu, "belge_turu": belge_turu, "fon_kodu": fon_kodu,
         "kelimeler": kelimeler,
-        "top_yollar": [{"satir": " ".join(p["kelime_latin"] for p in path), "toplam_skor": round(sc, 2)} for sc, path in beams[:3]],
+        "top_yollar": [{"satir": " ".join(_fmt_display(p) for p in path), "toplam_skor": round(sc, 2)} for sc, path in beams[:3]],
         "dusuk_guven_sayisi": sum(1 for k in kelimeler if k["dusuk_guven"]),
     }
 
@@ -1002,7 +1101,9 @@ def main():
     parser.add_argument("--ek-coz", "-e", action="store_true", default=True, help="Türkçe ekleri (-de, -den, -lar, -le, -وب) soyarak kök ara")
     parser.add_argument("--paleografik-esnek", "-p", action="store_true", help="Rik'a/Divânî ikiz harfleri (د/ر/و, ا/ل/ك, ع/ف/ق) ve diş kaynaşmasını (س <-> 3 diş) çöz")
     parser.add_argument("--onceki", help="Bağlamsal Bigram sıralaması için önceki Osmanlıca kelime")
+    parser.add_argument("--onceki2", default=None, help="Bağlamsal Trigram sıralaması için iki önceki Osmanlıca kelime")
     parser.add_argument("--sonraki", help="Bağlamsal Bigram sıralaması için sonraki Osmanlıca kelime")
+    parser.add_argument("--sonraki2", default=None, help="Bağlamsal Trigram sıralaması için iki sonraki Osmanlıca kelime")
     parser.add_argument("--hat", default="genel", choices=["genel", "rika", "divani", "talik", "nesih", "siyakat", "matbu"], help="Hat türüne duyarlı paleografik karışıklık matrisi")
     parser.add_argument("--yuzyil", type=int, default=None, help="Dönemsel frekans desteği için yüzyıl (ör. 16, 18, 19)")
     parser.add_argument("--belge-turu", default=None, help="Diplomatik belge türü önseli (ör. arzuhal, ferman, berat, huccet, defter)")
@@ -1019,7 +1120,9 @@ def main():
         paleo_flexible=args.paleografik_esnek,
         limit=args.limit,
         prev_word=args.onceki,
+        prev2_word=args.onceki2,
         next_word=args.sonraki,
+        next2_word=args.sonraki2,
         script_type=args.hat,
         century=args.yuzyil,
         belge_turu=args.belge_turu,
