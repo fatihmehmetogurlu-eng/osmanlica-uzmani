@@ -1469,7 +1469,7 @@ def main() -> int:
                 stream.reconfigure(encoding="utf-8", errors="replace")
             except Exception:
                 pass
-    parser = argparse.ArgumentParser(description=f"Osmanlıca Uzmanı tek komutlu kurulum, güncelleme ve kaldırma (v{get_package_version()})")
+    parser = argparse.ArgumentParser(description=f"Osmanlıca Uzmanı tek komutlu kurulum, güncelleme ve kaldırma (v{_read_version()})")
     parser.add_argument("--client", choices=("antigravity", "codex", "claude", "all"), default="antigravity")
     parser.add_argument("--update", action="store_true", help="Mevcut kurulumu güncelle")
     parser.add_argument("--uninstall", action="store_true", help="Mevcut yönetilen kurulumu kaldır")
