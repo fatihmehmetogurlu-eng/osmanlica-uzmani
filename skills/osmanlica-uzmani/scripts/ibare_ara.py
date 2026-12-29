@@ -218,6 +218,34 @@ def search_ibare(query: str, kategori: str = "", limit: int = 20):
         except Exception:
             pass
 
+    # 4b. İzole İstatistiksel Arşiv İbareleri (latin_ibare_frekans) fallback
+    if len(results) < limit:
+        norm_like = re.sub(r"(\.\.\.+|\*+|\?+)", "%", normalize_tr(q)).strip()
+        if norm_like and "%" not in norm_like:
+            norm_like = f"%{norm_like}%"
+        try:
+            li_kat = "AND kategori LIKE ?" if kategori else ""
+            li_params = [norm_like or like_pattern, like_pattern] + ([f"%{kategori}%"] if kategori else []) + [limit - len(results)]
+            li_rows = c.execute(
+                f"""SELECT kategori, transkripsiyon, frekans, doc_freq, kaynak
+                    FROM latin_ibare_frekans
+                    WHERE (norm_ibare LIKE ? OR transkripsiyon LIKE ?) {li_kat}
+                    ORDER BY frekans DESC
+                    LIMIT ?""",
+                li_params,
+            ).fetchall()
+            for r in li_rows:
+                _add(
+                    r["kategori"] or "İstatistiksel Arşiv İbaresi",
+                    "",
+                    r["transkripsiyon"],
+                    f"Derlem frekansı: {r['frekans']} (belge: {r['doc_freq']})",
+                    r["kaynak"] or "latin_ibare_frekans",
+                    "İstatistiksel Arşiv İbaresi (İzole)",
+                )
+        except Exception:
+            pass
+
     # 5. Kitap ve Akademik Külliyat (4.130 Sayfa) içinde gerçek cümle bağlamı
     if clean_words and len(results) < limit:
         fts_q = " AND ".join(f'"{w}"*' for w in clean_words[:4])
