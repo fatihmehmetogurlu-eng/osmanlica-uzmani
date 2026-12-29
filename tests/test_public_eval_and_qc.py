@@ -221,3 +221,29 @@ def test_f9_parse_iiif_handles_null_required_statement():
     res = px.parse_iiif_manifest(manifest)
     assert res["iiif_version"] == "3"
     assert res["attribution"] == ""
+
+
+def test_f10_paleo_twin_maps_v324_unicode_variants():
+    ra = _load("ra_f10", SCRIPTS / "rasm_ara.py")
+    assert ra.to_rasm("سݣا", loose=True) == "SLL"
+    for ch in ("ە", "ہ", "ۂ", "ۃ"):
+        assert ra.to_rasm("مکتوب" + ch, loose=True) == "MLBRBE"
+
+
+def test_f11_score_candidates_uses_latin_prev2_next2_trigram():
+    import sqlite3
+
+    rs = _load("rs_f11", SCRIPTS / "rasm_scoring_v252.py")
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE latin_trigram (w1 TEXT, w2 TEXT, w3 TEXT, frekans INTEGER)")
+    con.execute("INSERT INTO latin_trigram VALUES ('devlet', 'i', 'aliyye', 50)")
+    con.execute("INSERT INTO latin_trigram VALUES ('aliyye', 'i', 'osmaniyye', 50)")
+    con.commit()
+    try:
+        cand = [{"kelime_latin": "aliyye", "kelime_arap": "عليه", "kategori": "Tam İskelet (Rasm)", "anlam": "yüce"}]
+        res_prev = rs.score_candidates_v252(con, cand, prev2_word="devlet", prev_word="i")
+        assert res_prev[0]["skor_kirilimi"]["baglam_alt_bilesenler"]["latin_trigram"] > 0.0
+        res_next = rs.score_candidates_v252(con, cand, next_word="i", next2_word="osmaniyye")
+        assert res_next[0]["skor_kirilimi"]["baglam_alt_bilesenler"]["latin_trigram"] > 0.0
+    finally:
+        con.close()

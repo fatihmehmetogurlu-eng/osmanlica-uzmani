@@ -564,8 +564,12 @@ def score_candidates_v252(
     n2_lat = _norm_latin_simple(next2_latin) if next2_latin else None
     if not p_lat and prev_word and not re.search(r"[\u0600-\u06FF]", prev_word):
         p_lat = _norm_latin_simple(prev_word)
+    if not p2_lat and prev2_word and not re.search(r"[\u0600-\u06FF]", prev2_word):
+        p2_lat = _norm_latin_simple(prev2_word)
     if not n_lat and next_word and not re.search(r"[\u0600-\u06FF]", next_word):
         n_lat = _norm_latin_simple(next_word)
+    if not n2_lat and next2_word and not re.search(r"[\u0600-\u06FF]", next2_word):
+        n2_lat = _norm_latin_simple(next2_word)
     # Cross-script bridge: fall back to clean disambiguated `kelime_frekans.norm_kelime` when Latin neighbors absent
     if has_kf:
         def _kf_norm_latin(tok_clean: Optional[str]) -> Optional[str]:
