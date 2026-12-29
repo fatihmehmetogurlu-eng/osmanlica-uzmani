@@ -1,12 +1,14 @@
 ---
 name: osmanlica-uzmani
 description: Osmanlı Türkçesi arşiv belgeleri (Rik'a, Divanî, Siyâkat, Ta'lîk, Nesih, Matbu) okuma, akademik transkripsiyon, diplomatika, siyâkat sayı çözümleme, ebced, Hicrî/Rûmî takvim dönüşümü ve tarihsel tutarlılık doğrulama becerisi.
-version: "3.1.1"
+version: "3.2.5"
 ---
 
-# Osmanlıca Uzmanı (v3.1.1) — Akademik Okuma ve Doğrulama Becerisi
+# Osmanlıca Uzmanı (v3.2.5) — Akademik Okuma ve Doğrulama Becerisi
 
-> **v3.1.1 Notu:** 17 MCP aracı (yeni `pagexml_iiif_islem` ile PAGE-XML 2013/2019, ALTO-XML v4 ve SSRF korumalı IIIF v2/v3), `212` ricâl/padişah kronolojisi (36 padişah), `159` BOA fon kodu, `75` morfoloji eki + Arapça kırık çoğullar, sürh (kırmızı mürekkep) ayrıştırma ve `--oto-yon`, `belge_varliklari` belge-içi varlık önbelleği (`<= 3.5`), `okumalar` N-yönlü çoklu model konsensüsü, Siyâkat *yekûn* sağlaması, diplomatik şablon denetimi, dönmeye dayanıklı radyal/polar mühür parmak izi ve isteğe bağlı `CHURRO-3B` / `Ota-Translit-Qwen3.5-4B` / `YOLO` kancaları desteklenir.
+> **v3.2.5 Notu:** `ibare_ara.py` içinde izole `latin_ibare_frekans` yedek araması (`5.450` kayıt); genişletilmiş açık bilgi bankasında `1.308` Osmanlı & yabancı prosopografi (`rical_kronoloji`, `bilgi_bankasi_ara(tablo="rical")`), `347` BOA fon kodu, `2.066` diplomatik kalıp, `3.034.276` Latin bigram, `2.024.804` Latin trigram; ayrıca TTK/DİA çeviriyazı aparat ve imlâ kurallarıyla güncellenmiş `transkripsiyon_ve_paleografya_kilavuzu.md` ve uyumlaştırılmış çıktı formatı.
+> **v3.2.0–v3.2.1 Notu:** 2 katmanlı Osmanlıca ek soyma + ünsüz yumuşaması geri kazanımı (`ğ→k`, `b→p`, `c→ç`, `d→t`) ve `belge_hazirla.py` `--oto-yon` kaba yönelim düzeltmesi.
+> **v3.1.1 Notu:** 17 MCP aracı (yeni `pagexml_iiif_islem` ile PAGE-XML 2013/2019, ALTO-XML v4 ve SSRF korumalı IIIF v2/v3), `75` morfoloji eki + Arapça kırık çoğullar, sürh (kırmızı mürekkep) ayrıştırma, `belge_varliklari` belge-içi varlık önbelleği (`<= 3.5`), `okumalar` N-yönlü çoklu model konsensüsü, Siyâkat *yekûn* sağlaması, diplomatik şablon denetimi, dönmeye dayanıklı radyal/polar mühür parmak izi ve isteğe bağlı `CHURRO-3B` / `Ota-Translit-Qwen3.5-4B` / `YOLO` kancaları desteklenir.
 > **v3.0.0 Notu:** `metin_dogrula` içinde isteğe bağlı `sinirsel_ner: true` (`ota-mdeberta-v3-base-ner`) ve `sinirsel_sirala: true` (`ota-roberta-base` / şer'iyye ve kadı sicillerinde `ota-roberta-base-kadisicilleri`) kullanılabilir. Görsel-kanıt önceliği ilkesi gereği sinirsel LM bonusu `MAX_NEURAL_LM_BONUS=6.0` ile sınırlıdır ve görselde olmayan yeni kelime uyduramaz.
 
 Bu beceri, kullanıcının mevcut yapay zekâ modelini (ek ücretli API gerektirmeden) yerel Osmanlıca bilgi bankası (`data/osmanlica_public_kb.db`), görüntü işleme, rasm iskeleti, morfoloji, diplomatika, siyâkat, ebced ve takvim araçlarıyla birleştirerek Osmanlıca belgeleri disiplinli ve denetlenebilir biçimde okumak için tasarlanmıştır.
@@ -76,6 +78,7 @@ Her belge okumasında aşağıdaki 11 adımı sırasıyla uygula:
   1. **Akademik Transkripsiyon** *(satır numaralı, özgün metne sadık)*
   2. **Günümüz Türkçesine Sadeleştirme** *(anlam aktarımı)*
   3. **Diplomatik ve Tarihsel Notlar** *(belge türü, tarih dönüşümü, yer/şahıs/fon/ölçü notları, varsa tarihsel tutarsızlık uyarıları ve alternatif okumalar)*
+- Kapsamlı arşiv raporu istendiğinde `references/transkripsiyon_ve_paleografya_kilavuzu.md` içindeki **Genişletilmiş 6 Bölümlü Akademik Rapor** alt başlıkları (Belge Künyesi, Fiziksel/Paleografik Durum, Tarih ve Takvim Tespiti, Lügatçe ve Şüpheli Okumalar Tablosu) 3. bölüm altında açılarak sunulabilir.
 - Modelin kendi öznel güven puanını asla "ölçülmüş doğruluk yüzdesi" gibi sunma.
 
 ---

@@ -1,44 +1,28 @@
----
-name: osmanlica-uzmani
-description: Osmanlı Türkçesi (Osmanlıca) okuma, yazma, imlâ, transkripsiyon (çeviriyazı), paleografya (Rika, Divânî, Siyâkat, Ta'lik, Matbu hatlar), diplomatik (Ferman, Berat, Buyruldu, Arzuhal, Telhis, İrâde, Mühimme, Şer'iyye Sicili, Hüccet, Fetva, Vakfiye, Kitâbe), lügat (Kâmûs-ı Türkî, Kâmûs-ı Osmânî, Osmanlıca Sözlük) ve Osmanlı yer adları uzmanı. Osmanlıca ile ilgili her türlü metin okuma, belge çözümleme, kelime/imlâ sorgulama veya eğitim talebinde devreye girer.
----
+# Osmanlı Türkçesi, Paleografya ve Diplomatik El Kitabı
 
-# Osmanlı Türkçesi, Paleografya ve Diplomatik Uzmanı (osmanlica-uzmani)
-
-Bu yetenek (skill); yüklenen temel Osmanlıca başvuru eserleri, lügatler, Cumhurbaşkanlığı Devlet Arşivleri yer adları veritabanı ve **Siyâkat Rehberi (@ZAFERSIK)** başta olmak üzere 320+ akademik/uygulamalı YouTube ders transkriptiyle eğitilmiş yerel bilgi bankasını (`osmanlica_public_kb.db`) kullanarak uzman düzeyde Osmanlı Türkçesi analizi yapar.
+Bu başvuru el kitabı; Osmanlıca imlâ (ortografi), Arapça/Farsça gramer kalıpları, paleografya (Rik‘a, Divânî, Siyâkat, Ta‘lîk, Nesih, Matbu), diplomatika (Ferman, Berat, Buyruldu, Arzuhal, Telhis, İrâde, Mühimme, Şer‘iyye Sicili, Hüccet, Fetva, Vakfiye, Kitâbe) ve arşiv belge türleri için hızlı okuma kurallarını içerir.
 
 ---
 
-## 1. Yerel Bilgi Bankası ve Sorgulama Aracı (Zorunlu İlk Adım)
+## 1. Yerel Bilgi Bankası ve Sorgulama Araçları (Zorunlu İlk Adım)
 
-Osmanlıca bir kelime, imlâ (Arap harfli yazılış), tarihi yer adı, diplomatik terim veya arşiv belgesi sorulduğunda **ezberden tahmin yürütmek yerine** mutlaka `${OSMANLICA_HOME}/osmanlica_sorgula.py` aracını çalıştırarak bilgi bankasını sorgula:
+Osmanlıca bir kelime, imlâ (Arap harfli yazılış), tarihî yer adı, diplomatik terim veya arşiv belgesi sorulduğunda **ezberden tahmin yürütmek yerine** yerel MCP araçlarını (`bilgi_bankasi_ara`, `rasm_ara`, `yer_adi_ara`, `ibare_ara`, `olcu_sikke_fon_ara`, `siyakat_coz`, `takvim_cevir`, `metin_dogrula`) veya CLI'da `${OSMANLICA_HOME}/osmanlica_sorgula.py` aracını çalıştırarak açık bilgi bankasını (`osmanlica_public_kb.db`) sorgula:
 
 ```bash
-# 1. Kelime anlamı ve Osmanlıca imlâsı (Latin veya Osmanlıca harflerle arama; 228.631 madde):
+# 1. Kelime anlamı ve Osmanlıca imlâsı (Latin veya Osmanlıca harflerle arama):
 python3 ${OSMANLICA_HOME}/osmanlica_sorgula.py -k "mübâşeret"
 python3 ${OSMANLICA_HOME}/osmanlica_sorgula.py -k "مباشرت"
 
-# 2. Tarihi Osmanlı Yer Adları (Devlet Arşivleri + Açık Yer Adları Dizini; 28.679 kayıt):
+# 2. Tarihî Osmanlı Yer Adları:
 python3 ${OSMANLICA_HOME}/osmanlica_sorgula.py -y "Turgudlu"
 python3 ${OSMANLICA_HOME}/osmanlica_sorgula.py -y "طورغودلى"
 
-# 3. Yüklenen Kitaplarda Arama (Osmanlı Diplomatika Kılavuzu Diplomatik, Siyâkat Rehberi Arşiv Okumaları, Osmanlıca Okuma Rehberi, Püsküllüoğlu):
+# 3. Ricâl ve Hükümdar Kronolojisi:
+python3 ${OSMANLICA_HOME}/osmanlica_sorgula.py -r "Petro" --devlet Rusya
+
+# 4. Diplomatik Kalıplar ve Siyâkat Araması:
 python3 ${OSMANLICA_HOME}/osmanlica_sorgula.py -b "buyruldu"
-
-# 4. Siyâkat Rehberi (@ZAFERSIK) YouTube Ders Transkriptlerinde Arama (321 ders):
-python3 ${OSMANLICA_HOME}/osmanlica_sorgula.py -v "siyakat"
-
-# 5. Şemseddin Sami Kâmûs-ı Türkî Orijinal Sayfa Aralığı Bulma:
-python3 ${OSMANLICA_HOME}/osmanlica_sorgula.py --kamus-harf "ک"
 ```
-
-### Çalışma Klasöründeki Temel Kaynak PDF'ler (`${OSMANLICA_HOME}/`)
-- `Mübahat_S_Kütükoğlu_Osmanlı_Belgelerinin_Dili_Diplomatik_Kubbealtı.pdf` (648 sayfa — Osmanlı diplomatikası ve paleografyasının birincil akademik referansı)
-- `Osmanlica_Arsiv_Okumalari.pdf` (103 sayfa — **Siyâkat Rehberi**'ın çözümlü arşiv belgeleri ve kelime hazinesi)
-- `[dil literatür] 060-Osmanlica-metinleri-okumaya-giris.pdf` (128 sayfa — Osmanlıca Okuma Rehberi imlâ, gramer, vezinler ve metin okuma ders kitabı)
-- `1620_Osmanlica-Turkce_Sozluk_Ali_Puskulluoghlu_1977_530.pdf` (530 sayfa — Ali Püsküllüoğlu sözlüğü)
-- `Şemseddin Sami - Kamus-i Türki.pdf` (793 çift sayfa) & `Kamus-i Türki.pdf` (1592 tek sayfa)
-- `KÂMÛS-I OSMÂNÎ  - Cilt 1.pdf` (916 sayfa) & `KÂMÛS-I OSMÂNÎ - Cilt 2.pdf` (1164 sayfa — Mehmed Salâhî)
 
 ---
 
@@ -185,15 +169,11 @@ Arşiv belgelerinin tarih rüknünde aylar çoğunlukla **tek veya iki harfli ru
 
 ## 5. Görsel Belge / Metin Okuma İş Akışı
 
-Kullanıcı bir Osmanlıca belge görseli (PNG/JPG/PDF) paylaştığında veya bir metni okumanı/yazmanı istediğinde şu adımları izle:
-1. Görseli `view_file` ile dikkatlice incele (PDF ise ilgili sayfayı PyMuPDF `fitz` ile yüksek çözünürlüklü `dpi=250` PNG olarak çıkartıp incele).
-2. Belgenin **türünü** (Arzuhal, Buyruldu, Ferman, Berat, İrade, Mühimme, Şer'iyye Sicili, Hüccet, Mektup, Kitabe, Matbu metin) ve **hattını** (Rika, Divânî, Siyâkat, Ta'lik, Nesih/Matbu) tespit et.
-3. Satır satır okurken tereddüt ettiğin her kelimeyi, tamlamayı veya yer adını `osmanlica_sorgula.py` ile bilgi bankasında (`-k`, `-y`, `-b`, `-v`) doğrula.
-4. Çıktıyı kullanıcıya şu yapıda sun:
-   - **Belge Künyesi (Tür, Hat, Tarih, Özeti)**
-   - **Satır Satır Orijinal İmlâ (istenirse) ve Tam Transkripsiyon (Çeviriyazı)**
-   - **Günümüz Türkçesine Sadeleştirilmiş Anlamı**
-   - **Belgede Geçen Önemli Kelime ve Terimler Sözlüğü**
+Kullanıcı bir Osmanlıca belge görseli (PNG/JPG/WEBP/PDF) paylaştığında veya bir metni okumanı/yazmanı istediğinde `SKILL.md` içindeki 11 aşamalı akışı izle:
+1. Görüntüyü `belge_hazirla` ve `satir_bol` MCP araçlarıyla ön-işleyip satır satır incele (şüpheli bölgelerde `bolge_yakinlastir` kullan).
+2. Belgenin **türünü** (Arzuhal, Buyruldu, Ferman, Berat, İrade, Mühimme, Şer'iyye Sicili, Hüccet, Mektup, Kitabe, Matbu metin) ve **hattını** (Rik‘a, Divânî, Siyâkat, Ta‘lîk, Nesih/Matbu) tespit et.
+3. Tereddüt ettiğin her kelimeyi, tamlamayı, tarihi veya yer adını MCP araçlarıyla (`rasm_ara`, `bilgi_bankasi_ara`, `yer_adi_ara`, `ibare_ara`, `takvim_cevir`, `metin_dogrula`) veya `osmanlica_sorgula.py` ile doğrula. Okunamayan yerleri `[okunamadı]`, şüpheli yerleri `kelime [alternatif: ...]` olarak işaretle.
+4. Çıktıyı varsayılan olarak **`SKILL.md` 3 ana bölüm** halinde sun (*1. Akademik Transkripsiyon*, *2. Günümüz Türkçesine Sadeleştirme*, *3. Diplomatik ve Tarihsel Notlar*). Kapsamlı rapor istendiğinde `transkripsiyon_ve_paleografya_kilavuzu.md` içindeki **Genişletilmiş 6 Bölümlü Akademik Rapor** alt başlıklarını 3. bölüm altında aç.
 
 ---
 

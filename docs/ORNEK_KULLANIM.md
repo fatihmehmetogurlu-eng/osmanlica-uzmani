@@ -1,4 +1,4 @@
-# Örnek Kullanım Senaryoları (v3.1.1)
+# Örnek Kullanım Senaryoları (v3.2.5)
 
 ## 1. Sohbette Belge Okutma (Antigravity / Codex / Claude Code)
 Belge görselini yükleyip şu istemlerden birini yazabilirsiniz:
@@ -8,7 +8,7 @@ Belge görselini yükleyip şu istemlerden birini yazabilirsiniz:
 - **Siyâkat Maliye Kaydı ve Yekûn Sağlaması:**
   > `Bu tahrir/maliye kaydındaki siyâkat rakamlarını siyakat_coz aracıyla doğrula ve kalem toplamlarını beyan edilen yekûn ile karşılaştır.`
 - **Tarih, Ricâl ve Diplomatik Yapı Kontrolü:**
-  > `Belgedeki Hicrî tarihi Milâdîye çevir, 36 padişah / 212 ricâl kronolojisi ile diplomatik şablon uyumluluğunu metin_dogrula ile denetle.`
+  > `Belgedeki Hicrî tarihi Milâdîye çevir, 36 padişah ve 1.300+ Osmanlı & yabancı ricâl kronolojisi ile diplomatik şablon uyumluluğunu metin_dogrula ile denetle.`
 
 ## 2. Kurulum Profilleri
 

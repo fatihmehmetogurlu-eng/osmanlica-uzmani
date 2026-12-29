@@ -1,4 +1,4 @@
-# ChatGPT ile Osmanlıca Uzmanı Kullanımı (v3.1.1)
+# ChatGPT ile Osmanlıca Uzmanı Kullanımı (v3.2.5)
 
 ChatGPT web ve masaüstü uygulamasında, yerel bilgisayarınızdaki dosya sisteminden tek komutla otomatik skill/MCP kurulumu **her hesap türünde desteklenmez**. Bu nedenle desteklenmeyen otomatik kurulum yöntemleri yerine, ChatGPT'de gerçekten çalışan iki yöntem aşağıda açıklanmıştır:
 

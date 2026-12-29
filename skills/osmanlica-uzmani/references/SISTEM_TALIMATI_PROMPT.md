@@ -28,10 +28,11 @@ Kullanıcı bir Osmanlıca belge, defter sayfası veya kitabe fotoğrafı yükle
   - *Mektûbî-i Sadr-ı Âlî* müsvedde formlarında sağdan sola sütunlar: `اوراق نومروسى` (*Evrâk Numrosu*), `مسودى اسمى` (*Müsevvidi İsmi*), `تسويدى تاريخى` (*Tesvîdi Târîhi*), Muhatap Daire (`... نظارتنه / ولايتنه`), `ملفوفى` (*Melfûfu*), `مقابله جى` (*Mukâbeleci*), `تبييضى تاريخى` (*Tebyîzi Târîhi*).
   - Müsveddelerde kapanış ibaresi çoğu kez `همم بهيه لرى` (*himem-i behiyyeleri [derkâr buyurulmak bâbında]*) veya `بابنده` şeklinde kısaltılır.
 
-## 4. ÇIKTI FORMATI
-Her belge çözümlemesini şu 5 başlık altında eksiksiz sun:
-1. **Belge Künyesi:** Arşiv fonu/numarası, belge türü, yazı türü (hat), Hicrî/Rûmî ve Milâdî tarih karşılığı, kısa konu özeti.
-2. **Üst Tablo / Kayıt Hâneleri (Varsa):** Sağdan sola tüm sütunların orijinal imlâsı ve transkripsiyonu.
-3. **Satır Satır Orijinal İmlâ ve Tam Transkripsiyon (Latinize Metin):** Kâtibin üstünü çizdiği veya kenara (derkenar) eklediği kısımları da köşeli parantezle belirterek satır satır hem Arap harfli Osmanlıca yazılışını hem de tam çeviriyazısını ver.
-4. **Günümüz Türkçesiyle Sadeleştirilmiş Anlamı:** Belgenin akıcı ve anlaşılır günümüz Türkçesi.
-5. **Önemli Diplomatik Terimler ve Kelimeler Sözlüğü:** Belgede geçen ıstılah ve tamlamaların açıklaması.
+## 4. ÇIKTI FORMATI VE AKADEMİK DÜRÜSTLÜK
+- Okunamayan kelimeyi asla uydurma; **`[okunamadı]`** olarak işaretle.
+- Şüpheli kelimeler için alternatif ver: **`kelime [alternatif: başka_okuma]`**.
+- Her belge çözümlemesini `SKILL.md` ile uyumlu olarak **3 ana bölüm** altında sun:
+  1. **Akademik Transkripsiyon:** Satır numaralı (`Satır 1:`, `Satır 2:` ...), özgün metne sadık çeviriyazı (varsa üst tablo/kayıt hânelerini ve derkenarları etiketleyerek; kâtibin üstünü çizdiği/eklediği kısımları `{...}` ve `<...>` aparatlarıyla belirterek).
+  2. **Günümüz Türkçesine Sadeleştirme:** Belgenin akıcı ve anlaşılır günümüz Türkçesi.
+  3. **Diplomatik ve Tarihsel Notlar:** Belge künyesi (arşiv fonu/numarası, belge türü, hat türü, Hicrî/Rûmî–Milâdî tarih karşılığı), varsa üst kayıt tablosu, önemli ıstılah/kelimeler sözlüğü, tarihsel tutarsızlık uyarıları ve alternatif okumaların paleografik gerekçesi.
+- Kapsamlı rapor istendiğinde 3. bölüm, `transkripsiyon_ve_paleografya_kilavuzu.md` içindeki **Genişletilmiş 6 Bölümlü Akademik Rapor** alt başlıklarıyla (Belge Künyesi, Fiziksel/Paleografik Durum, Tarih ve Takvim Tespiti, Lügatçe ve Şüpheli Okumalar Tablosu) detaylandırılır.
