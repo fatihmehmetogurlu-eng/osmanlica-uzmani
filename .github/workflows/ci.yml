@@ -133,6 +133,38 @@ jobs:
               assert un_res["removed_install_home"] is False
               assert home.is_dir()
               print("MULTI_CLIENT_CI_OK", un_res["remaining_clients"])
+              # Gemini CLI: real installation/smoke test on native Linux and Windows;
+              # preserve unrelated settings and other clients sharing the runtime.
+              gm_cfg = d / "settings.json"
+              gm_prior = {"general": {"defaultApprovalMode": "default"},
+                          "mcpServers": {"other": {"command": "other-server"}}}
+              gm_cfg.write_text(json.dumps(gm_prior), encoding="utf-8")
+              gm_skill = d / "skill_gm"
+              gm_cmd = [sys.executable, "kurulum.py", "--client", "gemini",
+                        "--install-home", str(home), "--skill-dir", str(gm_skill),
+                        "--mcp-config", str(gm_cfg)]
+              gm_run = subprocess.run(
+                  gm_cmd + ["--db-source", db_src, "--skip-pip"],
+                  check=True, capture_output=True, text=True, encoding="utf-8",
+              )
+              gm_res = json.loads(gm_run.stdout)
+              assert gm_res["status"] == "OK" and gm_res["smoke_test"]["ok"]
+              assert gm_res["smoke_test"]["tools_count"] == 17
+              gm_data = json.loads(gm_cfg.read_text(encoding="utf-8"))
+              gm_entry = gm_data["mcpServers"].pop("osmanlica-uzmani")
+              assert gm_entry["trust"] is False
+              assert gm_entry["env"]["OSMANLICA_PUBLIC_ONLY"] == "1"
+              assert gm_data == gm_prior
+              gm_un = subprocess.run(
+                  gm_cmd + ["--uninstall"], check=True, capture_output=True,
+                  text=True, encoding="utf-8",
+              )
+              gm_un_res = json.loads(gm_un.stdout)
+              assert gm_un_res["removed_install_home"] is False
+              assert set(gm_un_res["remaining_clients"]) == {"antigravity", "codex"}
+              assert json.loads(gm_cfg.read_text(encoding="utf-8")) == gm_prior
+              print("GEMINI_CLI_INSTALL_CI_OK")
+
           PY
 
   verify-macos:

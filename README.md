@@ -50,7 +50,7 @@ python3 kurulum.py --client antigravity --with-htr
 ```
 *(Modelleri ayrıca indirmeniz gerekmez; `--with-htr` ile `.venv_htr` kurulduktan sonra her model yalnızca ilgili araç ilk kez çağrıldığında Hugging Face üzerinden otomatik iner.)*
 
-### 2. Codex ve Claude Code ile Kurulum
+### 2. Codex, Claude Code ve Gemini CLI ile Kurulum
 ```bash
 # Codex (~/.codex/skills + ~/.codex/config.toml)
 python3 kurulum.py --client codex
@@ -58,11 +58,14 @@ python3 kurulum.py --client codex
 # Claude Code (~/.claude/skills + ~/.claude.json)
 python3 kurulum.py --client claude
 
+# Gemini CLI (~/.gemini/skills + ~/.gemini/settings.json) — macOS / Linux / Windows
+python3 kurulum.py --client gemini
+
 # Tüm desteklenen istemcilere birlikte kurulum
 python3 kurulum.py --client all
 
 # İsteğe bağlı .venv_htr (Azra HTR + Helsinki sinirsel LM, Python 3.10+) tüm istemcilerde çalışır:
-python3 kurulum.py --client codex --with-htr     # veya --client claude / antigravity / all
+python3 kurulum.py --client codex --with-htr     # veya --client claude / antigravity / gemini / all
 
 # Çevrimdışı yerel veritabanı dosyasıyla kurulum
 python3 kurulum.py --db-source /yol/osmanlica_public_kb.db.gz
@@ -81,6 +84,14 @@ Windows'ta `py -3 kurulum.py --client chatgpt` kullanın. Python 3.9+ gereklidir
 `chatgpt`, masaüstü uygulamasının Codex ile paylaştığı `~/.codex/config.toml` ve skill dizinini kullanır; ayrıca Codex CLI kurmak gerekmez. Kurulumdan sonra **Settings → MCP servers → Restart** ile sunucuyu yeniden başlatın ve yeni sohbet açın. Yerel erişim/MCP seçeneği olmayan bir sohbet bu kurulumu bilgisayarınızda çalıştıramaz.
 
 Ayrıntılı kurulum, doğrulama ve web sürümünün ayrı bağlantı gereksinimleri: [docs/KURULUM_CHATGPT.md](docs/KURULUM_CHATGPT.md).
+
+### 4. Gemini CLI ve Gemini masaüstü ile Kurulum
+- **macOS / Linux / Raspberry Pi:** `python3 kurulum.py --client gemini`
+- **Windows PowerShell:** `py -3 kurulum.py --client gemini`
+- **Gemini for Mac:** Standart kurulumdan sonra Görev modunda Özelleştir → Bağlayıcılar → Özel → Yerel MCP ile elle bağlantı. Gerçek `rasm_ara` çağrısı Mac üzerinde doğrulandı; tam dosya erişimi kullanıcı onayı olmadan açılmaz.
+- **Gemini for Windows:** Yerel MCP masaüstü desteği doğrulanmadı; Windows'ta Gemini CLI kullanın. Linux/Raspberry Pi için de CLI önerilir.
+
+CLI ve masaüstü bağlantıları ayrıdır. Ayrıntılı adımlar, doğrulama ve güvenlik notları: [Gemini kurulum kılavuzu](docs/KURULUM_GEMINI.md) · [English](docs/INSTALL_GEMINI.en.md).
 
 ---
 
