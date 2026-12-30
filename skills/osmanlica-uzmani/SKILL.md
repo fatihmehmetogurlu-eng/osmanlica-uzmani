@@ -1,10 +1,10 @@
 ---
 name: osmanlica-uzmani
 description: Osmanlı Türkçesi arşiv belgeleri (Rik'a, Divanî, Siyâkat, Ta'lîk, Nesih, Matbu) okuma, akademik transkripsiyon, diplomatika, siyâkat sayı çözümleme, ebced, Hicrî/Rûmî takvim dönüşümü ve tarihsel tutarlılık doğrulama becerisi.
-version: "3.2.5"
+version: "3.2.6"
 ---
 
-# Osmanlıca Uzmanı (v3.2.5) — Akademik Okuma ve Doğrulama Becerisi
+# Osmanlıca Uzmanı (v3.2.6) — Akademik Okuma ve Doğrulama Becerisi
 
 > **v3.2.5 Notu:** `ibare_ara.py` içinde izole `latin_ibare_frekans` yedek araması (`5.450` kayıt); genişletilmiş açık bilgi bankasında `1.308` Osmanlı & yabancı prosopografi (`rical_kronoloji`, `bilgi_bankasi_ara(tablo="rical")`), `347` BOA fon kodu, `2.066` diplomatik kalıp, `3.034.276` Latin bigram, `2.024.804` Latin trigram; ayrıca TTK/DİA çeviriyazı aparat ve imlâ kurallarıyla güncellenmiş `transkripsiyon_ve_paleografya_kilavuzu.md` ve uyumlaştırılmış çıktı formatı.
 > **v3.2.0–v3.2.1 Notu:** 2 katmanlı Osmanlıca ek soyma + ünsüz yumuşaması geri kazanımı (`ğ→k`, `b→p`, `c→ç`, `d→t`) ve `belge_hazirla.py` `--oto-yon` kaba yönelim düzeltmesi.

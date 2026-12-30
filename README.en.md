@@ -1,4 +1,4 @@
-# Osmanlıca Uzmanı (v3.2.5) — Ottoman Turkish Archival Reading Skill & Local MCP Suite
+# Osmanlıca Uzmanı (v3.2.6) — Ottoman Turkish Archival Reading Skill & Local MCP Suite
 
 **Osmanlıca Uzmanı** is an open-source skill and local Model Context Protocol (MCP) toolset that works with **your own AI model** (Antigravity, Codex, Claude Code, or other MCP-compatible clients) to read, transcribe, and historically verify Ottoman Turkish archival documents and printed texts.
 
@@ -14,30 +14,10 @@
 > **How Reading Accuracy Works (Important Note):**
 > This package provides image preprocessing (`belge_hazirla`), curved-line segmentation (`satir_bol`), 17 local MCP tools for rasm/lexicon/prosopography/diplomatic verification, and the reading workflow. **Raw character accuracy (CER/WER) depends primarily on the multimodal (vision) model chosen in your client (Gemini / Claude / GPT) or the optional local HTR model installed with `--with-htr` (`Azra-1-Mini-0.8b` / `CHURRO-3B`).** For best results, pair a strong vision model with the local file path and (optionally) `--with-htr`.
 
-> **What's new in v3.2.5:**
-> - **Isolated statistical phrase fallback (`ibare_ara.py`):** Added a safe `latin_ibare_frekans` (`5,450` entries) fallback query for archival phrases not present in the curated `osmanlica_ibareler` table (mirroring `latin_unigram_frekans` in `post_ocr_dogrula.py`).
-> - **Expanded open statistical & factual KB (`osmanlica_public_kb.db`):** **`3,034,276`** Latin bigrams (`+1,046,023`), **`2,024,804`** Latin trigrams (`+238,558`), **`407,268`** period-normalized word frequencies (`+33,426`), **`55,170`** isolated unigram frequencies (`+26,278`), **`5,450`** isolated phrase frequencies, **`1,308`** `rical_kronoloji`, **`44`** `elkab_resmiyye`, **`2,066`** `diplomatik_kaliplar`, **`46`** `siyakat_tahrir_sozlugu`, and **`36`** `olcu_sikke_birimleri`. All raw-text tables remain `0`, leak scan `leak_count=0`.
->
-> **What's new in v3.2.4:**
-> - **Expanded statistical open KB (`osmanlica_public_kb.db`):** **`1,988,253`** Latin bigrams, **`1,786,246`** Latin trigrams, **`373,842`** century-normalized word frequencies (consistent PPM across centuries 14–20), **`28,892`** isolated `latin_unigram_frekans` entries, **`150,067`** historical place names (`+1,214`), and **`347`** official BOA archive fund codes (`+39`). All raw-text tables remain `0`.
-> - **BOA fund, rasm & diacritic fixes:** Added `.d`/`.e` & Turkish/ASCII case folding, 2-char fund dot-boundary guard (avoids `.md` false matches), NFC/macron normalization, `kelime_trigram` support, and `latin_unigram_frekans` fallback across `olcu_sikke_fon.py`, `rasm_scoring_v252.py`, `rasm_ara.py`, and `post_ocr_dogrula.py`.
->
-> **Fixes in v3.2.3:**
-> - **Adaptive anti-loop guard (`htr_engine.py`):** Added a 2-stage guard for `Azra-1-Mini-0.8b` that detects repetition loops on dense *Dîvânî* / *Siyâkat* lines, automatically retries with `repetition_penalty=1.25` + `no_repeat_ngram_size=4`, and trims any remaining trailing loop (`loop_detected`, `loop_recovered`).
-> - **README clarity & ordering:** Moved the Antigravity best-results guide and *"How Reading Accuracy Works"* notice ahead of version release notes.
->
-> **Fixes in v3.2.2:**
-> - **Sanitized DB fallback & script parity:** Removed hardcoded local path from `osmanlica_mcp_server.py`, added `OSMANLICA_HOME` & `osmanlica_public_kb.db` auto-discovery (updated docstring to 17 tools), synced `satir_bol.py` (YOLO polygon masks), `htr_engine.py` (`_clean_churro_text`), `muhur_eslestir.py` (TÜYEK `dinov3_vit`), and `neural_lm.py` (`_detect_peft_adapter`), and removed a duplicate helper block in `rasm_ara.py`.
->
-> **Fixes in v3.2.1:**
-> - **Coarse orientation (`--oto-yon`) fix:** Updated `detect_coarse_orientation()` in `belge_hazirla.py` with margin cropping, smoothed clipped projection energy, and morphological run-orientation voting (false `90°` rotations on 50 real archival manuscripts dropped **`62% → 8%`**, **`0/18`** on *Rik'a*).
-> - **2-layer Ottoman suffix & consonant-softening stemmer:** Added chained suffix stripping and `ğ→k`, `b→p`, `c→ç`, `d→t` restoration in `post_ocr_dogrula.py` for higher real-world dictionary coverage and faster verification.
->
-> **What's new in v3.2.0:**
-> - **Comprehensive Ottoman & Foreign Prosopography (`rical_kronoloji` — 1,175 entries, Wikidata CC0 1.0 + factual chronology):** 530 Ottoman figures (all 36 Sultans enriched with Arabic-script names & birth/death dates), 424 foreign monarchs (Byzantium, Habsburg/Austria, Russia, France, England/UK, Venice, Papacy, Spain, Prussia/Germany, Sweden, Poland, Hungary, Iran, Mamluk), 164 foreign diplomats/statesmen (ambassadors to the Sublime Porte), and 57 vassal/provincial rulers — including Ottoman archival aliases (`Şarlken`, `Deli Petro`, `Demirbaş Şarl`, `I. Fransuva`, `Şah İsmâil`, `Stratford Canning`, `Napolyon Bonapart`).
-> - **Fast inverted-index & diacritic-folded matcher:** `_match_rical_in_text()` in `post_ocr_dogrula.py` (`< 50 ms`) with false-positive guards for generic single words (`kanuni`, `fatih`, `Ali`, `Mehmed`, `Sultan`).
-> - **308 official BOA archive fund codes & 2,054 diplomatic formulas** (purely factual).
-> - **New prosopography search:** `bilgi_bankasi_ara(tablo="rical")` (name/alias or Hijri/Gregorian year) and `osmanlica_sorgula.py -r "Petro" --devlet Rusya` / `-r "1536"`.
+> **Latest release summary (`v3.2.6` & `v3.2.5`):**
+> - **`v3.2.6`:** F7–F12 security & cross-platform fixes (SQLite `file:` URI escaping, PAGE-XML `DOCTYPE` and IIIF `requiredStatement` guards, `PALEO_TWIN_MAP` / Latin trigram fallback), CI caching (`macos-latest` timeout fix), pure MIT `LICENSE`, `CHANGELOG.md`, and `CITATION.cff` (reuses the unchanged `v3.2.5` open KB asset).
+> - **`v3.2.5`:** Isolated `latin_ibare_frekans` (`5,450`) fallback in `ibare_ara.py` and expanded open statistical/factual KB (`3,034,276` bigrams, `2,024,804` trigrams, `407,268` period freqs, `55,170` unigrams, `1,308` prosopography entries, `2,066` diplomatic formulas; zero raw-text leaks).
+> - For full release history, see [CHANGELOG.md](CHANGELOG.md).
 
 > **Important tip for long, faded, or dense documents:** Rather than only dragging the image into chat, sharing its **local file path** (e.g., `/Users/.../Desktop/document.webp`) is specifically recommended. This lets `belge_hazirla` and `satir_bol` run at full original resolution without chat-upload downscaling, applying Sauvola background cleanup, curved-line deskewing, and line-by-line zoomed crops for the highest reading accuracy. *(On macOS Finder, right-click the file, hold `Option (⌥)`, and choose **"Copy ... as Pathname"**.)*
 
@@ -93,6 +73,8 @@ python3 kurulum.py --uninstall
 
 ### Documentation
 - Turkish README: [README.md](README.md)
+- Changelog: [CHANGELOG.md](CHANGELOG.md)
+- Citation metadata: [CITATION.cff](CITATION.cff)
 - ChatGPT integration options: [docs/KURULUM_CHATGPT.md](docs/KURULUM_CHATGPT.md)
 - Usage examples: [docs/ORNEK_KULLANIM.md](docs/ORNEK_KULLANIM.md)
 - Open-data licenses & attributions: [LICENSE_NOTICES.md](LICENSE_NOTICES.md)

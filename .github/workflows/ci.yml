@@ -33,6 +33,37 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
+          cache: "pip"
+          cache-dependency-path: "requirements.txt"
+
+      - name: Cache public KB asset
+        uses: actions/cache@v4
+        with:
+          path: .ci_cache
+          key: osmanlica-kb-${{ hashFiles('db_release_manifest.json') }}
+
+      - name: Download public KB once (if not cached)
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, pathlib, shutil, urllib.request
+
+          cache_dir = pathlib.Path(".ci_cache")
+          cache_dir.mkdir(parents=True, exist_ok=True)
+          target = cache_dir / "osmanlica_public_kb.db.gz"
+          if target.is_file() and target.stat().st_size > 0:
+              print("KB_CACHE_HIT", target, target.stat().st_size)
+          else:
+              manifest = json.loads(pathlib.Path("db_release_manifest.json").read_text(encoding="utf-8"))
+              url = manifest["release_url"]
+              print("KB_CACHE_MISS downloading", url)
+              tmp = cache_dir / "osmanlica_public_kb.db.gz.tmp"
+              req = urllib.request.Request(url, headers={"User-Agent": "osmanlica-uzmani-ci/1.0"})
+              with urllib.request.urlopen(req, timeout=180) as resp, tmp.open("wb") as out:
+                  shutil.copyfileobj(resp, out, length=1024 * 1024)
+              tmp.replace(target)
+              print("KB_DOWNLOADED", target, target.stat().st_size)
+          PY
 
       - name: Install dependencies and pytest
         run: python -m pip install --upgrade pytest -r requirements.txt
@@ -52,6 +83,8 @@ jobs:
           python - <<'PY'
           import json, pathlib, subprocess, sys, tempfile, tomllib
 
+          db_src = str(pathlib.Path(".ci_cache/osmanlica_public_kb.db.gz").resolve())
+
           with tempfile.TemporaryDirectory(prefix="osmanlica_ci_") as tmp:
               d = pathlib.Path(tmp)
               home = d / "home"
@@ -59,7 +92,7 @@ jobs:
               # 1. Antigravity (JSON)
               ag_cfg = d / "mcp_config.json"
               subprocess.run(
-                  [sys.executable, "kurulum.py", "--client", "antigravity", "--install-home", str(home), "--skill-dir", str(d / "skill_ag"), "--mcp-config", str(ag_cfg), "--force"],
+                  [sys.executable, "kurulum.py", "--client", "antigravity", "--install-home", str(home), "--skill-dir", str(d / "skill_ag"), "--mcp-config", str(ag_cfg), "--db-source", db_src, "--force"],
                   check=True,
               )
               ag_data = json.loads(ag_cfg.read_text(encoding="utf-8"))
@@ -68,7 +101,7 @@ jobs:
               # 2. Codex (TOML with Windows backslash escaping)
               cx_cfg = d / "config.toml"
               subprocess.run(
-                  [sys.executable, "kurulum.py", "--client", "codex", "--install-home", str(home), "--skill-dir", str(d / "skill_cx"), "--mcp-config", str(cx_cfg), "--force"],
+                  [sys.executable, "kurulum.py", "--client", "codex", "--install-home", str(home), "--skill-dir", str(d / "skill_cx"), "--mcp-config", str(cx_cfg), "--db-source", db_src, "--skip-pip", "--force"],
                   check=True,
               )
               cx_data = tomllib.loads(cx_cfg.read_text(encoding="utf-8"))
@@ -77,7 +110,7 @@ jobs:
               # 3. Claude (JSON)
               cl_cfg = d / ".claude.json"
               subprocess.run(
-                  [sys.executable, "kurulum.py", "--client", "claude", "--install-home", str(home), "--skill-dir", str(d / "skill_cl"), "--mcp-config", str(cl_cfg), "--force"],
+                  [sys.executable, "kurulum.py", "--client", "claude", "--install-home", str(home), "--skill-dir", str(d / "skill_cl"), "--mcp-config", str(cl_cfg), "--db-source", db_src, "--skip-pip", "--force"],
                   check=True,
               )
               cl_data = json.loads(cl_cfg.read_text(encoding="utf-8"))

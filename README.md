@@ -1,4 +1,4 @@
-# Osmanlıca Uzmanı (v3.2.5)
+# Osmanlıca Uzmanı (v3.2.6)
 
 **Osmanlıca Uzmanı**, kendi yapay zekâ modelinizle (Antigravity, Codex, Claude Code veya MCP destekli diğer istemcilerle) Osmanlı Türkçesi arşiv belgelerini, matbu metinleri ve el yazmalarını yüksek disiplinle okumanızı, transkribe etmenizi ve tarihsel olarak doğrulamanızı sağlayan açık kaynaklı bir uzmanlık becerisi ve yerel araç setidir.
 
@@ -14,37 +14,10 @@
 > **Okuma Doğruluğu Nasıl Belirlenir? (Önemli Not):**
 > Bu paket görsel ön-işleme (`belge_hazirla`), eğri satır bölütleme (`satir_bol`), 17 yerel MCP aracıyla rasm/sözlük/prosopografi/diplomatik doğrulama ve okuma disiplinini sağlar. **Ham karakter okuma (CER/WER) ise öncelikle istemcinizde seçtiğiniz çok-kipli (vision) modele (Gemini / Claude / GPT) veya isteğe bağlı `--with-htr` ile kurulan yerel HTR modeline (`Azra-1-Mini-0.8b` / `CHURRO-3B`) bağlıdır.** En iyi sonuç için güçlü bir vision modelini yerel dosya yolu ve (isteğe bağlı) `--with-htr` ile birlikte kullanın.
 
-> **v3.2.5 yenilikleri:**
-> - **İzole istatistiksel ibare yedeği (`ibare_ara.py`):** Ana `osmanlica_ibareler` tablosunda bulunmayan resmî/arşiv kalıpları için `latin_ibare_frekans` (`5.450` kayıt) ikincil (fallback) sorgusu eklendi (`post_ocr_dogrula.py` içindeki `latin_unigram_frekans` ile paralel).
-> - **Genişletilmiş açık istatistiksel ve olgusal bilgi bankası (`osmanlica_public_kb.db`):** `latin_bigram` **`3.034.276`** (`+1.046.023`), `latin_trigram` **`2.024.804`** (`+238.558`), `donem_kelime_frekans` **`407.268`** (`+33.426`), izole `latin_unigram_frekans` **`55.170`** (`+26.278`), izole `latin_ibare_frekans` **`5.450`**, `rical_kronoloji` **`1.308`**, `elkab_resmiyye` **`44`**, `diplomatik_kaliplar` **`2.066`**, `siyakat_tahrir_sozlugu` **`46`**, `olcu_sikke_birimleri` **`36`**. Tüm ham-metin tabloları `0`, sızıntı taraması `leak_count=0`.
->
-> **v3.2.4 yenilikleri:**
-> - **Genişletilmiş açık istatistiksel bilgi bankası (`osmanlica_public_kb.db`):** `latin_bigram` **`1.988.253`**, `latin_trigram` **`1.786.246`**, yüzyıl-normalize `donem_kelime_frekans` **`373.842`** (14.–20. yy tutarlı PPM), izole `latin_unigram_frekans` **`28.892`**, `yer_adlari` **`150.067`** (`+1.214`) ve **`347`** resmî BOA fon kodu (`+39`). Ham metin tabloları `0` tutulmuştur.
-> - **BOA fon, rasm ve diyakritik düzeltmeleri:** `olcu_sikke_fon.py`, `rasm_scoring_v252.py`, `rasm_ara.py` ve `post_ocr_dogrula.py` içinde `.d`/`.e` & Türkçe/ASCII büyük-küçük harf katlama, 2 harfli fon kodlarında dosya uzantısı (`.md`) koruması, NFC/makron normalizasyonu, `kelime_trigram` köprüsü ve `latin_unigram_frekans` doğrulama yedeği eklendi.
->
-> **v3.2.3 düzeltmeleri:**
-> - **Uyarlanabilir tekrar döngüsü (anti-loop) koruması (`htr_engine.py`):** Yoğun *Dîvânî* ve *Siyâkat* satırlarında `Azra-1-Mini-0.8b`'nin tekrar döngüsüne girmesini yakalayıp otomatik olarak `repetition_penalty=1.25` + `no_repeat_ngram_size=4` ile yeniden deneyen ve gerekirse kuyruk tekrarı budayan 2 aşamalı koruma eklendi (`loop_detected`, `loop_recovered`).
-> - **README şeffaflığı ve sıralaması:** Antigravity en-iyi-sonuç rehberi ve *"Okuma Doğruluğu Nasıl Belirlenir?"* notu sürüm yeniliklerinin önüne taşındı.
->
-> **v3.2.2 düzeltmeleri:**
-> - **Güvenlik ve otomatik DB keşfi:** `osmanlica_mcp_server.py` içindeki sabit yerel yol temizlendi, `OSMANLICA_HOME` ve `osmanlica_public_kb.db` otomatik keşfi eklendi (docstring 17 araca güncellendi); `satir_bol.py` (YOLO poligon maske), `htr_engine.py` (`_clean_churro_text`), `muhur_eslestir.py` (TÜYEK `dinov3_vit`) ve `neural_lm.py` (`_detect_peft_adapter`) eşitlendi; `rasm_ara.py` çift tanımlı yardımcı blok temizlendi.
->
-> **v3.2.1 düzeltmeleri:**
-> - **Kaba yönelim (`--oto-yon`) düzeltmesi:** `belge_hazirla.py` içindeki `detect_coarse_orientation()` kenar/çerçeve çizgisi hassasiyeti düzeltildi (50 gerçek arşiv belgesinde yanlış `90°` dönüş oranı **`%62 → %8`**, *Rik'a*'da **`0/18`**).
-> - **2 katmanlı Osmanlıca ek soyma & ünsüz yumuşaması:** `post_ocr_dogrula.py` içinde zincirleme ek soyma ve `ğ→k`, `b→p`, `c→ç`, `d→t` kök geri kazanımı eklendi (gerçek arşiv metinlerinde daha yüksek sözlük kapsaması ve daha düşük gecikme).
->
-> **v3.2.0 yenilikleri:**
-> - **Kapsamlı Osmanlı & Yabancı Prosopografi (`rical_kronoloji` — 1.175 kayıt, Wikidata CC0 1.0 + olgusal kronoloji):** 530 Osmanlı devlet adamı (36 padişah Osmanlıca imlâ & doğum/ölüm bilgileriyle), 424 yabancı hükümdar (Bizans, Habsburg/Avusturya, Rusya, Fransa, İngiltere/Birleşik Krallık, Venedik, Papalık, İspanya, Prusya/Almanya, İsveç, Polonya, Macaristan, İran, Memlûk vb.), 164 yabancı diplomat/devlet adamı (Bâb-ı Âlî sefîrleri) ve 57 tâbi/eyalet yöneticisi. Osmanlıca arşiv lakap ve imlâlarıyla (`Şarlken`, `Deli Petro`, `Demirbaş Şarl`, `I. Fransuva`, `Şah İsmâil`, `Stratford Canning`, `Napolyon Bonapart`).
-> - **Hızlı ters-indeksli & diyakritik-katlamalı eşleyici:** `post_ocr_dogrula.py` içinde `_match_rical_in_text()` ile `< 50 ms` doğrulama ve genel kelimelerde (`kanuni`, `fatih`, `Büyük Elçi`, `Ali`, `Mehmed`, `Sultan`) yanlış pozitif koruması.
-> - **308 resmî BOA fon kodu & 2.054 diplomatik kalıp:** `boa_fon_kodlari` `159 → 308`, `diplomatik_kaliplar` `2.036 → 2.054` (tamamen olgusal).
-> - **Yeni arama desteği:** `bilgi_bankasi_ara(tablo="rical")` (isim/alias veya Hicrî/Milâdî yıl) ve CLI'da `python3 osmanlica_sorgula.py -r "Petro" --devlet Rusya` / `-r "1536"`.
->
-> **v3.1.1 yenilikleri:**
-> - **17 yerel MCP aracı:** Yeni **`pagexml_iiif_islem`** ile **PAGE-XML (2013/2019)**, **ALTO-XML v4** dışa/içe aktarım ve SSRF korumalı **IIIF v2/v3** manifest çözümleme.
-> - **Genişletilmiş olgusal bilgi bankası:** **212** ricâl/padişah kronolojisi (36 Osmanlı padişahının tamamı + sadrazam/şeyhülislâm/kaptan-ı deryâ/nâzır), **159** BOA fon kodu (`olcu_sikke_fon.py` çevrimdışı 160 fon), **75** morfoloji eki ve **Arapça kırık çoğullar** (*mükesser cem'*).
-> - **Yeni doğruluk ve görsel ön-işleme katmanları:** HSV+LAB **sürh (kırmızı mürekkep)** ayrıştırma, `--oto-yon` 0°/90° yönelim düzeltme, **belge-içi varlık önbelleği** (`belge_varliklari`, `<= 3.5`), **N-yönlü çoklu model konsensüsü** (`align_multi_readings`), **diplomatik yapı kontrolü** (10 belge türü), **Siyâkat *yekûn* sağlaması** ve dönmeye dayanıklı radyal/polar mühür parmak izi.
-> - **İsteğe bağlı yeni yerel AI kancaları & profiller:** `stanford-oval/churro-3B` (`churro` backend), `enesyila/Ota-Translit-Qwen3.5-4B` (`--task translit`), `enesyila/ottoman-seal-embeddings` / `dinov2`, YOLO satır bölütleme ve `kurulum.py --profile core|academic-nlp|local-htr`.
-> - **v3.0.0:** İsteğe bağlı Helsinki Üniversitesi sinirsel Osmanlıca dil modeli katmanı (`ota-roberta-base`, `ota-roberta-base-kadisicilleri`, `ota-mdeberta-v3-base-ner`) — `metin_dogrula` içinde `sinirsel_ner` ve `sinirsel_sirala` (`MAX_NEURAL_LM_BONUS=6.0`, ticari olmayan akademik kullanım).
+> **Son sürüm özeti (`v3.2.6` & `v3.2.5`):**
+> - **`v3.2.6`:** F7–F12 güvenlik/platform düzeltmeleri (SQLite `file:` URI kaçışı, PAGE-XML `DOCTYPE` ve IIIF `requiredStatement` koruması, `PALEO_TWIN_MAP` / Latin trigram fallback), CI önbellekleme (`macos-latest` timeout çözümü), saf MIT `LICENSE`, `CHANGELOG.md` ve `CITATION.cff` eklendi (`v3.2.5` açık bilgi bankası değişmeden kullanılır).
+> - **`v3.2.5`:** `ibare_ara.py` için izole `latin_ibare_frekans` (`5.450`) yedeği ve genişletilmiş istatistiksel/olgusal bilgi bankası (`3.034.276` bigram, `2.024.804` trigram, `407.268` dönem frekansı, `55.170` unigram, `1.308` ricâl, `2.066` diplomatik kalıp; sıfır ham-metin sızıntısı).
+> - Tüm sürüm geçmişi için bkz. [CHANGELOG.md](CHANGELOG.md).
 
 > **Ek ücretli API gerekmez:** Kendi yapay zekâ uygulamanızın mevcut modelini kullanır. Tüm sözlük, rasm, yer adı, siyâkat, ebced ve takvim doğrulamaları **bilgisayarınızda tamamen çevrimdışı** çalışır.
 
@@ -110,8 +83,8 @@ Osmanlıca Uzmanı ayrı bir yapay zekâ API anahtarı istemez. Kendi kullandı�
 - **382.818** açık sözlük ve açık derlemde tanıklanmış kelime kaydı (**110.251** benzersiz Arap harfli yazılış, **69.185** doğrulanmış Latin transkripsiyon, **40.181** doğrudan sözlük anlamı + **29.892** çekim formu)
 - **38.760** Osmanlıca ibare ve kalıp
 - **150.067** tarihî Osmanlı yer adı
-- **164.679** Osmanlıca bigram + **1.988.253** Latin bigram + **1.786.246** Latin trigram + **373.842** dönemsel kelime frekansı (`ppm`) + **28.892** izole Latin unigram frekansı *(doğrulanmış açık lisanslı derlemler ve açık yayınlardan türetilen ham metin içermeyen istatistiksel özetler)*
-- **2.054** diplomatik kalıp, **101** siyâkat işareti, **347** resmî BOA fon kodu, **1.175** Osmanlı & yabancı ricâl/hükümdar kronolojisi, **75** morfoloji ek kuralı ve ölçü/sikke tabloları
+- **164.679** Osmanlıca bigram + **3.034.276** Latin bigram + **2.024.804** Latin trigram + **407.268** dönemsel kelime frekansı (`ppm`) + **55.170** izole Latin unigram frekansı + **5.450** izole Latin ibare frekansı *(doğrulanmış açık lisanslı derlemler ve açık yayınlardan türetilen ham metin içermeyen istatistiksel özetler)*
+- **2.066** diplomatik kalıp, **101** siyâkat işareti, **347** resmî BOA fon kodu, **1.308** Osmanlı & yabancı ricâl/hükümdar kronolojisi, **75** morfoloji ek kuralı ve ölçü/sikke tabloları
 - Tüm görsel iyileştirme (`WEBP`, `JPG`, `PNG`, `PDF`, sürh/kırmızı mürekkep ayrıştırma, `--oto-yon`), satır bölme/sayfalama, PAGE-XML/ALTO-XML/IIIF, güvenli çalışma alanı kısıtlaması, hat türüne duyarlı `v2.5.2` rasm (`belge_varliklari` önbellekli), N-yönlü konsensüs, morfoloji/kırık çoğul, diplomatik şablon, tarihsel tutarlılık, siyâkat *yekûn* sağlaması, ebced ve takvim araçları
 
 *(Yalnızca geniş ansiklopedik sözlük açıklaması için sunulan isteğe bağlı `https://lugatim.com/s/<kelime>` bağlantısı tarayıcınızda internet gerektirir.)*
@@ -165,7 +138,9 @@ Gerçek bir Osmanlı arşiv belgesinin tıpkıbasımı ve sistemin ürettiği **
   - *Görüntü işleme paketleri:* `kurulum.py` varsayılan olarak Pillow, NumPy, OpenCV ve PyMuPDF bağımlılıklarını yalnızca izole `.venv` içine kurar; gerekirse `--skip-pip` ile atlanabilir.
   - *Kurulum yarıda kalırsa:* `kurulum.py` önceki geçerli kurulumu ve MCP yapılandırmasını otomatik olarak geri yükler (rollback).
 
-## Lisans ve Açık Veri Bildirimleri
+## Lisans, Atıf ve Açık Veri Bildirimleri
 
 - **Yazılım Kodu:** [LICENSE](LICENSE) (MIT Lisansı).
+- **Sürüm Notları:** [CHANGELOG.md](CHANGELOG.md).
+- **Akademik Atıf:** [CITATION.cff](CITATION.cff).
 - **Açık Bilgi Bankası (`osmanlica_public_kb.db.gz`):** Ayrı veri lisanslarına tabidir (CC BY-SA 4.0, Apache-2.0, MIT ve tarihî yer adları / HisTR için **CC BY-NC 4.0 — Ticari Olmayan Kullanım**). Ayrıntılar ve atıf bildirimleri için [LICENSE_NOTICES.md](LICENSE_NOTICES.md) dosyasına bakın.

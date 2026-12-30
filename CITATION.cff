@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+title: "Osmanlıca Uzmanı: Açık Kaynaklı Paleografya, Diplomatik ve Doğrulama Araç Seti"
+message: "Bu yazılımı veya doğrulama araçlarını akademik çalışmalarınızda kullanırsanız lütfen aşağıdaki şekilde atıf yapın."
+type: software
+authors:
+  - given-names: "Fatih Mehmet"
+    family-names: "Oğurlu"
+    alias: fatihmehmetogurlu-eng
+repository-code: "https://github.com/fatihmehmetogurlu-eng/osmanlica-uzmani"
+url: "https://github.com/fatihmehmetogurlu-eng/osmanlica-uzmani"
+license: MIT
+version: "3.2.6"
+date-released: "2026-12-30"
+keywords:
+  - ottoman-turkish
+  - paleography
+  - diplomatics
+  - siyakat
+  - ebced
+  - rasm
+  - historical-ocr
+  - mcp

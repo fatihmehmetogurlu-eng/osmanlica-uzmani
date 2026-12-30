@@ -1,5 +1,6 @@
 # Audit evidence & local scratch
 .temp_files/
+.ci_cache/
 
 # Python caches & virtual environments
 __pycache__/
