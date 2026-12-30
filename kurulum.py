@@ -7,7 +7,7 @@ Kaldırma Aracı (kurulum.py)
 Desteklenen ortamlar: macOS (ARM64/x86_64), Linux (x86_64/ARM64), Raspberry Pi OS, Windows.
 Desteklenen istemciler: Antigravity (--client antigravity), Codex (--client codex),
 ChatGPT masaüstü (--client chatgpt; Codex ile ortak yapılandırma),
-Claude Code (--client claude) veya hepsi (--client all).
+Claude Code (--client claude), Gemini CLI (--client gemini) veya hepsi (--client all).
 
 Güvenlik ve Bütünlük Garantileri:
 - Sistem Python'ına dokunmadan izole .venv oluşturur ve görüntü/PDF bağımlılıklarını
@@ -45,6 +45,7 @@ REPO_ROOT = Path(__file__).resolve().parent
 MCP_SERVER_NAME = "osmanlica-uzmani"
 MANAGED_MARKER_FILENAME = ".osmanlica_public_managed.json"
 MANAGED_BY_ID = "osmanlica-uzmani-public-installer"
+GEMINI_MANAGED_ENV = "OSMANLICA_GEMINI_MANAGED_BY"
 CODEX_BEGIN_MARKER = "# BEGIN OSMANLICA-UZMANI-PUBLIC-MANAGED"
 CODEX_END_MARKER = "# END OSMANLICA-UZMANI-PUBLIC-MANAGED"
 DEFAULT_RELEASE_URL_TEMPLATE = (
@@ -66,6 +67,8 @@ REQUIRED_MANIFEST_FILES = (
     "VERSION",
     "db_release_manifest.json",
     "docs/KURULUM_CHATGPT.md",
+    "docs/KURULUM_GEMINI.md",
+    "docs/INSTALL_GEMINI.en.md",
     "docs/ORNEK_KULLANIM.md",
     "ornekler/README.md",
     "ornekler/Y.A.RES.00083.00078.001.jpg",
@@ -179,6 +182,8 @@ def _default_skills_dir(client: str = "antigravity") -> Path:
         return Path.home() / ".codex" / "skills" / "osmanlica-uzmani"
     if client == "claude":
         return Path.home() / ".claude" / "skills" / "osmanlica-uzmani"
+    if client == "gemini":
+        return Path.home() / ".gemini" / "skills" / "osmanlica-uzmani"
     return Path.home() / ".gemini" / "config" / "skills" / "osmanlica-uzmani"
 
 
@@ -187,6 +192,8 @@ def _default_mcp_config(client: str = "antigravity") -> Path:
         return Path.home() / ".codex" / "config.toml"
     if client == "claude":
         return Path.home() / ".claude.json"
+    if client == "gemini":
+        return Path.home() / ".gemini" / "settings.json"
     return Path.home() / ".gemini" / "config" / "mcp_config.json"
 
 
@@ -386,7 +393,16 @@ def _guard_existing_private_installation(
     force: bool = False,
     pip_find_links: Optional[Path] = None,
 ) -> None:
-    """Mevcut özel/manuel kurulumların üzerine sessizce yazılmasını engeller (Antigravity, Codex, Claude)."""
+    """Mevcut özel/manuel kurulumların üzerine sessizce yazılmasını engeller."""
+    if client == "gemini":
+        data = _read_gemini_config(mcp_config_path)
+        servers = data.get("mcpServers", {})
+        if MCP_SERVER_NAME in servers and not _is_managed_gemini_entry(servers[MCP_SERVER_NAME], install_home):
+            if not force:
+                raise PermissionError(
+                    f"Mevcut manuel Gemini CLI MCP kaydı korunuyor ({mcp_config_path}); "
+                    "önce ayrı bir yedek alın veya farklı ayar dosyası seçin."
+                )
     if force:
         return
     if install_home.exists() and any(install_home.iterdir()) and not _is_managed_dir(install_home):
@@ -602,6 +618,107 @@ def _default_allowed_image_roots(install_home: Path) -> str:
     return os.pathsep.join(uniq)
 
 
+def _read_gemini_config(config_path: Path) -> Dict[str, Any]:
+    """Gemini CLI user settings: malformed/ambiguous settings are never overwritten."""
+    if config_path.is_symlink():
+        raise ValueError(f"Gemini CLI ayar dosyası sembolik bağlantı: {config_path}")
+    if not config_path.exists():
+        return {}
+    if not config_path.is_file():
+        raise ValueError(f"Gemini CLI ayar yolu dosya değil: {config_path}")
+
+    def unique_object(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+        obj: Dict[str, Any] = {}
+        for key, val in pairs:
+            if key in obj:
+                raise ValueError(f"Gemini CLI ayarlarında yinelenen JSON anahtarı: {key}")
+            obj[key] = val
+        return obj
+
+    def invalid_constant(value: str) -> Any:
+        raise ValueError(f"Gemini CLI ayarlarında geçersiz JSON değeri: {value}")
+
+    raw = config_path.read_text(encoding="utf-8-sig")
+    data = json.loads(raw, object_pairs_hook=unique_object, parse_constant=invalid_constant)
+    if not isinstance(data, dict) or (
+        "mcpServers" in data and not isinstance(data["mcpServers"], dict)
+    ):
+        raise ValueError(f"Gemini CLI ayar yapısı geçersiz: {config_path}")
+    return data
+
+
+def _is_managed_gemini_entry(entry: Any, install_home: Optional[Path] = None) -> bool:
+    if not isinstance(entry, dict) or not isinstance(entry.get("env"), dict):
+        return False
+    env = entry["env"]
+    if (
+        env.get(GEMINI_MANAGED_ENV) != MANAGED_BY_ID
+        or env.get("OSMANLICA_PROFILE") != "public_local"
+        or env.get("OSMANLICA_PUBLIC_ONLY") != "1"
+    ):
+        return False
+    if install_home is not None:
+        home = env.get("OSMANLICA_HOME")
+        if not isinstance(home, str) or not home:
+            return False
+        if Path(home).resolve() != install_home.resolve():
+            return False
+        args = entry.get("args")
+        if not isinstance(args, list) or not args or not isinstance(args[0], str):
+            return False
+        if Path(args[0]).resolve() != (install_home / "osmanlica_mcp_server.py").resolve():
+            return False
+    return True
+
+
+def _write_gemini_config(config_path: Path, data: Dict[str, Any]) -> None:
+    """Atomic replacement; keep the existing file mode."""
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix=".osmanlica-", suffix=".json", dir=config_path.parent)
+    temp_path = Path(temp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
+        if config_path.is_file():
+            shutil.copymode(config_path, temp_path)
+        os.replace(temp_path, config_path)
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+
+def _update_gemini_mcp_config(
+    config_path: Path, python_bin: Path, mcp_server_py: Path, install_home: Path,
+    force: bool = False,
+) -> None:
+    data = _read_gemini_config(config_path)
+    servers = data.setdefault("mcpServers", {})
+    existing = servers.get(MCP_SERVER_NAME)
+    managed = _is_managed_gemini_entry(existing, install_home)
+    if MCP_SERVER_NAME in servers and not managed and not force:
+        raise PermissionError(f"Mevcut manuel Gemini CLI MCP kaydı korunuyor: {config_path}")
+    entry = dict(existing) if managed else {}
+    # Remove stale alternative transports (which would override stdio).
+    entry.pop("url", None)
+    entry.pop("httpUrl", None)
+    entry["command"] = str(python_bin.absolute())
+    entry["args"] = [str(mcp_server_py.absolute())]
+    # Preserve existing user policy and additional environment values on managed updates.
+    entry.setdefault("trust", False)
+    env = dict(entry.get("env", {}))
+    env.update({
+        GEMINI_MANAGED_ENV: MANAGED_BY_ID,
+        "OSMANLICA_HOME": str(install_home.resolve()),
+        "OSMANLICA_PROFILE": "public_local",
+        "OSMANLICA_PUBLIC_ONLY": "1",
+        "PYTHONUTF8": "1",
+        "PYTHONIOENCODING": "utf-8",
+    })
+    env.setdefault("OSMANLICA_ALLOWED_IMAGE_ROOTS", _default_allowed_image_roots(install_home))
+    entry["env"] = env
+    servers[MCP_SERVER_NAME] = entry
+    _write_gemini_config(config_path, data)
+
+
 def _update_json_mcp_config(mcp_config_path: Path, python_bin: Path, mcp_server_py: Path, install_home: Path) -> None:
     mcp_config_path.parent.mkdir(parents=True, exist_ok=True)
     data: Dict[str, Any] = {}
@@ -706,7 +823,17 @@ def _update_codex_toml_config(
     toml_path.write_text(final_toml, encoding="utf-8")
 
 
-def _remove_from_mcp_config(mcp_config_path: Path, client: str = "antigravity") -> bool:
+def _remove_from_mcp_config(
+    mcp_config_path: Path, client: str = "antigravity", install_home: Optional[Path] = None
+) -> bool:
+    if client == "gemini":
+        data = _read_gemini_config(mcp_config_path)
+        servers = data.get("mcpServers", {})
+        if not _is_managed_gemini_entry(servers.get(MCP_SERVER_NAME), install_home):
+            return False
+        del servers[MCP_SERVER_NAME]
+        _write_gemini_config(mcp_config_path, data)
+        return True
     if not mcp_config_path.is_file():
         return False
     if client == "codex":
@@ -1376,6 +1503,10 @@ def install_or_update(
                 force=force,
                 pip_find_links=pip_find_links,
             )
+        elif client == "gemini":
+            _update_gemini_mcp_config(
+                mcp_config_path, py_bin, install_home / "osmanlica_mcp_server.py", install_home, force=force
+            )
         else:
             _update_json_mcp_config(mcp_config_path, py_bin, install_home / "osmanlica_mcp_server.py", install_home)
 
@@ -1418,6 +1549,25 @@ def install_or_update(
         shutil.rmtree(rollback_dir, ignore_errors=True)
 
 
+def _guard_gemini_uninstall(install_home: Path, skill_dir: Path, mcp_config_path: Path) -> None:
+    # Preflight before any deletion. Never remove an unmanaged sibling client or
+    # runtime when the Gemini CLI installation was not recorded.
+    data = _read_gemini_config(mcp_config_path)
+    servers = data.get("mcpServers", {})
+    if MCP_SERVER_NAME in servers and not _is_managed_gemini_entry(servers[MCP_SERVER_NAME], install_home):
+        raise PermissionError(f"Yönetilmeyen Gemini CLI MCP kaydı korunuyor: {mcp_config_path}")
+    marker = _read_managed_marker(install_home)
+    if install_home.exists():
+        if not marker:
+            raise PermissionError(f"Yönetilmeyen kurulum dizini silinmedi: {install_home}")
+        if "gemini" not in (marker.get("installed_clients") or {}):
+            raise PermissionError(f"Bu ortak çalışma ortamında yönetilen Gemini CLI kurulumu bulunamadı: {install_home}")
+    if skill_dir.exists():
+        skill_marker = _read_managed_marker(skill_dir) or {}
+        if skill_marker.get("client") != "gemini" or skill_marker.get("install_home") != str(install_home.resolve()):
+            raise PermissionError(f"Yönetilmeyen Gemini CLI skill dizini silinmedi: {skill_dir}")
+
+
 def uninstall(
     install_home: Path,
     skill_dir: Path,
@@ -1429,6 +1579,9 @@ def uninstall(
     removed_skill = False
     remaining_clients: List[str] = []
 
+    if client == "gemini":
+        _guard_gemini_uninstall(install_home, skill_dir, mcp_config_path)
+
     if skill_dir.exists():
         if _is_managed_dir(skill_dir) or force:
             shutil.rmtree(skill_dir)
@@ -1436,7 +1589,7 @@ def uninstall(
         else:
             raise PermissionError(f"Yönetilmeyen skill dizini silinmedi: {skill_dir}")
 
-    removed_mcp = _remove_from_mcp_config(mcp_config_path, client=client)
+    removed_mcp = _remove_from_mcp_config(mcp_config_path, client=client, install_home=install_home)
 
     if install_home.exists():
         marker = _read_managed_marker(install_home)
@@ -1445,7 +1598,7 @@ def uninstall(
         installed_clients = dict((marker or {}).get("installed_clients") or {})
         installed_clients.pop(client, None)
         remaining_clients = sorted(installed_clients.keys())
-        if remaining_clients and not force:
+        if remaining_clients and (not force or client == "gemini"):
             # Başka aktif yönetilen istemciler hâlâ ortak veritabanı ve .venv kullanıyor -> KORU!
             marker["installed_clients"] = installed_clients
             (install_home / MANAGED_MARKER_FILENAME).write_text(
@@ -1474,8 +1627,8 @@ def main() -> int:
             except Exception:
                 pass
     parser = argparse.ArgumentParser(description=f"Osmanlıca Uzmanı tek komutlu kurulum, güncelleme ve kaldırma (v{_read_version()})")
-    parser.add_argument("--client", choices=("antigravity", "codex", "chatgpt", "claude", "all"), default="antigravity",
-                        help="chatgpt: masaüstü ChatGPT için ortak Codex MCP/skill yapılandırması; web kurulumu değildir")
+    parser.add_argument("--client", choices=("antigravity", "codex", "chatgpt", "claude", "gemini", "all"), default="antigravity",
+                        help="chatgpt: masaüstü ChatGPT/Codex ortak yapılandırması; gemini: Gemini CLI (masaüstü uygulaması için elle bağlantı)")
     parser.add_argument("--update", action="store_true", help="Mevcut kurulumu güncelle")
     parser.add_argument("--uninstall", action="store_true", help="Mevcut yönetilen kurulumu kaldır")
     parser.add_argument("--install-home", type=Path, default=_default_install_home())
@@ -1532,7 +1685,23 @@ def main() -> int:
     # Desktop ChatGPT and Codex share one configuration and ownership marker.
     # Normalize before install/update/uninstall so aliases cannot orphan an installation.
     selected_client = "codex" if args.client == "chatgpt" else args.client
-    clients: List[str] = ["antigravity", "codex", "claude"] if selected_client == "all" else [selected_client]
+    clients: List[str] = ["antigravity", "codex", "claude", "gemini"] if selected_client == "all" else [selected_client]
+    if selected_client == "all":
+        if args.uninstall:
+            # Earlier versions did not manage Gemini CLI. Leave any independently
+            # configured Gemini skill or settings alone.
+            managed_clients = (_read_managed_marker(args.install_home) or {}).get("installed_clients") or {}
+            if "gemini" not in managed_clients:
+                clients.remove("gemini")
+            else:
+                _guard_gemini_uninstall(args.install_home, _default_skills_dir("gemini"), _default_mcp_config("gemini"))
+        else:
+            # Check all targets before modifying any existing installation.
+            for cl in clients:
+                _guard_existing_private_installation(
+                    args.install_home, _default_skills_dir(cl), _default_mcp_config(cl),
+                    client=cl, force=args.force, pip_find_links=args.pip_find_links,
+                )
     results = []
     for cl in clients:
         s_dir = args.skill_dir if (args.skill_dir and len(clients) == 1) else _default_skills_dir(cl)

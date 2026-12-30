@@ -12,3 +12,10 @@ Kullanıcı GitHub bağlantısını verip kurulum istediğinde önce `README.md`
 - Kurucu sonucunda `status=OK`, `smoke_test.ok=true` ve `tools_count=17` doğrulayın.
 - Son olarak sohbetin MCP bağlantısından `bilgi_bankasi_ara(sorgu="ferman", limit=1)` çağırın. Araç görünmüyorsa Settings → MCP servers → Restart ve yeni sohbet adımlarını bildirin; sohbetten doğrulamayı yapılmış saymayın.
 - Yerel MCP çalışması, web ChatGPT bağlantısı veya HTR okuma doğruluğu için kanıt değildir.
+
+
+## Gemini CLI ve Gemini masaüstü
+
+- Gemini CLI için `docs/KURULUM_GEMINI.md` yolunu izleyin: macOS/Linux/Raspberry Pi'de `python3 kurulum.py --client gemini`, Windows'ta `py -3 kurulum.py --client gemini`.
+- Gemini for Mac ayrı bir yerel MCP bağlayıcısıdır; CLI kurucusu masaüstü ayarlarını değiştirmez. Kullanıcı izni olmadan tam dosya erişimi açmayın.
+- Windows masaüstü ve web/mobil bağlantılarını yerel CLI kurulumu ile karıştırmayın. Gerçek araç çağrısı görülmeden başarılı bağlantı iddia etmeyin.

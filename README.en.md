@@ -52,10 +52,10 @@ A real Ottoman archival document facsimile and its **4-page full academic transc
 > **Instruction for Installing AI Agents (Antigravity / Codex / Claude Code):** If the user simply shares this repository URL and asks to *"install"* it without specifying whether they want `--with-htr`, ask the user one brief question before running `kurulum.py`: *"Alongside the lightweight core install, would you also like me to install the optional local HTR (`Azra-1-Mini-0.8b`) and Helsinki neural language models (`--with-htr`) for higher reading and verification accuracy on difficult manuscripts? (Requires Python 3.10+ and ~5.75 GB on macOS / ~7.5–9 GB with CUDA; models download lazily on first use; Helsinki models are `CC BY-NC 4.0` non-commercial academic use only.)"* Run with `--with-htr` if they say **yes**, or run the standard install if they say **no**.
 
 ```bash
-python3 kurulum.py --client antigravity   # or --client codex / --client claude / --client all
+python3 kurulum.py --client antigravity   # or --client codex / --client claude / --client gemini / --client all
 
-# Optional: also create isolated .venv_htr for Azra HTR + Helsinki neural LMs (Python 3.10+; works with antigravity, codex, claude, and all)
-python3 kurulum.py --client antigravity --with-htr   # or --client codex / claude / all --with-htr
+# Optional: also create isolated .venv_htr for Azra HTR + Helsinki neural LMs (Python 3.10+; works with antigravity, codex, claude, gemini, and all)
+python3 kurulum.py --client antigravity --with-htr   # or --client codex / claude / gemini / all --with-htr
 ```
 *(In Antigravity chat, you can also ask directly to install with `--with-htr` for local HTR and neural language models. No manual model download is needed: once `.venv_htr` is created, each model downloads automatically from Hugging Face on first use.)*
 
@@ -63,6 +63,15 @@ python3 kurulum.py --client antigravity --with-htr   # or --client codex / claud
 - Verifies database SHA-256 and SQLite integrity (`PRAGMA quick_check`).
 - Preserves all existing skills and MCP servers; automatically rolls back on failure.
 - Runs a post-install smoke test across all 17 MCP tools and verifies the v2.5.2 rasm scorer. Optional profiles (`--profile core|academic-nlp|local-htr`) isolate non-MIT ML dependencies in `.venv_htr` (`requirements-htr.txt`, Python >= 3.10).
+
+### Gemini CLI and Gemini desktop
+
+- **macOS / Linux / Raspberry Pi:** `python3 kurulum.py --client gemini`
+- **Windows PowerShell:** `py -3 kurulum.py --client gemini`
+- **Gemini for Mac:** In Task mode, connect the installed runtime manually via Customize → Connectors → Custom → Local MCP. A real `rasm_ara` tool call was verified on Mac; full file access is never enabled by the installer.
+- **Gemini for Windows:** Desktop Local MCP availability has not been verified. Use Gemini CLI on Windows and Linux/Raspberry Pi.
+
+CLI and desktop connectors are separate. Follow the [Gemini installation guide](docs/INSTALL_GEMINI.en.md) for setup, verification and security considerations ([Turkish](docs/KURULUM_GEMINI.md)).
 
 ### Update & Uninstall
 ```bash

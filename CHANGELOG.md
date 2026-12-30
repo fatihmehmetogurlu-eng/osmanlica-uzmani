@@ -2,6 +2,12 @@
 
 All notable changes to **Osmanlıca Uzmanı** are documented in this file.
 
+## Unreleased
+
+- Gemini CLI configuration and skill installation via `--client gemini` on macOS, Windows and Linux; separate from Antigravity settings.
+- Turkish and English Gemini setup guides including manually verified Gemini for Mac Local MCP connection and security limitations.
+- Existing settings and unrelated clients remain protected; no public KB or reading engine changes.
+
 ## v3.2.6 (2026-12-30)
 
 - **Security & cross-platform fixes (F7–F12):**
