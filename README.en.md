@@ -75,6 +75,6 @@ python3 kurulum.py --uninstall
 - Turkish README: [README.md](README.md)
 - Changelog: [CHANGELOG.md](CHANGELOG.md)
 - Citation metadata: [CITATION.cff](CITATION.cff)
-- ChatGPT integration options: [docs/KURULUM_CHATGPT.md](docs/KURULUM_CHATGPT.md)
+- ChatGPT desktop with local computer access and MCP support: download the repository, run `python3 kurulum.py --client chatgpt` (Windows: `py -3 kurulum.py --client chatgpt`), then restart the server under Settings → MCP servers and open a new chat. Python 3.9+ is required. This uses the shared Codex configuration; a separate Codex CLI installation is not required. ChatGPT web needs a separate remote connection. See [docs/KURULUM_CHATGPT.md](docs/KURULUM_CHATGPT.md).
 - Usage examples: [docs/ORNEK_KULLANIM.md](docs/ORNEK_KULLANIM.md)
 - Open-data licenses & attributions: [LICENSE_NOTICES.md](LICENSE_NOTICES.md)

@@ -247,3 +247,30 @@ def test_kurulum_has_no_host_pil_import() -> None:
     src = (ROOT / "kurulum.py").read_text(encoding="utf-8")
     assert "from PIL import Image as _PILImage" not in src
     assert not re.search(r"^\s*(?:from\s+PIL|import\s+PIL)\b", src, re.MULTILINE)
+
+
+def test_chatgpt_cli_uses_shared_codex_install_and_uninstall(monkeypatch, capsys):
+    """The desktop alias must reuse ownership, paths and removal semantics."""
+    calls = []
+
+    def install(**kwargs):
+        calls.append(kwargs)
+        return {"client": kwargs["client"], "status": "OK"}
+
+    def uninstall(home, skill, config, **kwargs):
+        calls.append({"install_home": home, "skill_dir": skill,
+                      "mcp_config_path": config, **kwargs})
+        return {"client": kwargs["client"], "status": "OK"}
+
+    monkeypatch.setattr(kurulum, "install_or_update", install)
+    monkeypatch.setattr(kurulum, "uninstall", uninstall)
+    for flag in (None, "--update", "--uninstall"):
+        argv = ["kurulum.py", "--client", "chatgpt"]
+        if flag:
+            argv.append(flag)
+        monkeypatch.setattr(sys, "argv", argv)
+        assert kurulum.main() == 0
+        capsys.readouterr()
+        assert calls[-1]["client"] == "codex"
+        assert calls[-1]["skill_dir"] == kurulum._default_skills_dir("codex")
+        assert calls[-1]["mcp_config_path"] == kurulum._default_mcp_config("codex")

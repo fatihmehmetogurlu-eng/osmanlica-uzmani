@@ -1,18 +1,85 @@
-# ChatGPT ile Osmanlıca Uzmanı Kullanımı (v3.2.5)
+# Masaüstü ChatGPT ile Osmanlıca Uzmanı
 
-ChatGPT web ve masaüstü uygulamasında, yerel bilgisayarınızdaki dosya sisteminden tek komutla otomatik skill/MCP kurulumu **her hesap türünde desteklenmez**. Bu nedenle desteklenmeyen otomatik kurulum yöntemleri yerine, ChatGPT'de gerçekten çalışan iki yöntem aşağıda açıklanmıştır:
+Hedef: GitHub deposundan yerel araçları kurmak ve masaüstü ChatGPT sohbetinde kullanmak.
+Bu yol, **yerel bilgisayar erişimi ve MCP desteği olan masaüstü ChatGPT** içindir.
+Hesap/kurum politikaları yerel erişimi kapatmışsa yalnızca sohbet mesajıyla kurulum yapılamaz.
 
-## Yöntem 1 — ChatGPT Projects / Custom GPT (En Kolay, Ek Sunucu Gerektirmez)
-1. ChatGPT'de yeni bir **Project** (veya Custom GPT) oluşturun.
-2. `skills/osmanlica-uzmani/SKILL.md` dosyasının içeriğini **Instructions (Talimatlar)** bölümüne yapıştırın.
-3. İsteğe bağlı olarak `skills/osmanlica-uzmani/references/` altındaki kılavuz dosyalarını (ör. `1_Diplomatik_ve_Paleografya_El_Kitabi.md`, `transkripsiyon_ve_paleografya_kilavuzu.md`, `hat_atlasi.md` ve `siyakat/*.md`) **Project Files** bölümüne yükleyin.
-4. Osmanlıca belge görselinizi sohbete yükleyip satır satır okuma isteyin.
+## 1. ChatGPT'ye kurdurma
 
-*(Not: Bu yöntemde yerel `osmanlica_public_kb.db` ve 17 MCP aracı doğrudan çağrılmaz; ChatGPT'nin kendi görsel modeli + 11 aşamalı akademik metodoloji ve kılavuzlar kullanılır.)*
+Yerel bilgisayar erişimini etkinleştirin ve şu mesajı gönderin:
 
-## Yöntem 2 — Uzak HTTPS MCP Bağlantısı (Destekleyen ChatGPT Planları İçin)
-- ChatGPT, yerel `stdio` MCP sunucularına doğrudan bağlanamaz; yalnızca **public HTTPS (Streamable HTTP / SSE)** üzerinden erişilen ve tercihen **OAuth 2.1** ile korunan uzak MCP sunucularını destekler.
-- Kendi sunucunuzda uzak MCP yayınlamak isterseniz, bu paketteki `osmanlica_public_kb.db` ve `osmanlica_mcp_server.py` araç mantığını HTTPS + kimlik doğrulama katmanı arkasında barındırabilirsiniz.
+> https://github.com/fatihmehmetogurlu-eng/osmanlica-uzmani deposunu masaüstü ChatGPT için standart kurulumla kur (--client chatgpt). Önce README.md ve bu kurulum rehberini oku. Mevcut dosyalarımı koru, kurulum testlerini çalıştır ve bilgi_bankasi_ara ile ferman sorgusunu doğrula. Araçlar oturumda görünmüyorsa gereken yeniden başlatma adımını bildir; kurulumu doğrulanmış gibi gösterme.
 
-## Tam Yerel 17 MCP Aracı Deneyimi İçin
-17 yerel MCP aracının tamamını (`belge_hazirla`, `satir_bol`, `bolge_yakinlastir`, `metin_dogrula`, `rasm_ara`, `satir_rasm_coz`, `duzeltme_kaydet`, `gorsel_kelime_ara`, `satir_htr_oku`, `bilgi_bankasi_ara`, `yer_adi_ara`, `ibare_ara`, `olcu_sikke_fon_ara`, `siyakat_coz`, `ebced_hesapla`, `takvim_cevir`, `pagexml_iiif_islem`) ek sunucu kurmadan kullanmak için **Antigravity**, **Codex CLI** veya **Claude Code** ile `python3 kurulum.py` kurulumunu öneririz.
+Standart kurulum 17 MCP aracını ve açık bilgi bankasını içerir. Yerel HTR modelleri isteğe bağlıdır; standart kurulum için zorunlu değildir.
+
+## 2. Elle kurulum
+
+Python 3.9+ gerekir. İlk kurulumda bağımlılıklar ve yaklaşık 250 MB sıkıştırılmış bilgi bankası internetten indirilir. Bilgi bankası açıldığında yaklaşık 647 MB olur; bağımlılıklar ve güncelleme yedeği için ek boş alan gerekir.
+
+GitHub'da **Code → Download ZIP** seçin ve ZIP dosyasını açın. Terminali `kurulum.py` bulunan klasörde açın. Git kullanıyorsanız:
+
+```bash
+git clone https://github.com/fatihmehmetogurlu-eng/osmanlica-uzmani.git
+cd osmanlica-uzmani
+```
+
+macOS:
+
+```bash
+python3 kurulum.py --client chatgpt
+```
+
+Windows (PowerShell):
+
+```powershell
+py -3 kurulum.py --client chatgpt
+```
+
+`chatgpt`, kurucudaki `codex` seçeneğinin masaüstü ChatGPT adıdır. İkisi aynı MCP kaydını ve sahiplik işaretini kullanır; JSON sonuçlarında `client: "codex"` görülmesi normaldir. Ayrıca Codex CLI kurmak gerekmez.
+
+Kurucu:
+- `~/.osmanlica-uzmani` altında izole Python ortamı ve bilgi bankasını kurar.
+- `~/.codex/skills/osmanlica-uzmani` altına beceriyi koyar.
+- `~/.codex/config.toml` içine yerel STDIO MCP sunucusunu ekler.
+- Kaynak manifestini, veritabanı SHA-256 değerini ve SQLite bütünlüğünü doğrular.
+- 17 aracın temel çağrılarını, CLI ve görüntü/PDF bağımlılıklarını sınar.
+
+Windows'ta `~`, kullanıcı profil klasörüdür. Mevcut özel kurulum koruması hata verirse `--force` ile geçiştirmeyin; önce mevcut kurulumu ve uyarıyı inceleyin.
+
+## 3. ChatGPT'den gerçek doğrulama
+
+1. Masaüstü uygulamasında **Settings → MCP servers** bölümünü açın.
+2. `osmanlica-uzmani` sunucusunu bulun, etkin olduğundan emin olun ve **Restart** seçin.
+3. Yeni bir sohbet açın. `/mcp` ile bağlantıyı kontrol edin.
+4. Şunu isteyin: **“Osmanlıca Uzmanı bilgi_bankasi_ara aracını kullanarak ferman kelimesini ara; dönen sürümü ve sonucu göster.”**
+5. İzinli yerel bir klasördeki belgeyle `belge_hazirla` ve `satir_bol` araçlarını çağırın; üretilen görüntüleri inceleyin.
+
+`status: "OK"` ve `smoke_test.ok: true` kurucunun kontrolüdür. ChatGPT sohbetinden gerçek araç çağrısı da başarılı olmadan uçtan uca bağlantı doğrulanmış sayılmaz. Temel testlerin geçmesi HTR modellerinin indirildiğini veya tarihî belge okuma doğruluğunun ölçüldüğünü göstermez.
+
+MCP menüsü ya da yerel erişim seçeneği yoksa uygulama sürümünü ve hesabın/kurumun izinlerini kontrol edin. Sohbete yalnızca `SKILL.md` yüklemek Python araçlarını veya bilgi bankasını kurmaz.
+
+## 4. Güncelleme ve kaldırma
+
+GitHub'dan yeni sürümü indirdikten sonra aynı dizinde:
+
+```bash
+python3 kurulum.py --client chatgpt --update
+```
+
+Güncellemeden sonra MCP sunucusunu yeniden başlatın. Kaldırmak için:
+
+```bash
+python3 kurulum.py --client chatgpt --uninstall
+```
+
+Windows'ta bu komutlarda `python3` yerine `py -3` kullanın. ChatGPT ve Codex aynı kurulumu paylaştığından kaldırma her ikisinin bu sunucuya erişimini kaldırır.
+
+## ChatGPT web ayrı bir ortamdır
+
+Tarayıcıdaki sohbet yerel STDIO sürecine bu kurulumla doğrudan bağlanmaz. Uzak HTTPS MCP veya desteklenen Secure MCP Tunnel bağlantısı ve ilgili hesap izinleri gerekir. Bu depo hazır bir web MCP hizmeti ya da tünel kurucusu sağlamaz. Talimatları/kılavuzları bir Project'e yüklemek yalnızca metodolojiyi sağlar, 17 yerel aracı etkinleştirmez.
+
+## Resmî kaynaklar
+
+30 Aralık 2026 tarihinde kontrol edildi:
+- [OpenAI: MCP — masaüstü STDIO ve ortak config.toml](https://learn.chatgpt.com/docs/extend/mcp)
+- [OpenAI: ChatGPT özel MCP bağlantıları ve izinleri](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)

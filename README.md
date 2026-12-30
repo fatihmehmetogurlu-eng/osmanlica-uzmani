@@ -69,8 +69,18 @@ python3 kurulum.py --db-source /yol/osmanlica_public_kb.db.gz
 ```
 `kurulum.py` sistem Python'ına dokunmadan `~/.osmanlica-uzmani/.venv` içinde izole ortam kurar, görüntü/PDF bağımlılıklarını (`Pillow`, `NumPy`, `OpenCV`, `PyMuPDF`) yükler, GitHub Release üzerinden açık bilgi bankasını indirip **SHA-256** ve `PRAGMA quick_check` ile doğrular, mevcut diğer skill/MCP ayarlarınızı ve varsa özel kurulumlarınızı korur.
 
-### 3. ChatGPT ile Kullanım
-ChatGPT'de yerel dosya sistemi üzerinden otomatik GitHub skill kurulumu her hesapta desteklenmez. ChatGPT için desteklenen yöntemler [docs/KURULUM_CHATGPT.md](docs/KURULUM_CHATGPT.md) dosyasında ayrıntılı olarak açıklanmıştır.
+### 3. Masaüstü ChatGPT ile Kurulum
+Yerel bilgisayar erişimi ve MCP desteği bulunan masaüstü ChatGPT sohbetine şunu yazın:
+> `https://github.com/fatihmehmetogurlu-eng/osmanlica-uzmani deposunu masaüstü ChatGPT için standart kurulumla kur (--client chatgpt), kurulum testlerini çalıştır ve bilgi_bankasi_ara ile ferman sorgusunu doğrula.`
+
+Depoyu indirdikten sonra terminalden de çalıştırabilirsiniz:
+```bash
+python3 kurulum.py --client chatgpt
+```
+Windows'ta `py -3 kurulum.py --client chatgpt` kullanın. Python 3.9+ gereklidir.
+`chatgpt`, masaüstü uygulamasının Codex ile paylaştığı `~/.codex/config.toml` ve skill dizinini kullanır; ayrıca Codex CLI kurmak gerekmez. Kurulumdan sonra **Settings → MCP servers → Restart** ile sunucuyu yeniden başlatın ve yeni sohbet açın. Yerel erişim/MCP seçeneği olmayan bir sohbet bu kurulumu bilgisayarınızda çalıştıramaz.
+
+Ayrıntılı kurulum, doğrulama ve web sürümünün ayrı bağlantı gereksinimleri: [docs/KURULUM_CHATGPT.md](docs/KURULUM_CHATGPT.md).
 
 ---
 

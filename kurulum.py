@@ -6,6 +6,7 @@ Kaldırma Aracı (kurulum.py)
 
 Desteklenen ortamlar: macOS (ARM64/x86_64), Linux (x86_64/ARM64), Raspberry Pi OS, Windows.
 Desteklenen istemciler: Antigravity (--client antigravity), Codex (--client codex),
+ChatGPT masaüstü (--client chatgpt; Codex ile ortak yapılandırma),
 Claude Code (--client claude) veya hepsi (--client all).
 
 Güvenlik ve Bütünlük Garantileri:
@@ -57,6 +58,7 @@ _CODEX_FORCE_REMOVE_RE = re.compile(
     r"(?:\.[^\]]+)?\s*\][^\n]*.*?(?=^\s*\[|\Z)"
 )
 REQUIRED_MANIFEST_FILES = (
+    "AGENTS.md",
     "LICENSE",
     "LICENSE_NOTICES.md",
     "README.en.md",
@@ -1472,7 +1474,8 @@ def main() -> int:
             except Exception:
                 pass
     parser = argparse.ArgumentParser(description=f"Osmanlıca Uzmanı tek komutlu kurulum, güncelleme ve kaldırma (v{_read_version()})")
-    parser.add_argument("--client", choices=("antigravity", "codex", "claude", "all"), default="antigravity")
+    parser.add_argument("--client", choices=("antigravity", "codex", "chatgpt", "claude", "all"), default="antigravity",
+                        help="chatgpt: masaüstü ChatGPT için ortak Codex MCP/skill yapılandırması; web kurulumu değildir")
     parser.add_argument("--update", action="store_true", help="Mevcut kurulumu güncelle")
     parser.add_argument("--uninstall", action="store_true", help="Mevcut yönetilen kurulumu kaldır")
     parser.add_argument("--install-home", type=Path, default=_default_install_home())
@@ -1526,7 +1529,10 @@ def main() -> int:
             file=sys.stderr,
         )
 
-    clients: List[str] = ["antigravity", "codex", "claude"] if args.client == "all" else [args.client]
+    # Desktop ChatGPT and Codex share one configuration and ownership marker.
+    # Normalize before install/update/uninstall so aliases cannot orphan an installation.
+    selected_client = "codex" if args.client == "chatgpt" else args.client
+    clients: List[str] = ["antigravity", "codex", "claude"] if selected_client == "all" else [selected_client]
     results = []
     for cl in clients:
         s_dir = args.skill_dir if (args.skill_dir and len(clients) == 1) else _default_skills_dir(cl)
