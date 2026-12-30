@@ -114,7 +114,7 @@ OPTIONAL_LOCAL_BUNDLE_FILES = (
 
 def _read_version() -> str:
     vp = REPO_ROOT / "VERSION"
-    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "3.2.5"
+    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "3.2.6"
 
 
 def _sha256_file(path: Path) -> str:
@@ -810,14 +810,16 @@ def _run_smoke_test(
     }
     smoke_tmp = Path(tempfile.mkdtemp(prefix="osmanlica_smoke_"))
     try:
-        from PIL import Image as _PILImage, ImageDraw as _PILDraw
-
         smoke_img = smoke_tmp / "smoke_doc.png"
-        im = _PILImage.new("RGB", (600, 240), (242, 236, 222))
-        dr = _PILDraw.Draw(im)
-        dr.line([(60, 80), (540, 80)], fill=(30, 25, 20), width=6)
-        dr.line([(60, 150), (540, 150)], fill=(30, 25, 20), width=6)
-        im.save(smoke_img, format="PNG")
+        _pil_script = (
+            "import sys; from PIL import Image, ImageDraw; "
+            "im = Image.new('RGB', (600, 240), (242, 236, 222)); "
+            "dr = ImageDraw.Draw(im); "
+            "dr.line([(60, 80), (540, 80)], fill=(30, 25, 20), width=6); "
+            "dr.line([(60, 150), (540, 150)], fill=(30, 25, 20), width=6); "
+            "im.save(sys.argv[1], format='PNG')"
+        )
+        subprocess.run([str(python_bin), "-c", _pil_script, str(smoke_img)], check=True, env=env)
 
         env["OSMANLICA_FEEDBACK_DB"] = str(smoke_tmp / "feedback_smoke.db")
         env["OSMANLICA_ALLOWED_IMAGE_ROOTS"] = str(smoke_tmp)

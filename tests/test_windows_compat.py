@@ -239,3 +239,11 @@ def test_f12_all_readonly_sqlite_uris_handle_hash_in_path(tmp_path: Path) -> Non
         assert ro_con.execute("SELECT kelime FROM sozluk").fetchone()[0] == "ferman"
     finally:
         ro_con.close()
+
+
+def test_kurulum_has_no_host_pil_import() -> None:
+    import re
+
+    src = (ROOT / "kurulum.py").read_text(encoding="utf-8")
+    assert "from PIL import Image as _PILImage" not in src
+    assert not re.search(r"^\s*(?:from\s+PIL|import\s+PIL)\b", src, re.MULTILINE)
