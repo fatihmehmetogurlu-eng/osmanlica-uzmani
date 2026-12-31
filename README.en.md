@@ -1,4 +1,4 @@
-# Osmanlıca Uzmanı (v3.2.6) — Ottoman Turkish Archival Reading Skill & Local MCP Suite
+# Osmanlıca Uzmanı (v3.2.7) — Ottoman Turkish Archival Reading Skill & Local MCP Suite
 
 **Osmanlıca Uzmanı** is an open-source skill and local Model Context Protocol (MCP) toolset that works with **your own AI model** (Antigravity, Codex, Claude Code, or other MCP-compatible clients) to read, transcribe, and historically verify Ottoman Turkish archival documents and printed texts.
 
@@ -14,7 +14,8 @@
 > **How Reading Accuracy Works (Important Note):**
 > This package provides image preprocessing (`belge_hazirla`), curved-line segmentation (`satir_bol`), 17 local MCP tools for rasm/lexicon/prosopography/diplomatic verification, and the reading workflow. **Raw character accuracy (CER/WER) depends primarily on the multimodal (vision) model chosen in your client (Gemini / Claude / GPT) or the optional local HTR model installed with `--with-htr` (`Azra-1-Mini-0.8b` / `CHURRO-3B`).** For best results, pair a strong vision model with the local file path and (optionally) `--with-htr`.
 
-> **Latest release summary (`v3.2.6` & `v3.2.5`):**
+> **Recent releases**
+> - **`v3.2.7`** — Added Gemini CLI support. The installer checks updates in a temporary directory and attempts to restore the previous installation on failure. Use `--doctor` to check your setup. Reading comparisons preserve Ottoman letter distinctions and flag changed numbers and missing words.
 > - **`v3.2.6`:** F7–F12 security & cross-platform fixes (SQLite `file:` URI escaping, PAGE-XML `DOCTYPE` and IIIF `requiredStatement` guards, `PALEO_TWIN_MAP` / Latin trigram fallback), CI caching (`macos-latest` timeout fix), pure MIT `LICENSE`, `CHANGELOG.md`, and `CITATION.cff` (reuses the unchanged `v3.2.5` open KB asset).
 > - **`v3.2.5`:** Isolated `latin_ibare_frekans` (`5,450`) fallback in `ibare_ara.py` and expanded open statistical/factual KB (`3,034,276` bigrams, `2,024,804` trigrams, `407,268` period freqs, `55,170` unigrams, `1,308` prosopography entries, `2,066` diplomatic formulas; zero raw-text leaks).
 > - For full release history, see [CHANGELOG.md](CHANGELOG.md).

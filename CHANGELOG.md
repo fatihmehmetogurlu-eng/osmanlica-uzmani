@@ -2,11 +2,15 @@
 
 All notable changes to **Osmanlıca Uzmanı** are documented in this file.
 
-## Unreleased
+## v3.2.7 (2026-12-31)
 
 - Gemini CLI configuration and skill installation via `--client gemini` on macOS, Windows and Linux; separate from Antigravity settings.
 - Turkish and English Gemini setup guides including manually verified Gemini for Mac Local MCP connection and security limitations.
-- Existing settings and unrelated clients remain protected; no public KB or reading engine changes.
+- Stage and verify updates before replacing files. Preserve client settings, attempt rollback on failure and retain recovery copies if restoration fails.
+- Add read-only installation diagnostics with `--doctor` and a reproducible source manifest check. Resolve equivalent paths when recording installation ownership for Gemini CLI removal.
+- Preserve Ottoman letter distinctions and detect number changes and omitted words when comparing readings.
+- Run optional Kraken and YOLO line detectors in a separate Python process. Keep OpenCV as the default and report a mismatch if CHURRO was requested but another backend responded.
+- The public knowledge base remains at v3.2.5. This maintenance release makes no claim of improved handwriting recognition accuracy.
 
 ## v3.2.6 (2026-12-30)
 

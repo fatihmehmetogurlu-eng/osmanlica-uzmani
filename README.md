@@ -1,4 +1,4 @@
-# Osmanlıca Uzmanı (v3.2.6)
+# Osmanlıca Uzmanı (v3.2.7)
 
 **Osmanlıca Uzmanı**, kendi yapay zekâ modelinizle (Antigravity, Gemini, ChatGPT, Codex, Claude Code veya MCP destekli diğer istemcilerle) Osmanlı Türkçesi arşiv belgelerini, matbu metinleri ve el yazmalarını yüksek disiplinle okumanızı, transkribe etmenizi ve tarihsel olarak doğrulamanızı sağlayan açık kaynaklı bir uzmanlık becerisi ve yerel araç setidir.
 
@@ -14,7 +14,8 @@
 > **Okuma Doğruluğu Nasıl Belirlenir? (Önemli Not):**
 > Bu paket görsel ön-işleme (`belge_hazirla`), eğri satır bölütleme (`satir_bol`), 17 yerel MCP aracıyla rasm/sözlük/prosopografi/diplomatik doğrulama ve okuma disiplinini sağlar. **Ham karakter okuma (CER/WER) ise öncelikle istemcinizde seçtiğiniz çok-kipli (vision) modele (Gemini / Claude / GPT) veya isteğe bağlı `--with-htr` ile kurulan yerel HTR modeline (`Azra-1-Mini-0.8b` / `CHURRO-3B`) bağlıdır.** En iyi sonuç için güçlü bir vision modelini yerel dosya yolu ve (isteğe bağlı) `--with-htr` ile birlikte kullanın.
 
-> **Son sürüm özeti (`v3.2.6` & `v3.2.5`):**
+> **Son sürümler**
+> - **`v3.2.7`** — Gemini CLI kurulumu eklendi. Kurucu, güncellemeyi geçici dizinde sınar ve hata durumunda önceki kurulumu geri yüklemeyi dener. Kurulumunuzu `--doctor` ile denetleyebilirsiniz. Okuma karşılaştırması Osmanlıca harf ayrımlarını korur, sayı değişikliklerini ve atlanan kelimeleri işaretler.
 > - **`v3.2.6`:** F7–F12 güvenlik/platform düzeltmeleri (SQLite `file:` URI kaçışı, PAGE-XML `DOCTYPE` ve IIIF `requiredStatement` koruması, `PALEO_TWIN_MAP` / Latin trigram fallback), CI önbellekleme (`macos-latest` timeout çözümü), saf MIT `LICENSE`, `CHANGELOG.md` ve `CITATION.cff` eklendi (`v3.2.5` açık bilgi bankası değişmeden kullanılır).
 > - **`v3.2.5`:** `ibare_ara.py` için izole `latin_ibare_frekans` (`5.450`) yedeği ve genişletilmiş istatistiksel/olgusal bilgi bankası (`3.034.276` bigram, `2.024.804` trigram, `407.268` dönem frekansı, `55.170` unigram, `1.308` ricâl, `2.066` diplomatik kalıp; sıfır ham-metin sızıntısı).
 > - Tüm sürüm geçmişi için bkz. [CHANGELOG.md](CHANGELOG.md).
