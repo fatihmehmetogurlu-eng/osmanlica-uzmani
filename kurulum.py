@@ -528,6 +528,10 @@ def _install_database(
 
     # 1. Yerel kaynak varsa doğrudan veya .gz açarak kopyala
     src_local = db_source
+    # Reuse only the verified clone, never accept a stale database on update.
+    if not (src_local or db_url or release_base_url or expected_gz_sha256) and exp_db_sha and target_db.is_file():
+        if not target_db.is_symlink() and _sha256_file(target_db) == exp_db_sha:
+            return target_db, _verify_sqlite_db(target_db, install_home, exp_db_sha)
     if src_local is None and not db_url and not release_base_url:
         cand_db = REPO_ROOT / "data" / "osmanlica_public_kb.db"
         cand_gz = REPO_ROOT / "data" / "osmanlica_public_kb.db.gz"
@@ -602,7 +606,6 @@ def _toml_escape_basic(val: str) -> str:
 
 def _default_allowed_image_roots(install_home: Path) -> str:
     work_dir = (install_home / "work").resolve()
-    work_dir.mkdir(parents=True, exist_ok=True)
     roots = [
         work_dir,
         (Path.home() / "Desktop").resolve(),
@@ -729,14 +732,20 @@ def _update_json_mcp_config(mcp_config_path: Path, python_bin: Path, mcp_server_
     if "mcpServers" not in data or not isinstance(data["mcpServers"], dict):
         data["mcpServers"] = {}
     allowed_roots = _default_allowed_image_roots(install_home)
+    old = data["mcpServers"].get(MCP_SERVER_NAME) or {}
+    env = old.get("env") or {}
+    if env.get("OSMANLICA_PUBLIC_ONLY") != "1":
+        old, env = {}, {}
     data["mcpServers"][MCP_SERVER_NAME] = {
+        **{k: v for k, v in old.items() if k not in ("url", "httpUrl")},
         "command": str(python_bin),
         "args": [str(mcp_server_py)],
         "env": {
+            **env,
             "OSMANLICA_HOME": str(install_home.resolve()),
             "OSMANLICA_PROFILE": "public_local",
             "OSMANLICA_PUBLIC_ONLY": "1",
-            "OSMANLICA_ALLOWED_IMAGE_ROOTS": allowed_roots,
+            "OSMANLICA_ALLOWED_IMAGE_ROOTS": env.get("OSMANLICA_ALLOWED_IMAGE_ROOTS", allowed_roots),
             "PYTHONUTF8": "1",
             "PYTHONIOENCODING": "utf-8",
         },
@@ -773,25 +782,17 @@ def _update_codex_toml_config(
     cleaned = cleaned.rstrip()
     py_esc = _toml_escape_basic(str(python_bin))
     srv_esc = _toml_escape_basic(str(mcp_server_py))
-    home_esc = _toml_escape_basic(str(install_home.resolve()))
-    roots_esc = _toml_escape_basic(_default_allowed_image_roots(install_home))
-    prev_approval = None
-    m_prev = re.search(
-        rf"{re.escape(CODEX_BEGIN_MARKER)}(.*?){re.escape(CODEX_END_MARKER)}",
-        raw_text,
-        flags=re.S,
-    ) if "raw_text" in locals() else None
-    if m_prev is None and toml_path.is_file():
-        existing_raw = toml_path.read_text(encoding="utf-8")
-        m_prev = re.search(
-            rf"{re.escape(CODEX_BEGIN_MARKER)}(.*?){re.escape(CODEX_END_MARKER)}",
-            existing_raw,
-            flags=re.S,
-        )
-    if m_prev is not None:
-        m_ap = re.search(r'^\s*default_tools_approval_mode\s*=\s*"([^"]+)"', m_prev.group(1), flags=re.M)
-        if m_ap:
-            prev_approval = m_ap.group(1)
+    previous = {}
+    if CODEX_BEGIN_MARKER in existing:
+        config = _parse_and_validate_toml(existing, pip_find_links=pip_find_links)
+        previous = config.get("mcp_servers", {}).get(MCP_SERVER_NAME, {})
+    prev_approval = previous.get("default_tools_approval_mode")
+    env = dict(previous.get("env") or {})
+    env.setdefault("OSMANLICA_ALLOWED_IMAGE_ROOTS", _default_allowed_image_roots(install_home))
+    env.update(OSMANLICA_HOME=str(install_home.resolve()), OSMANLICA_PROFILE="public_local",
+               OSMANLICA_PUBLIC_ONLY="1", PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    fields = ", ".join(f'{json.dumps(k, ensure_ascii=False)} = "{_toml_escape_basic(v)}"'
+                       for k, v in env.items())
     approval_line = f'default_tools_approval_mode = "{_toml_escape_basic(prev_approval)}"\n' if prev_approval else ""
     block = (
         f"\n\n{CODEX_BEGIN_MARKER}\n"
@@ -799,7 +800,7 @@ def _update_codex_toml_config(
         f"{approval_line}"
         f'command = "{py_esc}"\n'
         f'args = ["{srv_esc}"]\n'
-        f'env = {{ OSMANLICA_HOME = "{home_esc}", OSMANLICA_PROFILE = "public_local", OSMANLICA_PUBLIC_ONLY = "1", OSMANLICA_ALLOWED_IMAGE_ROOTS = "{roots_esc}", PYTHONUTF8 = "1", PYTHONIOENCODING = "utf-8" }}\n'
+        f'env = {{ {fields} }}\n'
         f"{CODEX_END_MARKER}\n"
     )
     final_toml = (cleaned + block).lstrip("\n")
@@ -1353,6 +1354,107 @@ def _install_htr_venv(
     }
 
 
+def _snapshot(path: Path):
+    """Content inventory, without traversing links into other installations."""
+    if path.is_symlink():
+        return ("link", os.readlink(path))
+    if path.is_dir():
+        return {p.name: _snapshot(p) for p in path.iterdir()}
+    if path.is_file():
+        return ("file", _sha256_file(path))
+    if path.exists():
+        raise ValueError(f"Unsupported file type: {path}")
+    return None
+
+
+class _StagedInstall:
+    """Build on verified clones. Keep the originals until every swap succeeds."""
+    def __init__(self, *targets):
+        self.targets = list(targets)
+        self.roots = []
+        self.before = {}
+        self.staged = {}
+        self.keep = False
+
+    def cleanup(self):
+        if not self.keep:
+            for root in self.roots:
+                shutil.rmtree(root, ignore_errors=True)
+
+    def prepare(self):
+        if len({p.resolve() for p in self.targets}) != len(self.targets):
+            raise ValueError("Duplicate installation targets")
+        for dest in self.targets:
+            if (dest.is_symlink() or _is_filesystem_root(dest) or
+                    any(other.resolve() in dest.resolve().parents for other in self.targets)):
+                raise ValueError(f"Invalid or nested target: {dest}")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            root = Path(tempfile.mkdtemp(prefix=".osm-", dir=str(dest.parent)))
+            self.roots.append(root)
+            clone = root / dest.name
+            self.before[dest] = _snapshot(dest)
+            if dest.is_dir():
+                shutil.copytree(dest, clone, symlinks=True)
+            elif dest.is_file():
+                shutil.copy2(dest, clone)
+            if _snapshot(clone) != self.before[dest]:
+                raise RuntimeError(f"Backup verification failed: {dest}")
+            self.staged[dest] = clone
+        return tuple(self.staged.values())
+
+    def publish(self):
+        # Check for concurrent changes before moving any original.
+        for dest in self.targets:
+            if self.before[dest] != _snapshot(dest):
+                raise RuntimeError(f"Changed during installation: {dest}")
+        moved = []
+        try:
+            for dest, clone in self.staged.items():
+                old = clone.parent / ("old-" + dest.name)
+                if dest.exists():
+                    dest.replace(old)
+                moved.append((dest, clone, old))
+                clone.replace(dest)
+        except BaseException as exc:
+            failures = []
+            for dest, clone, old in reversed(moved):
+                try:
+                    if dest.exists():
+                        dest.replace(clone)
+                    if old.exists():
+                        old.replace(dest)
+                except OSError as error:
+                    failures.append(str(error))
+            if failures:
+                self.keep = True
+                raise RuntimeError(f"Restore failed: {failures}. Recovery folders: {self.roots}") from exc
+            raise
+
+
+def _doctor(home: Path, skill: Path, config: Path, client: str):
+    db = home / "data" / "osmanlica_public_kb.db"
+    marker = _read_managed_marker(home) or {}
+    expected = _load_release_manifest().get("db_sha256")
+    checks = {"runtime": (home / "osmanlica_mcp_server.py").is_file(),
+              "skill": (skill / "SKILL.md").is_file(),
+              "client": client in marker.get("installed_clients", {}),
+              "db_sha256": bool(expected and db.is_file() and _sha256_file(db) == expected)}
+    try:
+        raw = config.read_text(encoding="utf-8")
+        entries = (_parse_and_validate_toml(raw, allow_bootstrap=False).get("mcp_servers", {})
+                   if client == "codex" else json.loads(raw).get("mcpServers", {}))
+        entry = entries[MCP_SERVER_NAME]
+        checks["config"] = (entry["args"] == [str(home / "osmanlica_mcp_server.py")]
+                            and Path(entry["command"]).is_file()
+                            and entry["env"].get("OSMANLICA_PUBLIC_ONLY") == "1")
+    except (ValueError, KeyError, TypeError, AttributeError, RuntimeError, OSError, ImportError):
+        checks["config"] = False
+    return {"client": client, "status": "OK" if all(checks.values()) else "CHECK",
+            "version": marker.get("version"), "checks": checks,
+            "optional_python": {name: _venv_python(home / name).is_file()
+                                for name in (".venv_htr", ".venv_kraken_yolo")}}
+
+
 def install_or_update(
     install_home: Path,
     skill_dir: Path,
@@ -1380,19 +1482,14 @@ def install_or_update(
     )
     manifest_info = _verify_source_manifest()
 
-    rollback_dir = Path(tempfile.mkdtemp(prefix="osmanlica_rollback_"))
-    had_install_home = install_home.exists()
-    had_skill_dir = skill_dir.exists()
-    had_mcp_cfg = mcp_config_path.is_file()
-
+    live, live_skill, live_config = (p.absolute() for p in (install_home, skill_dir, mcp_config_path))
+    txn = _StagedInstall(live, live_skill, live_config)
     try:
-        if had_install_home:
-            shutil.copytree(install_home, rollback_dir / "install_home")
-        if had_skill_dir:
-            shutil.copytree(skill_dir, rollback_dir / "skill_dir")
-        if had_mcp_cfg:
-            shutil.copy2(mcp_config_path, rollback_dir / "mcp_config_backup")
-
+        install_home, skill_dir, mcp_config_path = txn.prepare()
+        for item in ("data", "skills", ".venv", ".venv_htr", "work", MANAGED_MARKER_FILENAME):
+            if (install_home / item).is_symlink():
+                raise ValueError(f"Cannot stage linked installation component: {item}")
+        (install_home / "work").mkdir(parents=True, exist_ok=True)
         # 1. Çekirdek ve skill dosyalarını kopyala
         install_home.mkdir(parents=True, exist_ok=True)
         for rel in (
@@ -1400,7 +1497,7 @@ def install_or_update(
             "LICENSE",
             "LICENSE_NOTICES.md",
             "requirements-htr.txt",
-    "requirements.txt",
+            "requirements.txt",
             "db_release_manifest.json",
             "osmanlica_core.py",
             "osmanlica_sorgula.py",
@@ -1408,6 +1505,8 @@ def install_or_update(
         ):
             src = REPO_ROOT / rel
             if src.is_file():
+                if (install_home / rel).is_symlink():
+                    raise ValueError(rel)
                 shutil.copy2(src, install_home / rel)
 
         src_skill = REPO_ROOT / "skills" / "osmanlica-uzmani"
@@ -1493,26 +1592,47 @@ def install_or_update(
             mcp_config_path=mcp_config_path,
         )
 
-        # 5. İstemciye özgü MCP yapılandırmasını diğer sunucuları koruyarak güncelle
-        if client == "codex":
-            _update_codex_toml_config(
-                mcp_config_path,
-                py_bin,
-                install_home / "osmanlica_mcp_server.py",
-                install_home,
-                force=force,
-                pip_find_links=pip_find_links,
-            )
-        elif client == "gemini":
-            _update_gemini_mcp_config(
-                mcp_config_path, py_bin, install_home / "osmanlica_mcp_server.py", install_home, force=force
-            )
-        else:
-            _update_json_mcp_config(mcp_config_path, py_bin, install_home / "osmanlica_mcp_server.py", install_home)
-
-        # 6. Kurulum sonrası kapsamlı MCP + CLI + Görüntü/PDF smoke testi
         smoke = _run_smoke_test(py_bin, install_home, skill_dir, check_imaging_deps=(create_venv and install_pip_deps))
+        if not smoke.get("ok") or smoke.get("tools_count") != 17:
+            raise RuntimeError("MCP verification failed")
 
+        # Config and markers must point to final paths, never the temporary clone.
+        for directory in (install_home, skill_dir):
+            marker = _read_managed_marker(directory)
+            marker.update(install_home=str(live), db_path=str(live / "data" / db_path.name))
+            if directory == install_home:
+                marker["installed_clients"][client] = dict(skill_dir=str(live_skill), mcp_config=str(live_config))
+            (directory / MANAGED_MARKER_FILENAME).write_text(
+                json.dumps(marker, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        if create_venv:
+            _configure_venv_pth(py_bin, live)
+            py_bin = _venv_python(live / ".venv")
+        if htr_info:
+            _configure_venv_pth(_venv_python(install_home / ".venv_htr"), live)
+            for key in ("venv_dir", "python_bin", "requirements"):
+                htr_info[key] = str(live / Path(htr_info[key]).relative_to(install_home))
+
+        args = (mcp_config_path, py_bin, live / "osmanlica_mcp_server.py", live)
+        if client == "codex":
+            _update_codex_toml_config(*args, force=force, pip_find_links=pip_find_links)
+        elif client == "gemini":
+            _update_gemini_mcp_config(*args, force=force)
+        else:
+            _update_json_mcp_config(*args)
+        # New POSIX console scripts and activation helpers embed the staging prefix.
+        for venv in (".venv", ".venv_htr"):
+            directory = install_home / venv / ("Scripts" if os.name == "nt" else "bin")
+            if not directory.is_dir():
+                continue
+            for helper in directory.iterdir():
+                if helper.is_symlink() or not helper.is_file() or helper.stat().st_size > 1048576:
+                    continue
+                raw = helper.read_bytes()
+                if b"\x00" not in raw and os.fsencode(install_home) in raw:
+                    helper.write_bytes(raw.replace(os.fsencode(install_home), os.fsencode(live)))
+        txn.publish()
+        install_home, skill_dir, mcp_config_path = live, live_skill, live_config
+        db_path = live / "data" / db_path.name
         return {
             "status": "OK",
             "version": _read_version(),
@@ -1528,25 +1648,8 @@ def install_or_update(
             "source_manifest": manifest_info,
             "smoke_test": smoke,
         }
-    except Exception:
-        if install_home.exists():
-            shutil.rmtree(install_home)
-        if had_install_home and (rollback_dir / "install_home").exists():
-            shutil.copytree(rollback_dir / "install_home", install_home)
-
-        if skill_dir.exists():
-            shutil.rmtree(skill_dir)
-        if had_skill_dir and (rollback_dir / "skill_dir").exists():
-            shutil.copytree(rollback_dir / "skill_dir", skill_dir)
-
-        if had_mcp_cfg and (rollback_dir / "mcp_config_backup").is_file():
-            mcp_config_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(rollback_dir / "mcp_config_backup", mcp_config_path)
-        elif not had_mcp_cfg and mcp_config_path.is_file():
-            mcp_config_path.unlink(missing_ok=True)
-        raise
     finally:
-        shutil.rmtree(rollback_dir, ignore_errors=True)
+        txn.cleanup()
 
 
 def _guard_gemini_uninstall(install_home: Path, skill_dir: Path, mcp_config_path: Path) -> None:
@@ -1629,6 +1732,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=f"Osmanlıca Uzmanı tek komutlu kurulum, güncelleme ve kaldırma (v{_read_version()})")
     parser.add_argument("--client", choices=("antigravity", "codex", "chatgpt", "claude", "gemini", "all"), default="antigravity",
                         help="chatgpt: masaüstü ChatGPT/Codex ortak yapılandırması; gemini: Gemini CLI (masaüstü uygulaması için elle bağlantı)")
+    parser.add_argument("--doctor", action="store_true", help="Salt okunur kurulum tanısı")
     parser.add_argument("--update", action="store_true", help="Mevcut kurulumu güncelle")
     parser.add_argument("--uninstall", action="store_true", help="Mevcut yönetilen kurulumu kaldır")
     parser.add_argument("--install-home", type=Path, default=_default_install_home())
@@ -1686,6 +1790,12 @@ def main() -> int:
     # Normalize before install/update/uninstall so aliases cannot orphan an installation.
     selected_client = "codex" if args.client == "chatgpt" else args.client
     clients: List[str] = ["antigravity", "codex", "claude", "gemini"] if selected_client == "all" else [selected_client]
+    if args.doctor:
+        reports = [_doctor(args.install_home.absolute(),
+                           (args.skill_dir or _default_skills_dir(c)).absolute(),
+                           (args.mcp_config or _default_mcp_config(c)).absolute(), c) for c in clients]
+        print(json.dumps(reports, ensure_ascii=False, indent=2))
+        return 0 if all(r["status"] == "OK" for r in reports) else 1
     if selected_client == "all":
         if args.uninstall:
             # Earlier versions did not manage Gemini CLI. Leave any independently

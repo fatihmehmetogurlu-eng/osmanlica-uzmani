@@ -46,7 +46,7 @@ Kullanıcı bir Osmanlıca belge görseli veya PDF yüklediğinde:
 ### Kraken ve OpenCV Satır Bölütleme Politikası
 - **Varsayılan:** OpenCV varsayılan ve sıfır ek kurulum gerektiren satır bölütleme motorudur.
 - **İsteğe Bağlı Kraken (`backend="kraken"` veya `"auto"`):** Kraken zorunlu bağımlılık değildir; kurulu değilse `satir_bol` OpenCV ile çalışmaya devam eder. Kurulu olduğunda özellikle **Rik'a, Divanî ve Ta'lîk el yazmaları**, **eğri ve birbirine yaklaşan satırlar**, **sıkışık/karmaşık metin düzenleri**, **çok sütunlu belgeler** ve **silik/yıpranmış belgelerde** gelişmiş akademik satır bölütleme seçeneği olarak önerilir.
-- **İsteğe Bağlı Kraken Kurulumu ve Kapsamı:** `kraken` paketi `requirements-htr.txt` içine dâhil değildir; kullanmak için `.venv_htr` içinde ayrıca `pip install kraken` kurulmalıdır. Kurulu olduğunda `satir_bol` içinde satır bölütleme/poligon maskeleme sağlar ve `OSMANLICA_KRAKEN_MODEL=<dosya.mlmodel>` tanımlanırsa `satir_htr_oku` içinde (`Azra-1-Mini-0.8b` ve isteğe bağlı `CHURRO-3B` yanında) yerel HTR olarak çalışır. Kurulu değilse `satir_bol` OpenCV ile devam eder; gerektiğinde Kraken ve OpenCV sonuçları karşılaştırılır.
+- **İsteğe Bağlı Kraken Kurulumu ve Kapsamı:** `kraken` paketi `requirements-htr.txt` içine dâhil değildir; kullanmak için `.venv_kraken_yolo` içinde ayrıca `pip install kraken` kurulmalıdır. Kurulu olduğunda `satir_bol` içinde satır bölütleme/poligon maskeleme sağlar ve `OSMANLICA_KRAKEN_MODEL=<dosya.mlmodel>` tanımlanırsa `satir_htr_oku` içinde (`Azra-1-Mini-0.8b` ve isteğe bağlı `CHURRO-3B` yanında) yerel HTR olarak çalışır. Varsayılan OpenCV seçilir; gerektiğinde Kraken ve OpenCV sonuçları karşılaştırılır.
 
 ---
 
@@ -122,3 +122,5 @@ Yerel sözlükte bulunmayan, yalnızca derlemde tanıklanmış (sözlük açıkl
   - `neural_lm.py`: isteğe bağlı `--task translit` (`enesyila/Ota-Translit-Qwen3.5-4B` iki aşamalı transliterasyon kancası).
 - **Yerel CLI Araçları (`scripts/`):** `belge_hazirla.py` (`--arka-kusma-temizle`), `satir_bol.py` (`--poligon-maske`), `post_ocr_dogrula.py`, `rasm_ara.py`, `rasm_scoring_v252.py`, `feedback_memory.py`, `yer_adi_ara.py`, `ibare_ara.py`, `olcu_sikke_fon.py`, `siyakat.py`, `ebced_hesapla.py`, `takvim_cevir.py`, `otonom_latinize.py`, `eval_metrics.py`
 - **Kılavuzlar (`references/`):** `1_Diplomatik_ve_Paleografya_El_Kitabi.md`, `transkripsiyon_ve_paleografya_kilavuzu.md`, `SISTEM_TALIMATI_PROMPT.md`, `hat_atlasi.md`, `hat_atlasi.json`, `siyakat/algoritma.md`, `siyakat/bitisik-yazim.md`, `siyakat/isaret-katalogu.md`, `siyakat/okuma-proseduru.md`
+
+Yalıtılmış satır bölütleme için `OSMANLICA_KRAKEN_YOLO_PYTHON` değişkenini Kraken veya Ultralytics kurulu ortamdaki Python çalıştırılabilir dosyasının tam yoluna ayarlayın. `OSMANLICA_YOLO_LINE_MODEL` yerel YOLO ağırlık dosyasını göstermelidir.

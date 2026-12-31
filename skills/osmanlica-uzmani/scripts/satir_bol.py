@@ -19,10 +19,14 @@ Kullanım:
 """
 
 import argparse
+import importlib.util
 import json
 import math
 import os
+import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
 
@@ -252,8 +256,135 @@ def _refine_merged_peaks(proj, h, peaks):
     return sorted(set(refined))
 
 
-def _detect_lines_kraken(pil_img):
-    """İsteğe bağlı Kraken (blla) satır/baseline bölütleme arka ucu."""
+def resolve_kraken_yolo_python(script_dir=None):
+    """
+    Kraken ve Ultralytics YOLO işlemleri için izole Python yorumlayıcısını çözümler.
+    Öncelik: OSMANLICA_KRAKEN_YOLO_PYTHON -> $OSMANLICA_HOME/.venv_kraken_yolo/bin/python
+    -> ~/.osmanlica-uzmani/.venv_kraken_yolo/bin/python -> proje/skill göreli yolları.
+    Symlink'lerin base Python'a çözülmemesi için Path.resolve() yerine os.path.abspath kullanılır.
+    """
+    key = "OSMANLICA_KRAKEN_YOLO_PYTHON"
+    override = os.environ.get(key, "").strip()
+    if override:
+        p = Path(override).expanduser()
+        if not p.is_absolute() or not p.is_file() or not os.access(p, os.X_OK):
+            raise RuntimeError(f"{key}: geçersiz Python yolu: {override}")
+        return p
+    base = Path(script_dir).resolve() if script_dir else Path(__file__).resolve().parent
+    roots = [Path.home() / ".osmanlica-uzmani", base, *list(base.parents)[:3]]
+    if os.environ.get("OSMANLICA_HOME"):
+        roots.insert(0, Path(os.environ["OSMANLICA_HOME"]).expanduser())
+    rel = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    for root in roots:
+        p = root / ".venv_kraken_yolo" / rel
+        if p.is_absolute() and p.is_file() and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def resolve_yolo_line_model(model_path=None):
+    """
+    YOLO satır bölütleme (.pt) model dosyasının yolunu açıkça çözümler.
+    Öncelik: açık model_path -> OSMANLICA_YOLO_LINE_MODEL -> $OSMANLICA_HOME/models/...
+    -> ~/.osmanlica-uzmani/models/... -> depo models/...
+    """
+    if model_path is not None and str(model_path).strip():
+        p = Path(str(model_path).strip()).expanduser()
+        if p.is_file():
+            return Path(os.path.abspath(str(p)))
+        raise RuntimeError(f"YOLO satır modeli bulunamadı: {model_path}")
+
+    env_mp = os.environ.get("OSMANLICA_YOLO_LINE_MODEL", "").strip()
+    if env_mp:
+        p = Path(env_mp).expanduser()
+        if p.is_file():
+            return Path(os.path.abspath(str(p)))
+        raise RuntimeError(
+            f"OSMANLICA_YOLO_LINE_MODEL ile belirtilen model dosyası bulunamadı: {env_mp}"
+        )
+
+    model_name = "yolo26s_line_ota-printed-naskh.pt"
+    candidates = []
+    env_home = os.environ.get("OSMANLICA_HOME", "").strip()
+    if env_home:
+        candidates.append(Path(env_home).expanduser() / "models" / model_name)
+    candidates.append(Path.home() / ".osmanlica-uzmani" / "models" / model_name)
+    candidates.append(Path(__file__).resolve().parent.parent.parent / "models" / model_name)
+
+    for c in candidates:
+        if c.is_file():
+            return Path(os.path.abspath(str(c)))
+
+    raise RuntimeError(
+        "YOLO satır modeli bulunamadı; OSMANLICA_YOLO_LINE_MODEL ortam değişkenini yerel .pt ağırlık yoluna ayarlayın."
+    )
+
+
+def _run_isolated_line_detector(pil_img, backend, model_path=None, timeout=180):
+    """
+    Kraken veya YOLO satır tespitini izole `.venv_kraken_yolo` alt-sürecinde çalıştırır.
+    Geçersiz ortam veya başarısız işlem açık hata döndürür.
+    """
+    py_bin = resolve_kraken_yolo_python()
+    if py_bin is None:
+        raise RuntimeError("OSMANLICA_KRAKEN_YOLO_PYTHON veya .venv_kraken_yolo gerekli")
+
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+            tmp_path = tf.name
+        pil_img.convert("RGB").save(tmp_path, "PNG")
+
+        cmd = [
+            str(py_bin),
+            "-u",
+            str(Path(__file__).resolve()),
+            "--worker-detect",
+            str(backend),
+            "--worker-image",
+            tmp_path,
+        ]
+        if backend == "yolo" and model_path:
+            cmd.extend(["--worker-yolo-model", str(model_path)])
+
+        env = {**os.environ, "TOKENIZERS_PARALLELISM": "false"}
+        try:
+            proc = subprocess.run(cmd, env=env, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=timeout)
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            raise RuntimeError(f"{backend} alt süreci: {exc}") from exc
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+    payload = None
+    for line in reversed((proc.stdout or "").splitlines()):
+        s = line.strip()
+        if s.startswith("{") and s.endswith("}"):
+            try:
+                payload = json.loads(s)
+                break
+            except json.JSONDecodeError:
+                pass
+
+    if proc.returncode != 0 or not isinstance(payload, dict) or payload.get("durum") != "ok":
+        err = (
+            payload.get("error")
+            if isinstance(payload, dict) and payload.get("error")
+            else (proc.stderr or proc.stdout or f"returncode={proc.returncode}")[-600:]
+        )
+        raise RuntimeError(f"İzole {backend} satır bölütleme hatası (exit={proc.returncode}): {err} {proc.stderr[-400:]}")
+
+    if not isinstance(payload.get("lines"), list):
+        raise RuntimeError(f"{backend}: eksik satır listesi")
+    return payload["lines"]
+
+
+def _detect_lines_kraken_inproc(pil_img):
+    """İsteğe bağlı Kraken (blla) satır/baseline bölütleme arka ucu (süreç içi)."""
     from kraken import blla  # type: ignore[import-not-found]
 
     w, h = pil_img.size
@@ -320,6 +451,12 @@ def _detect_lines_kraken(pil_img):
         item.pop("cx_avg", None)
         out.append(item)
     return out
+
+
+def _detect_lines_kraken(pil_img):
+    """Kraken (blla) satır/baseline bölütlemeyi önce izole ortamda çalıştırır."""
+    isolated = _run_isolated_line_detector(pil_img, "kraken")
+    return isolated
 
 
 def _detect_curved_lines_in_region(thresh, x_off, y_h, w_full, num_strips=12, sutun_no=1):
@@ -444,21 +581,18 @@ def _detect_curved_lines_in_region(thresh, x_off, y_h, w_full, num_strips=12, su
 _detect_columns_fn = detect_columns
 
 
-def _detect_lines_yolo(pil_img, model_path=None):
+def _detect_lines_yolo_inproc(pil_img, model_path=None):
     """
-    İsteğe bağlı YOLO-Seg / OBB Osmanlıca satır bölütleme arka ucu.
+    İsteğe bağlı YOLO-Seg / OBB Osmanlıca satır bölütleme arka ucu (süreç içi).
     Varsayılan model yolu: OSMANLICA_YOLO_LINE_MODEL (ör. enesyila/yolo26s_ottoman_printed_line ağırlığı).
     """
     from ultralytics import YOLO  # type: ignore[import-not-found]
 
-    mp = (model_path or os.environ.get("OSMANLICA_YOLO_LINE_MODEL", "")).strip()
-    if not mp or not os.path.isfile(mp):
-        raise RuntimeError(
-            "YOLO satır modeli bulunamadı; OSMANLICA_YOLO_LINE_MODEL ortam değişkenini yerel .pt ağırlık yoluna ayarlayın."
-        )
+    mp = str(resolve_yolo_line_model(model_path))
     w, h = pil_img.size
     model = YOLO(mp)
-    results = model.predict(source=np.array(pil_img.convert("RGB")), verbose=False)
+    img_np = np.array(pil_img.convert("RGB")) if HAS_CV2 else pil_img.convert("RGB")
+    results = model.predict(source=img_np, verbose=False)
     if not results:
         return []
     r0 = results[0]
@@ -542,6 +676,13 @@ def _detect_lines_yolo(pil_img, model_path=None):
     return parsed
 
 
+def _detect_lines_yolo(pil_img, model_path=None):
+    """YOLO satır bölütlemeyi önce model yolunu doğrulayarak izole ortamda çalıştırır."""
+    mp = str(resolve_yolo_line_model(model_path))
+    isolated = _run_isolated_line_detector(pil_img, "yolo", model_path=mp)
+    return isolated
+
+
 def detect_curved_text_lines(pil_img, num_strips=12, backend="auto", detect_columns=True):
     """
     Belgeyi otomatik olarak sütunlara (RTL) ayırır, eğim analizi yapar ve parçalı eğri taban
@@ -555,7 +696,8 @@ def detect_curved_text_lines(pil_img, num_strips=12, backend="auto", detect_colu
             return _detect_lines_yolo(pil_img)
         except ImportError as exc:
             raise RuntimeError(
-                "ultralytics paketi kurulu değil; 'pip install ultralytics' ile kurun veya backend='opencv' kullanın."
+                "ultralytics paketi bulunamadı; OSMANLICA_KRAKEN_YOLO_PYTHON / .venv_kraken_yolo "
+                "ortamını yapılandırın veya backend='opencv' kullanın."
             ) from exc
 
     if eff_backend == "kraken":
@@ -563,18 +705,9 @@ def detect_curved_text_lines(pil_img, num_strips=12, backend="auto", detect_colu
             return _detect_lines_kraken(pil_img)
         except ImportError as exc:
             raise RuntimeError(
-                "kraken paketi kurulu değil; 'pip install kraken' ile kurun veya backend='opencv' kullanın."
+                "kraken paketi bulunamadı; OSMANLICA_KRAKEN_YOLO_PYTHON / .venv_kraken_yolo "
+                "ortamını yapılandırın veya backend='opencv' kullanın."
             ) from exc
-
-    if eff_backend == "auto":
-        try:
-            k_res = _detect_lines_kraken(pil_img)
-            if k_res:
-                return k_res
-        except ImportError:
-            pass
-        except Exception:
-            pass
 
     if not HAS_CV2:
         step = h // 16
@@ -714,12 +847,13 @@ def extract_curved_line_crop(pil_img, line_meta, pad=8, polygon_mask=True):
     return ImageEnhance.Contrast(pil_strip).enhance(1.45)
 
 
-def create_numbered_lines_image(pil_img, lines=None):
+def create_numbered_lines_image(pil_img, lines=None, curved_meta=None):
     """
     Belge görüntüsünün sağ ve sol kenarına numaralı satır etiketleri (S.1, S.2...) ve
     parçalı eğri satır (curved baseline) kılavuz çizgileri ekleyerek satır atlamayı önleyen görüntü üretir.
     """
-    curved_meta = detect_curved_text_lines(pil_img)
+    if curved_meta is None:
+        curved_meta = detect_curved_text_lines(pil_img)
     if lines is None:
         lines = [(m["y_top"], m["y_merkez"], m["y_bot"]) for m in curved_meta]
     meta_by_no = {m["satir_no"]: m for m in curved_meta}
@@ -1058,7 +1192,30 @@ def summarize_line_qc(lines_meta):
     }
 
 
+def _worker_detect_main(argv):
+    parser = argparse.ArgumentParser(description="İzole Kraken/YOLO satır bölütleme işçisi")
+    parser.add_argument("--worker-detect", required=True, choices=["kraken", "yolo"])
+    parser.add_argument("--worker-image", required=True)
+    parser.add_argument("--worker-yolo-model", default="")
+    args = parser.parse_args(argv)
+    try:
+        img = Image.open(args.worker_image).convert("RGB")
+        if args.worker_detect == "kraken":
+            lines = _detect_lines_kraken_inproc(img)
+        else:
+            mp = args.worker_yolo_model or None
+            lines = _detect_lines_yolo_inproc(img, model_path=mp)
+        print(json.dumps({"durum": "ok", "lines": lines}, ensure_ascii=False))
+        return 0
+    except Exception as exc:
+        print(json.dumps({"durum": "hata", "error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False))
+        return 1
+
+
 def main():
+    if "--worker-detect" in sys.argv[1:]:
+        raise SystemExit(_worker_detect_main(sys.argv[1:]))
+
     parser = argparse.ArgumentParser(description="Osmanlıca Belge Satır Bölütleme, Eğri Satır Takibi ve Görsel Numaralandırma Aracı (v3)")
     parser.add_argument("girdi", help="Belge görseli yolu (JPG, PNG)")
     parser.add_argument("--outdir", "-o", default="./ciktilar/satirlar", help="Çıktı klasörü")
@@ -1081,7 +1238,7 @@ def main():
     stamp_regions = detect_page_stamp_regions(img)
     curved_meta = detect_curved_text_lines(img, backend=args.backend, detect_columns=not args.tek_sutun)
     lines = [(m["y_top"], m["y_merkez"], m["y_bot"]) for m in curved_meta]
-    annotated, _ = create_numbered_lines_image(img, lines)
+    annotated, _ = create_numbered_lines_image(img, lines, curved_meta=curved_meta)
 
     guide_path = os.path.join(args.outdir, "00_numarali_satir_kilavuzu.jpg")
     annotated.save(guide_path, "JPEG", quality=92)
