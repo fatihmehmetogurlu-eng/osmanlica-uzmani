@@ -1599,9 +1599,13 @@ def install_or_update(
         # Config and markers must point to final paths, never the temporary clone.
         for directory in (install_home, skill_dir):
             marker = _read_managed_marker(directory)
-            marker.update(install_home=str(live), db_path=str(live / "data" / db_path.name))
+            # Match the canonical paths checked before uninstall, including
+            # Windows short names and macOS /tmp aliases.
+            marker.update(install_home=str(live.resolve()),
+                          db_path=str(live.resolve() / "data" / db_path.name))
             if directory == install_home:
-                marker["installed_clients"][client] = dict(skill_dir=str(live_skill), mcp_config=str(live_config))
+                marker["installed_clients"][client] = dict(
+                    skill_dir=str(live_skill.resolve()), mcp_config=str(live_config.resolve()))
             (directory / MANAGED_MARKER_FILENAME).write_text(
                 json.dumps(marker, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         if create_venv:

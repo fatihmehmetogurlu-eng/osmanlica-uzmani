@@ -75,3 +75,16 @@ def test_keep_env(targets, client):
 def test_deterministic_manifest():
     import subprocess
     subprocess.run([sys.executable, str(k.REPO_ROOT / "scripts/refresh_manifest.py"), "--check"], check=True)
+
+
+def test_gemini_uninstall_with_alternate_home_spelling(tmp_path, monkeypatch):
+    # Simulate aliases such as RUNNER~1 on Windows and /tmp on macOS.
+    (tmp_path / "alias").mkdir()
+    base = tmp_path / "alias" / ".."
+    home, skill, cfg = (base / n for n in ("home", "skill", "settings.json"))
+    monkeypatch.setattr(k, "_install_database", lambda p, **kw: (p / "data" / "example.db", "stub"))
+    monkeypatch.setattr(k, "_run_smoke_test", lambda *a, **kw: {"ok": True, "tools_count": 17})
+    k.install_or_update(home, skill, cfg, client="gemini", create_venv=False, install_pip_deps=False)
+    assert k._read_managed_marker(skill)["install_home"] == str(home.resolve())
+    result = k.uninstall(home, skill, cfg, client="gemini")
+    assert result["removed_install_home"] and result["removed_skill_dir"]
