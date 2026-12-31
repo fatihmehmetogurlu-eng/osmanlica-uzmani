@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import unicodedata
 import json
 import math
 import os
@@ -775,12 +776,12 @@ def verify_historical_consistency(
 
 def align_dual_readings(pass_a: str, pass_b: str) -> Dict[str, Any]:
     """İki bağımsız okumayı kelime kelime hizalayıp uyuşmazlıkları ve lugatim.com bağlantılarını işaretler."""
-    toks_a = WORD_RE.findall(pass_a or "")
-    toks_b = WORD_RE.findall(pass_b or "")
-    norm_a = [normalize_tr(t) for t in toks_a]
-    norm_b = [normalize_tr(t) for t in toks_b]
+    toks_a = _consensus_tokens(pass_a)
+    toks_b = _consensus_tokens(pass_b)
+    norm_a = [_normalize_consensus_tok(t) for t in toks_a]
+    norm_b = [_normalize_consensus_tok(t) for t in toks_b]
 
-    sm = difflib.SequenceMatcher(a=norm_a, b=norm_b)
+    sm = difflib.SequenceMatcher(a=norm_a, b=norm_b, autojunk=False)
     aligned_words: List[Dict[str, Any]] = []
     disagreements: List[Dict[str, Any]] = []
     equal_count = 0
@@ -821,31 +822,22 @@ def align_dual_readings(pass_a: str, pass_b: str) -> Dict[str, Any]:
     }
 
 
+# Compare spelling independently of dictionary folding. Never merge distinct
+# Ottoman letters or discard numbers, even when adjacent to Arabic script.
 _CONSENSUS_WORD_RE = re.compile(
-    r"[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]+"
-    r"|[A-Za-zÇĞİÖŞÜçğıöşüÂÎÛâîû'‘’\-]+"
-    r"|[0-9٠-٩]+"
+    r"\d+(?:[.,٫٬/]\d+)*|[^\W\d_]+(?:['’‘-][^\W\d_]+)*", re.UNICODE
 )
-_AR_DIACRITICS_RE = re.compile(r"[\u064B-\u065F\u0670\u0640\u200c\u200d]")
-_AR_NORM_TRANS = str.maketrans({
-    "ك": "ک",
-    "ي": "ی",
-    "ى": "ی",
-    "أ": "ا",
-    "إ": "ا",
-    "آ": "ا",
-    "ة": "ه",
-    "ؤ": "و",
-    "ئ": "ی",
-})
+_OPTIONAL_MARKS = re.compile(r"[\u064B-\u0652\u0670\u0640\u200c\u200d]")
+
+
+def _consensus_tokens(text: str) -> List[str]:
+    clean = _OPTIONAL_MARKS.sub("", unicodedata.normalize("NFC", text or ""))
+    return _CONSENSUS_WORD_RE.findall(clean)
 
 
 def _normalize_consensus_tok(tok: str) -> str:
-    if not tok:
-        return ""
-    if _ARABIC_CHAR_RE.search(tok):
-        return _AR_DIACRITICS_RE.sub("", tok).translate(_AR_NORM_TRANS)
-    return normalize_tr(tok)
+    value = tok.replace("İ", "i").replace("I", "ı").lower()
+    return "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in value)
 
 
 def align_multi_readings(
@@ -869,8 +861,8 @@ def align_multi_readings(
             txt = str(item or "").strip()
             src = f"model_{i+1}"
             wt = float(weights[i]) if weights and i < len(weights) else 1.0
-        if txt:
-            toks = _CONSENSUS_WORD_RE.findall(txt)
+        if txt or len(readings) > 1:
+            toks = _consensus_tokens(txt)
             norms = [_normalize_consensus_tok(t) for t in toks]
             normalized_inputs.append({"kaynak": src, "metin": txt, "agirlik": max(0.01, wt), "toks": toks, "norms": norms})
 
@@ -913,11 +905,12 @@ def align_multi_readings(
         slot_votes[k][nk] = slot_votes[k].get(nk, 0.0) + pivot["agirlik"]
         slot_forms[k].setdefault(nk, pivot["toks"][k])
 
+    insertions = {}
     # Diğer modelleri pivota hizala
     for j, other in enumerate(normalized_inputs):
         if j == best_idx:
             continue
-        sm = difflib.SequenceMatcher(None, pivot["norms"], other["norms"])
+        sm = difflib.SequenceMatcher(None, pivot["norms"], other["norms"], autojunk=False)
         w_j = other["agirlik"]
         for tag, i1, i2, j1, j2 in sm.get_opcodes():
             if tag == "equal":
@@ -941,11 +934,26 @@ def align_multi_readings(
                     nk = _normalize_consensus_tok(tok_raw) if tok_raw != "<bos>" else "<bos>"
                     slot_votes[pk][nk] = slot_votes[pk].get(nk, 0.0) + w_j
                     slot_forms[pk].setdefault(nk, tok_raw)
+            elif tag == "insert":
+                # The pivot can omit a word entirely. Preserve the gap as a vote.
+                text = " ".join(other["toks"][j1:j2])
+                key = _normalize_consensus_tok(text)
+                votes, forms = insertions.setdefault(i1, ({}, {}))
+                votes[key] = votes.get(key, 0.0) + w_j
+                forms.setdefault(key, text)
             elif tag == "delete":
                 for pk in range(i1, i2):
                     slot_votes[pk]["<bos>"] = slot_votes[pk].get("<bos>", 0.0) + w_j
                     slot_forms[pk].setdefault("<bos>", "")
 
+    pivot_tokens = list(pivot["toks"])
+    for pos, (votes, forms) in sorted(insertions.items(), reverse=True):
+        votes["<bos>"] = max(0.0, total_weight - sum(votes.values()))
+        forms["<bos>"] = ""
+        slot_votes.insert(pos, votes)
+        slot_forms.insert(pos, forms)
+        pivot_tokens.insert(pos, "")
+    p_len = len(pivot_tokens)
     kelimeler: List[Dict[str, Any]] = []
     confident_count = 0
     uncertain_count = 0
@@ -957,7 +965,7 @@ def align_multi_readings(
         top_norm, top_w = ranked[0]
         is_tie = len(ranked) > 1 and abs(ranked[1][1] - top_w) < 1e-6
         agr = round(top_w / max(1e-6, total_weight), 4)
-        top_text = slot_forms[k].get(top_norm, pivot["toks"][k]) if top_norm != "<bos>" else ""
+        top_text = slot_forms[k].get(top_norm, pivot_tokens[k]) if top_norm != "<bos>" else ""
         variants = [slot_forms[k][nm] for nm, _ in ranked if nm != "<bos>" and slot_forms[k].get(nm)]
 
         if agr >= agreement_threshold and not is_tie and top_norm != "<bos>":
@@ -971,18 +979,18 @@ def align_multi_readings(
 
         if top_text:
             merged_tokens.append(top_text)
-        elif pivot["toks"][k]:
-            merged_tokens.append(pivot["toks"][k])
+        elif pivot_tokens[k]:
+            merged_tokens.append(pivot_tokens[k])
 
         kelimeler.append({
             "index": k,
-            "text": top_text or pivot["toks"][k],
+            "text": top_text or pivot_tokens[k],
             "status": status,
             "agreement": agr,
             "needs_zoom": needs_zoom,
             "is_tie": is_tie,
             "variants": variants,
-            "lugatim_url": lugatim_url(top_text or pivot["toks"][k]) if status == "uncertain" else "",
+            "lugatim_url": lugatim_url(top_text or pivot_tokens[k]) if status == "uncertain" else "",
         })
 
     cons_ratio = round(confident_count / max(1, p_len), 4)

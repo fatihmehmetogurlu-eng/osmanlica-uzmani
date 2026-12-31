@@ -141,7 +141,7 @@ Gerçek bir Osmanlı arşiv belgesinin tıpkıbasımı ve sistemin ürettiği **
    - **Hafif çekirdek kurulum:** PyTorch, Transformers, Kraken ve model ağırlıkları toplamda macOS'ta ~5,75 GB (`.venv_htr` ~850 MB + 4 model ~4,9 GB), Windows/Linux CUDA ortamında ~7,5–9 GB disk alanı gerektirebilir (modeller tek seferde değil, yalnızca ilgili araç ilk kez çağrıldığında iner); bu nedenle yalnızca izole `.venv_htr` (`requirements-htr.txt`) ortamında isteğe bağlı olarak kurulur.
    - **Görsel-kanıt önceliği:** Çekirdek okuma ve rasm doğrulaması haricî ML katmanı olmadan da sorunsuz çalışır; sinirsel modeller yalnızca ek doğrulama sinyali olarak kullanılır.
 3. **Kraken Kullanım Alanları:** Kurulu olduğunda özellikle Rik'a, Divanî ve Ta'lîk el yazmaları, eğri/sıkışık satırlar, çok sütunlu veya silik belgelerde gelişmiş satır bölütleme ve poligon maskeleme seçeneği sunar. OpenCV ve Kraken çıktıları gerektiğinde karşılaştırılarak doğrulanır.
-4. **Yerel HTR ve Gizlilik Notu:** `--with-htr` (`requirements-htr.txt`) ile `OttomanNLP/Azra-1-Mini-0.8b` ve Helsinki sinirsel dil modelleri otomatik olarak hazır hale gelir (modeller ilk çağrıda iner). **`kraken` paketi `requirements-htr.txt` içine dâhil değildir**; Kraken kullanmak için `.venv_htr` içinde ayrıca `pip install kraken` çalıştırmanız ve Kraken HTR okuması (`satir_htr_oku`) için kendi `.mlmodel` dosyanızı `OSMANLICA_KRAKEN_MODEL` ile tanımlamanız gerekir (kurulu değilse `satir_bol` sessizce OpenCV ile devam eder). Yerel `feedback.db` ve `crops/` kesitleri yalnızca bilgisayarınızda tutulur (`uzman_onayi` varsayılan olarak `false`'tur); hassas arşiv görselleri `delete_correction()` / `purge_unapproved()` ile temizlenebilir.
+4. **Yerel HTR ve Gizlilik Notu:** `--with-htr` (`requirements-htr.txt`) ile `OttomanNLP/Azra-1-Mini-0.8b` ve Helsinki sinirsel dil modelleri otomatik olarak hazır hale gelir (modeller ilk çağrıda iner). **`kraken` paketi `requirements-htr.txt` içine dâhil değildir**; Kraken kullanmak için `.venv_kraken_yolo` içinde ayrıca `pip install kraken` çalıştırmanız ve Kraken HTR okuması (`satir_htr_oku`) için kendi `.mlmodel` dosyanızı `OSMANLICA_KRAKEN_MODEL` ile tanımlamanız gerekir (açıkça seçilen eksik motor hata verir). Yerel `feedback.db` ve `crops/` kesitleri yalnızca bilgisayarınızda tutulur (`uzman_onayi` varsayılan olarak `false`'tur); hassas arşiv görselleri `delete_correction()` / `purge_unapproved()` ile temizlenebilir.
 5. **Hedef Mimari (Gelişmiş Akademik Okuma Modu):**
    ```text
    OpenCV + Kraken + Osmanlıca HTR modeli + kullanıcının GPT/Gemini/Claude modeli + sözlük, rasm ve isteğe bağlı sinirsel doğrulama
@@ -151,9 +151,14 @@ Gerçek bir Osmanlı arşiv belgesinin tıpkıbasımı ve sistemin ürettiği **
 
 ## Güncelleme, Kaldırma ve Sorun Giderme
 
-- **Güncelleme:** `python3 kurulum.py --update`
-- **Mevcut kuruluma sonradan HTR + sinirsel dil modeli ekleme:** `python3 kurulum.py --update --with-htr` *(Python 3.10+ gerektirir; mevcut veritabanı ve ayarlarınız korunur)*
-- **Kaldırma:** `python3 kurulum.py --uninstall` *(diğer skill ve MCP ayarlarınız korunur)*
+Güncelleme, tanılama ve kaldırma için kurulumda seçtiğiniz istemciyi belirtin. Örneklerdeki Codex yerine gerekirse gemini, claude veya antigravity yazın. Windows’ta python3 yerine py -3 kullanın. Salt okunur tanılama dosya yollarını ve veritabanı özetini denetler. Modelleri çalıştırmaz.
+
+`python3 kurulum.py --client codex --doctor`
+
+
+- **Güncelleme:** `python3 kurulum.py --client codex --update`
+- **Mevcut kuruluma sonradan HTR + sinirsel dil modeli ekleme:** `python3 kurulum.py --client codex --update --with-htr` *(Python 3.10+ gerektirir; mevcut veritabanı ve ayarlarınız korunur)*
+- **Kaldırma:** `python3 kurulum.py --client codex --uninstall` *(diğer skill ve MCP ayarlarınız korunur)*
 - **Sorun Giderme:**
   - *Python sürüm hatası:* Python 3.9 veya üzeri gerekir (`python3 --version`).
   - *Görüntü işleme paketleri:* `kurulum.py` varsayılan olarak Pillow, NumPy, OpenCV ve PyMuPDF bağımlılıklarını yalnızca izole `.venv` içine kurar; gerekirse `--skip-pip` ile atlanabilir.
@@ -165,3 +170,5 @@ Gerçek bir Osmanlı arşiv belgesinin tıpkıbasımı ve sistemin ürettiği **
 - **Sürüm Notları:** [CHANGELOG.md](CHANGELOG.md).
 - **Akademik Atıf:** [CITATION.cff](CITATION.cff).
 - **Açık Bilgi Bankası (`osmanlica_public_kb.db.gz`):** Ayrı veri lisanslarına tabidir (CC BY-SA 4.0, Apache-2.0, MIT ve tarihî yer adları / HisTR için **CC BY-NC 4.0 — Ticari Olmayan Kullanım**). Ayrıntılar ve atıf bildirimleri için [LICENSE_NOTICES.md](LICENSE_NOTICES.md) dosyasına bakın.
+
+Yalıtılmış satır bölütleme için `OSMANLICA_KRAKEN_YOLO_PYTHON` değişkenini Kraken veya Ultralytics kurulu ortamdaki Python çalıştırılabilir dosyasının tam yoluna ayarlayın. `OSMANLICA_YOLO_LINE_MODEL` yerel YOLO ağırlık dosyasını göstermelidir.

@@ -41,7 +41,7 @@ A real Ottoman archival document facsimile and its **4-page full academic transc
    - **License separation:** Code is MIT-licensed, while the optional Helsinki models (`ota-roberta-base`, `ota-roberta-base-kadisicilleri`, `ota-mdeberta-v3-base-ner`) are **CC BY-NC 4.0** (non-commercial academic use).
    - **Lightweight core:** PyTorch, Transformers, Kraken, and model weights require ~5.75 GB of disk on macOS (`.venv_htr` ~850 MB + 4 lazily downloaded models ~4.9 GB) or ~7.5–9 GB on Windows/Linux with CUDA (each model downloads only on first use), and are isolated in an optional `.venv_htr` (`requirements-htr.txt`).
    - **Visual-evidence priority:** Core reading and rasm verification work without external ML layers; neural models provide optional advisory signals only.
-3. **Kraken scope & setup:** `--with-htr` (`requirements-htr.txt`) automatically prepares `OttomanNLP/Azra-1-Mini-0.8b` and the Helsinki neural LMs (downloaded lazily on first use). **`kraken` itself is not bundled in `requirements-htr.txt`**: to use Kraken for line segmentation/polygon masking (`satir_bol`) or local HTR (`satir_htr_oku`), install it separately inside `.venv_htr` (`pip install kraken`) and set `OSMANLICA_KRAKEN_MODEL=<path.mlmodel>` for Kraken recognition. Without Kraken, `satir_bol` seamlessly falls back to OpenCV.
+3. **Kraken scope & setup:** `--with-htr` (`requirements-htr.txt`) automatically prepares `OttomanNLP/Azra-1-Mini-0.8b` and the Helsinki neural LMs (downloaded lazily on first use). **`kraken` itself is not bundled in `requirements-htr.txt`**: to use Kraken for line segmentation/polygon masking (`satir_bol`) or local HTR (`satir_htr_oku`), install it separately inside `.venv_kraken_yolo` (`pip install kraken`) and set `OSMANLICA_KRAKEN_MODEL=<path.mlmodel>` for Kraken recognition. OpenCV is the default. Explicit requests for unavailable engines report errors.
 4. **Target architecture:**
    ```text
    OpenCV + Kraken + Ottoman Turkish HTR model + user's GPT/Gemini/Claude model + dictionary, rasm, and optional neural verification
@@ -74,10 +74,15 @@ python3 kurulum.py --client antigravity --with-htr   # or --client codex / claud
 CLI and desktop connectors are separate. Follow the [Gemini installation guide](docs/INSTALL_GEMINI.en.md) for setup, verification and security considerations ([Turkish](docs/KURULUM_GEMINI.md)).
 
 ### Update & Uninstall
+
+For updates, diagnostics and removal, use the original client name. Replace `codex` with `gemini`, `claude` or `antigravity`. Use `py -3` on Windows. The read-only check verifies paths and the database digest. It does not run models.
+
+`python3 kurulum.py --client codex --doctor`
+
 ```bash
-python3 kurulum.py --update
-python3 kurulum.py --update --with-htr   # Add optional .venv_htr (Azra HTR + Helsinki neural LMs) to an existing install
-python3 kurulum.py --uninstall
+python3 kurulum.py --client codex --update
+python3 kurulum.py --client codex --update --with-htr   # Add optional .venv_htr (Azra HTR + Helsinki neural LMs) to an existing install
+python3 kurulum.py --client codex --uninstall
 ```
 
 ### Documentation
@@ -87,3 +92,5 @@ python3 kurulum.py --uninstall
 - ChatGPT desktop with local computer access and MCP support: download the repository, run `python3 kurulum.py --client chatgpt` (Windows: `py -3 kurulum.py --client chatgpt`), then restart the server under Settings → MCP servers and open a new chat. Python 3.9+ is required. This uses the shared Codex configuration; a separate Codex CLI installation is not required. ChatGPT web needs a separate remote connection. See [docs/KURULUM_CHATGPT.md](docs/KURULUM_CHATGPT.md).
 - Usage examples: [docs/ORNEK_KULLANIM.md](docs/ORNEK_KULLANIM.md)
 - Open-data licenses & attributions: [LICENSE_NOTICES.md](LICENSE_NOTICES.md)
+
+For isolated segmentation, point `OSMANLICA_KRAKEN_YOLO_PYTHON` to the absolute Python executable in the environment containing Kraken or Ultralytics. Set `OSMANLICA_YOLO_LINE_MODEL` to your local YOLO weights.

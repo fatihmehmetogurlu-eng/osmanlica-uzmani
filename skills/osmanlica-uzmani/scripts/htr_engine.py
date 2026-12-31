@@ -444,6 +444,7 @@ def run_qwen_lora(
     adapter_dir: str,
     device_arg: str = "auto",
     max_new_tokens: int = 220,
+    prompt: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Colab/Kaggle'da eğitilen Qwen2.5-VL-3B Chain-of-Paleography LoRA adaptörüyle çıkarım."""
     import torch
@@ -460,7 +461,7 @@ def run_qwen_lora(
     base_model_id = str(cfg.get("base_model_name_or_path") or "Qwen/Qwen2.5-VL-3B-Instruct")
     local_only = os.environ.get("OSMANLICA_HF_OFFLINE", "").strip().lower() in ("1", "true", "yes")
     device, dtype = _select_torch_device_and_dtype(device_arg)
-    prompt = (
+    prompt = prompt or (
         "Bu Osmanlıca satır görüntüsünü iki aşamada aktar: "
         "Önce gördüğün Arap harfli ham metni <arab>...</arab> içinde, "
         "ardından TTK/TDV Latin çeviriyazısını <latn>...</latn> içinde yaz."
@@ -618,6 +619,11 @@ def run_kraken(image_paths: Sequence[Path], model_path: str) -> Dict[str, Any]:
     }
 
 
+def resolve_kraken_python(script_dir=None):
+    from satir_bol import resolve_kraken_yolo_python
+    return resolve_kraken_yolo_python(script_dir)
+
+
 def run_htr_subprocess(
     image_paths: Sequence[Path],
     backend: str = "azra",
@@ -626,12 +632,30 @@ def run_htr_subprocess(
     script_dir: Optional[Path] = None,
     timeout: int = 180,
 ) -> Dict[str, Any]:
-    py_bin = resolve_htr_python(script_dir=script_dir)
-    if py_bin is None:
-        return {
-            "durum": "yerel_model_yapilandirilmadi",
-            "mesaj": "İzole HTR Python ortamı (.venv_htr) veya OSMANLICA_HTR_PYTHON bulunamadı.",
-        }
+    if backend == "kraken":
+        try:
+            py_bin = resolve_kraken_python(script_dir=script_dir)
+        except RuntimeError as exc:
+            return {
+                "durum": "yerel_model_yapilandirilmadi",
+                "backend": "kraken",
+                "mesaj": str(exc),
+            }
+        if py_bin is None:
+            return {
+                "durum": "yerel_model_yapilandirilmadi",
+                "backend": "kraken",
+                "mesaj": "İzole Kraken Python ortamı (.venv_kraken_yolo) veya OSMANLICA_KRAKEN_YOLO_PYTHON bulunamadı.",
+            }
+    else:
+        py_bin = resolve_htr_python(script_dir=script_dir)
+        if py_bin is None:
+            return {
+                "durum": "yerel_model_yapilandirilmadi",
+                "mesaj": "İzole HTR Python ortamı (.venv_htr) veya OSMANLICA_HTR_PYTHON bulunamadı.",
+            }
+    if not py_bin.is_file() or not os.access(py_bin, os.X_OK):
+        return {"durum": "backend_hatasi", "backend": backend, "error": "Python çalıştırılamıyor"}
     engine_path = Path(__file__).resolve()
     cmd = [
         str(py_bin),
@@ -654,19 +678,16 @@ def run_htr_subprocess(
         "PYTHONUTF8": "1",
         "PYTHONIOENCODING": "utf-8",
     }
-    proc = subprocess.run(
-        cmd,
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-    )
+    try:
+        proc = subprocess.run(cmd, env=env, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return {"durum": "backend_hatasi", "backend": backend, "error": str(exc)}
     if proc.returncode != 0:
         return {
             "durum": "backend_hatasi",
             "backend": backend,
+            "returncode": proc.returncode,
             "error": (proc.stderr or proc.stdout or f"returncode={proc.returncode}")[-600:],
         }
     # Parse last JSON line emitted on stdout

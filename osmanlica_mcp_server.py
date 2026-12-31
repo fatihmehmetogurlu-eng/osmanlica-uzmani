@@ -624,13 +624,14 @@ def tool_satir_htr_oku(args: Dict[str, Any]) -> Any:
     use_azra = False
     use_qwen_lora = False
     default_lora_dir = SCRIPT_DIR / "models" / "osmanlica_qwen25vl_lora_final"
+    use_churro = backend_req == "churro"
     if backend_req == "kraken":
         use_kraken = True
     elif backend_req == "qwen_lora":
         use_qwen_lora = True
     elif backend_req == "azra":
         use_azra = True
-    else:
+    elif backend_req == "auto":
         if kraken_model and Path(kraken_model).is_file() and not vlm_model and htr_py is None:
             use_kraken = True
         elif (vlm_model or htr_py is not None) and not disable_auto_azra:
@@ -638,7 +639,7 @@ def tool_satir_htr_oku(args: Dict[str, Any]) -> Any:
         elif kraken_model and Path(kraken_model).is_file():
             use_kraken = True
 
-    if not use_kraken and not use_azra and not use_qwen_lora:
+    if not use_churro and not use_kraken and not use_azra and not use_qwen_lora:
         return {
             "durum": "yerel_model_yapilandirilmadi",
             "dosya": src_path.name,
@@ -661,52 +662,59 @@ def tool_satir_htr_oku(args: Dict[str, Any]) -> Any:
         return out_payload
 
     if use_kraken:
-        if not kraken_model or not Path(kraken_model).is_file():
-            return {"durum": "yerel_model_bulunamadi", "backend": "kraken", "OSMANLICA_KRAKEN_MODEL": kraken_model}
-        try:
-            from PIL import Image
-            from kraken import rpred, blla
-            from kraken.lib import models
-            model = models.load_any(kraken_model)
-            im = Image.open(src_path).convert("RGB")
-            preds = list(rpred.rpred(model, im, blla.segment(im)))
-            raw_text = " ".join(p.prediction for p in preds if getattr(p, "prediction", "")).strip()
-            import re as _re
-            token_entries = []
-            for p in preds:
-                pred_text = getattr(p, "prediction", "") or ""
-                confs = list(getattr(p, "confidences", None) or [])
-                line_avg = float(sum(confs) / len(confs)) if confs else 0.70
-                for m in _re.finditer(r"\S+", pred_text):
-                    if len(confs) == len(pred_text) and m.end() > m.start():
-                        slice_c = confs[m.start():m.end()]
-                        tok_conf = float(sum(slice_c) / len(slice_c))
-                    else:
-                        tok_conf = line_avg
-                    token_entries.append({"text": m.group(0), "confidence": round(tok_conf, 4)})
-            out = {
-                "durum": "ok",
+        kraken_path = Path(kraken_model).expanduser() if kraken_model else None
+        if not kraken_model or kraken_path is None or not kraken_path.is_file():
+            return {
+                "durum": "yerel_model_bulunamadi",
                 "backend": "kraken",
-                "model": Path(kraken_model).name,
-                "ham_metin": raw_text,
-                "gorsel_kanit_ayrimi": {
-                    "ham_htr_metni": raw_text,
-                    "gorsel_kesit_yolu": str(src_path),
-                    "insan_dogrulamasi_degildir": True,
-                    "kalibre_edildi": False,
-                    "metinsel_destek_notu": "HTR çıktısı insan onaylı görsel kanıt değildir; sözlük ve rasm adayları yalnızca metinsel destektir.",
-                },
-                "guven_kapisi": post_ocr_dogrula.gate_ocr_prior(
-                    token_entries, threshold=threshold, hat_turu=hat_turu, gorsel_kesit_yolu=str(src_path)
+                "OSMANLICA_KRAKEN_MODEL": kraken_model,
+                "mesaj": (
+                    "Kraken HTR için geçerli bir .mlmodel dosyası yapılandırılmamış veya bulunamadı "
+                    "(OSMANLICA_KRAKEN_MODEL). Kraken satır bölütleme (blla) HTR tanıma değildir."
                 ),
             }
-            return _attach_rasm(raw_text, out)
-        except Exception as exc:
-            return {"durum": "backend_hatasi", "backend": "kraken", "error": f"{type(exc).__name__}: {exc}"}
+        res = htr_engine.run_htr_subprocess(
+            [src_path],
+            backend="kraken",
+            device=cihaz,
+            model_path=str(kraken_path),
+            script_dir=SCRIPT_DIR,
+            timeout=180,
+        )
+        if res.get("durum") != "ok" or not res.get("results"):
+            return res
+        first = res["results"][0]
+        raw_text = str(first.get("ham_metin") or "").strip()
+        token_entries = list(first.get("token_entries") or [])
+        out = {
+            "durum": "ok",
+            "backend": "kraken",
+            "model": res.get("model") or kraken_path.name,
+            "load_seconds": res.get("load_seconds"),
+            "seconds": first.get("seconds"),
+            "ham_metin": raw_text,
+            "gorsel_kanit_ayrimi": {
+                "ham_htr_metni": raw_text,
+                "gorsel_kesit_yolu": str(src_path),
+                "insan_dogrulamasi_degildir": True,
+                "kalibre_edildi": False,
+                "metinsel_destek_notu": "HTR çıktısı insan onaylı görsel kanıt değildir; sözlük ve rasm adayları yalnızca metinsel destektir.",
+            },
+            "guven_kapisi": post_ocr_dogrula.gate_ocr_prior(
+                token_entries, threshold=threshold, hat_turu=hat_turu, gorsel_kesit_yolu=str(src_path)
+            ),
+        }
+        return _attach_rasm(raw_text, out)
 
-    # Azra / Qwen2.5-VL LoRA via isolated .venv_htr subprocess
-    target_backend = "qwen_lora" if use_qwen_lora else "azra"
-    target_model = vlm_model or (str(default_lora_dir) if use_qwen_lora else "")
+    if use_churro:
+        target_backend = "churro"
+        target_model = os.environ.get("OSMANLICA_CHURRO_MODEL", "").strip()
+    elif use_qwen_lora:
+        target_backend = "qwen_lora"
+        target_model = vlm_model or str(default_lora_dir)
+    else:
+        target_backend = "azra"
+        target_model = vlm_model or ""
     if htr_py is None:
         return {
             "durum": "yerel_model_bulunamadi",
@@ -722,8 +730,10 @@ def tool_satir_htr_oku(args: Dict[str, Any]) -> Any:
         script_dir=SCRIPT_DIR,
         timeout=600 if use_qwen_lora else 180,
     )
-    if res.get("durum") != "ok" or not res.get("results"):
+    if res.get("durum") != "ok":
         return res
+    if not res.get("results") or (use_churro and res.get("backend") != "churro"):
+        return {"durum": "backend_hatasi", "backend": target_backend, "error": "HTR yanıtı doğrulanamadı"}
     first = res["results"][0]
     raw_text = str(first.get("ham_metin") or "").strip()
     token_entries = list(first.get("token_entries") or [])
