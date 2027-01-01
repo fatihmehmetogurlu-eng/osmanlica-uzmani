@@ -1,4 +1,4 @@
-# Osmanlıca Uzmanı (v3.2.7)
+# Osmanlıca Uzmanı (v3.2.8)
 
 **Osmanlıca Uzmanı**, kendi yapay zekâ modelinizle (Antigravity, Gemini, ChatGPT, Codex, Claude Code veya MCP destekli diğer istemcilerle) Osmanlı Türkçesi arşiv belgelerini, matbu metinleri ve el yazmalarını yüksek disiplinle okumanızı, transkribe etmenizi ve tarihsel olarak doğrulamanızı sağlayan açık kaynaklı bir uzmanlık becerisi ve yerel araç setidir.
 
@@ -15,6 +15,7 @@
 > Bu paket görsel ön-işleme (`belge_hazirla`), eğri satır bölütleme (`satir_bol`), 17 yerel MCP aracıyla rasm/sözlük/prosopografi/diplomatik doğrulama ve okuma disiplinini sağlar. **Ham karakter okuma (CER/WER) ise öncelikle istemcinizde seçtiğiniz çok-kipli (vision) modele (Gemini / Claude / GPT) veya isteğe bağlı `--with-htr` ile kurulan yerel HTR modeline (`Azra-1-Mini-0.8b` / `CHURRO-3B`) bağlıdır.** En iyi sonuç için güçlü bir vision modelini yerel dosya yolu ve (isteğe bağlı) `--with-htr` ile birlikte kullanın.
 
 > **Son sürümler**
+> - **`v3.2.8`** — Denetim düzeltmeleri: özel arşive güvenli okuma kaydı, FTS arama, MCP hata durumları, tarih doğrulaması ve kurulum kaldırma güvenliği. Açık bilgi bankası v3.2.5 değişmedi.
 > - **`v3.2.7`** — Gemini CLI kurulumu eklendi. Kurucu, güncellemeyi geçici dizinde sınar ve hata durumunda önceki kurulumu geri yüklemeyi dener. Kurulumunuzu `--doctor` ile denetleyebilirsiniz. Okuma karşılaştırması Osmanlıca harf ayrımlarını korur, sayı değişikliklerini ve atlanan kelimeleri işaretler.
 > - **`v3.2.6`:** F7–F12 güvenlik/platform düzeltmeleri (SQLite `file:` URI kaçışı, PAGE-XML `DOCTYPE` ve IIIF `requiredStatement` koruması, `PALEO_TWIN_MAP` / Latin trigram fallback), CI önbellekleme (`macos-latest` timeout çözümü), saf MIT `LICENSE`, `CHANGELOG.md` ve `CITATION.cff` eklendi (`v3.2.5` açık bilgi bankası değişmeden kullanılır).
 > - **`v3.2.5`:** `ibare_ara.py` için izole `latin_ibare_frekans` (`5.450`) yedeği ve genişletilmiş istatistiksel/olgusal bilgi bankası (`3.034.276` bigram, `2.024.804` trigram, `407.268` dönem frekansı, `55.170` unigram, `1.308` ricâl, `2.066` diplomatik kalıp; sıfır ham-metin sızıntısı).
@@ -173,3 +174,11 @@ Güncelleme, tanılama ve kaldırma için kurulumda seçtiğiniz istemciyi belir
 - **Açık Bilgi Bankası (`osmanlica_public_kb.db.gz`):** Ayrı veri lisanslarına tabidir (CC BY-SA 4.0, Apache-2.0, MIT ve tarihî yer adları / HisTR için **CC BY-NC 4.0 — Ticari Olmayan Kullanım**). Ayrıntılar ve atıf bildirimleri için [LICENSE_NOTICES.md](LICENSE_NOTICES.md) dosyasına bakın.
 
 Yalıtılmış satır bölütleme için `OSMANLICA_KRAKEN_YOLO_PYTHON` değişkenini Kraken veya Ultralytics kurulu ortamdaki Python çalıştırılabilir dosyasının tam yoluna ayarlayın. `OSMANLICA_YOLO_LINE_MODEL` yerel YOLO ağırlık dosyasını göstermelidir.
+
+### Özel arşive okuma ekleme
+
+Açık bilgi bankası salt okunurdur. Mevcut özel arşiv veritabanınıza okuma eklemek için `python osmanlica_sorgula.py --arsiv-db /yol/ozel_arsiv.db --okuma-ekle okuma.json` kullanın. `--okumalar` ile aynı arşivi sorgulamak için de `--arsiv-db` belirtin. Arşiv dosyası önceden mevcut olmalı ve `dogrulanmis_okumalar` tablosunu içermelidir.
+
+Siyâkat görsel ve örnek veri dosyaları bu pakete dahil değildir; bu nedenle `siyakat.py test` örnek verisi bulunmadığını bildirir.
+
+Takvim aracında Hicrî ve Rûmî 200–399 arası üç haneli yıllar Osmanlı arşiv geleneği varsayılarak 1000 eklenerek yorumlanır. Tarihî bağlamı ayrıca kontrol edin; kesin günü belirtilmeyen veya yaklaşık tarih ifadeleri kesin güne çevrilmez.

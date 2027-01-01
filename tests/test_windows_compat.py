@@ -111,10 +111,19 @@ def test_f4_verify_sqlite_db_handles_hash_in_path(tmp_path: Path) -> None:
 
 
 def test_f5_update_codex_toml_config_escapes_quotes(tmp_path: Path, monkeypatch) -> None:
-    # '"' is illegal in NTFS directory names on Windows, so mock _default_allowed_image_roots
-    # while still verifying full TOML generation and parsing via _update_codex_toml_config.
-    home = tmp_path / 'dir"quote' / "home"
+    # '"' is illegal in Windows directory names. Exercise the serialization
+    # of a synthetic quoted path without resolving that impossible path on NTFS.
+    home = tmp_path.resolve() / 'dir"quote' / "home"
     toml_path = tmp_path / "config.toml"
+    if os.name == "nt":
+        real_resolve = type(home).resolve
+
+        def resolve_test_path(path, *args, **kwargs):
+            if path == home:
+                return home
+            return real_resolve(path, *args, **kwargs)
+
+        monkeypatch.setattr(type(home), "resolve", resolve_test_path)
     monkeypatch.setattr(kurulum, "_default_allowed_image_roots", lambda _h: str(home / "work"))
     kurulum._update_codex_toml_config(
         toml_path,
@@ -126,7 +135,9 @@ def test_f5_update_codex_toml_config_escapes_quotes(tmp_path: Path, monkeypatch)
     parsed = parser.loads(toml_path.read_text(encoding="utf-8"))
     srv = parsed["mcp_servers"]["osmanlica-uzmani"]
     assert srv["command"] == str(home / "python.exe")
+    assert srv["args"] == [str(home / "osmanlica_mcp_server.py")]
     assert srv["env"]["OSMANLICA_HOME"] == str(home.resolve())
+    assert srv["env"]["OSMANLICA_ALLOWED_IMAGE_ROOTS"] == str(home / "work")
     assert kurulum._toml_escape_basic(r'a\b"c') == r'a\\b\"c'
 
 

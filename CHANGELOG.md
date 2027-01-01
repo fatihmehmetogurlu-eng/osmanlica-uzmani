@@ -2,6 +2,15 @@
 
 All notable changes to **Osmanlıca Uzmanı** are documented in this file.
 
+## v3.2.8 (2027-01-02)
+
+- Keep the public KB read-only and require a separate existing private archive for adding readings.
+- Escape FTS5 input; report MCP failures with `isError`; accept Gregorian dates and reject incomplete dates.
+- Preserve unmanaged files during uninstall and exclude private database files and sidecars from Git.
+- Document missing Siyakat resources and evaluation limitations; refresh source checksums.
+- Extend CI coverage across Linux, Windows and macOS, including Python 3.9 on Ubuntu 24.04.
+- Reuse the unchanged v3.2.5 open KB. No new OCR/HTR accuracy claim.
+
 ## v3.2.7 (2026-12-31)
 
 - Gemini CLI configuration and skill installation via `--client gemini` on macOS, Windows and Linux; separate from Antigravity settings.

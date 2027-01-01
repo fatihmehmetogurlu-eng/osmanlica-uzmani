@@ -769,14 +769,19 @@ def tool_takvim_cevir(args: Dict[str, Any]) -> Any:
 
     hicri = str(args.get("hicri", "")).strip()
     rumi = str(args.get("rumi", "")).strip()
+    miladi = str(args.get("miladi", "")).strip()
     metin = str(args.get("metin", "")).strip()
 
-    if metin and not hicri and not rumi:
+    if metin and not hicri and not rumi and not miladi:
         return {"tespit_edilen_tarihler": takvim_cevir.extract_dates_from_text(metin)}
 
     result: Dict[str, Any] = {}
     h_iso = None
     r_iso = None
+
+    if miladi:
+        y, m, d = takvim_cevir.parse_date_string(miladi, calendar_type="miladi")
+        result["miladi_donusum"] = takvim_cevir.convert_all(y, m, d, source_type="miladi")
 
     if hicri:
         parsed_h = takvim_cevir.parse_date_string(hicri, calendar_type="hicri")
@@ -809,7 +814,7 @@ def tool_takvim_cevir(args: Dict[str, Any]) -> Any:
             )
 
     if not result:
-        return {"error": "hicri, rumi veya metin parametrelerinden en az biri gerekli."}
+        return {"error": "hicri, rumi, miladi veya metin parametrelerinden en az biri gerekli."}
     return result
 
 
@@ -1191,6 +1196,7 @@ TOOLS: List[Dict[str, Any]] = [
             "properties": {
                 "hicri": {"type": "string", "description": "Örn: 25 Şevvâl 311"},
                 "rumi": {"type": "string", "description": "Örn: 19 Nisan 310"},
+                "miladi": {"type": "string", "description": "Örn: 1909-04-03"},
                 "metin": {"type": "string", "description": "İçinden tarih ayıklanacak metin"},
             },
         },
@@ -1588,7 +1594,7 @@ def _handle_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 "id": req_id,
                 "result": {
                     "content": content_blocks,
-                    "isError": False,
+                    "isError": isinstance(raw_payload, dict) and bool(raw_payload.get("error")),
                 },
             }
         except Exception as exc:

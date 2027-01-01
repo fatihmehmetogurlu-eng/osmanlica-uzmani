@@ -36,6 +36,11 @@ def normalize_tr(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def _fts_query(text: str) -> str:
+    # FTS5 string literals escape embedded double quotes by doubling them.
+    return " AND ".join('"' + word.replace('"', '""') + '"' + ('*' if len(word) >= 2 else '') for word in text.split())
+
+
 def query_dictionary(conn: sqlite3.Connection, q: str, limit: int = 15):
     cur = conn.cursor()
     nq = normalize_tr(q)
@@ -124,7 +129,10 @@ def query_places(conn: sqlite3.Connection, q: str, limit: int = 15):
 def query_books(conn: sqlite3.Connection, q: str, limit: int = 10):
     cur = conn.cursor()
     print(f"=== KİTAP VE DİPLOMATİK ARAMA SONUÇLARI: '{q}' ===")
-    fts_q = " AND ".join(f'"{w}"*' if len(w) >= 2 else f'"{w}"' for w in q.split())
+    fts_q = _fts_query(q)
+    if not fts_q:
+        print("  Sonuç bulunamadı.")
+        return
     rows = cur.execute(
         """SELECT s.kitap_adi, s.dosya_adi, s.sayfa_no,
                   snippet(kitap_sayfalari_fts, 1, '>>', '<<', ' ... ', 40)
@@ -150,7 +158,10 @@ def query_books(conn: sqlite3.Connection, q: str, limit: int = 10):
 def query_videos(conn: sqlite3.Connection, q: str, limit: int = 10):
     cur = conn.cursor()
     print(f"=== YOUTUBE DERS TRANSKRİPTLERİ SONUÇLARI: '{q}' ===")
-    fts_q = " AND ".join(f'"{w}"*' if len(w) >= 2 else f'"{w}"' for w in q.split())
+    fts_q = _fts_query(q)
+    if not fts_q:
+        print("  Sonuç bulunamadı.")
+        return
     rows = cur.execute(
         """SELECT y.video_id, y.kanal, y.oynatma_listesi, y.baslik,
                   snippet(youtube_dersleri_fts, 4, '>>', '<<', ' ... ', 40)
@@ -416,18 +427,25 @@ def main():
     parser.add_argument("-i", "--ibare", help="Terkip, izâfet ve bürokratik kalıp ibare tamamlama")
     parser.add_argument("-s", "--siyakat", help="Siyâkat, Divân rakamları ve takvim/bürokrasi rumuzları sorgusu")
     parser.add_argument("-d", "--diplomatik", help="Diplomatik kalıplar ve formüller sorgusu")
-    parser.add_argument("--fon", help="BOA fon kodları (48 fon) ve Elkâb-ı Resmiyye (26 kayıt) sorgusu")
+    parser.add_argument("--fon", help="BOA fon kodları ve Elkâb-ı Resmiyye sorgusu")
     parser.add_argument("--olcu", help="Osmanlı ölçü, tartı ve sikke birimleri (26 kayıt) sorgusu")
     parser.add_argument("-r", "--rical", help="Osmanlı ricâli ve yabancı şahsiyetler kronolojisi (isim, alias veya yıl)")
     parser.add_argument("--devlet", default="", help="--rical sorgusunda devlet/bölge filtresi")
     parser.add_argument("--okumalar", nargs="?", const="*", help="Doğrulanmış arşiv okumalarını ara veya listele")
-    parser.add_argument("--okuma-ekle", help="JSON dosyasından yeni doğrulanmış okuma kaydet")
+    parser.add_argument("--okuma-ekle", help="JSON dosyasından mevcut özel arşiv veritabanına okuma kaydet (--arsiv-db gerektirir)")
+    parser.add_argument("--arsiv-db", type=Path, help="Mevcut özel arşiv SQLite dosyası; --okumalar ve --okuma-ekle için")
     parser.add_argument("--kamus-harf", help="Kâmûs-ı Türkî ve Redhouse harf babı sayfa indeksi")
     parser.add_argument("-n", "--limit", type=int, default=10, help="Sonuç sayısı sınırı")
     args = parser.parse_args()
 
+    if args.okuma_ekle and not args.arsiv_db:
+        parser.error("--okuma-ekle için mevcut özel arşiv dosyasını --arsiv-db ile belirtin.")
+    if args.arsiv_db and not args.arsiv_db.is_file():
+        parser.error("Arşiv veritabanı bulunamadı; mevcut bir dosya belirtin.")
+    if args.okuma_ekle and os.path.exists(DB_PATH) and os.path.samefile(args.arsiv_db, DB_PATH):
+        parser.error("Açık bilgi bankasına yazılamaz; ayrı bir özel arşiv veritabanı kullanın.")
     if not os.path.exists(DB_PATH):
-        print(f"Hata: Veritabanı bulunamadı ({DB_PATH}). Önce build_osmanlica_kb.py çalıştırın.")
+        print(f"Hata: Veritabanı bulunamadı ({DB_PATH}). Önce kurulum.py çalıştırın.")
         sys.exit(1)
 
     conn = _open_kb_readonly(profile=None, base_dir=Path(__file__).resolve().parent)
@@ -452,9 +470,14 @@ def main():
     if args.rical:
         query_rical(conn, args.rical, devlet=args.devlet, limit=args.limit)
     if args.okumalar is not None:
-        query_okumalar(conn, args.okumalar, args.limit)
+        if args.arsiv_db:
+            with sqlite3.connect(f"{args.arsiv_db.resolve().as_uri()}?mode=ro", uri=True) as archive:
+                query_okumalar(archive, args.okumalar, args.limit)
+        else:
+            query_okumalar(conn, args.okumalar, args.limit)
     if args.okuma_ekle:
-        add_okuma_from_json(conn, args.okuma_ekle)
+        with sqlite3.connect(f"{args.arsiv_db.resolve().as_uri()}?mode=rw", uri=True) as archive:
+            add_okuma_from_json(archive, args.okuma_ekle)
     if args.kamus_harf:
         query_kamus_letter(conn, args.kamus_harf)
     conn.close()

@@ -1,4 +1,4 @@
-# Osmanlıca Uzmanı (v3.2.7) — Ottoman Turkish Archival Reading Skill & Local MCP Suite
+# Osmanlıca Uzmanı (v3.2.8) — Ottoman Turkish Archival Reading Skill & Local MCP Suite
 
 **Osmanlıca Uzmanı** is an open-source skill and local Model Context Protocol (MCP) toolset that works with **your own AI model** (Antigravity, Codex, Claude Code, or other MCP-compatible clients) to read, transcribe, and historically verify Ottoman Turkish archival documents and printed texts.
 
@@ -15,6 +15,7 @@
 > This package provides image preprocessing (`belge_hazirla`), curved-line segmentation (`satir_bol`), 17 local MCP tools for rasm/lexicon/prosopography/diplomatic verification, and the reading workflow. **Raw character accuracy (CER/WER) depends primarily on the multimodal (vision) model chosen in your client (Gemini / Claude / GPT) or the optional local HTR model installed with `--with-htr` (`Azra-1-Mini-0.8b` / `CHURRO-3B`).** For best results, pair a strong vision model with the local file path and (optionally) `--with-htr`.
 
 > **Recent releases**
+> - **`v3.2.8`** — Audit fixes: safe reading entries in a separate private archive, FTS searches, MCP error reporting, exact-date validation and safer uninstall. The v3.2.5 public KB is unchanged.
 > - **`v3.2.7`** — Added Gemini CLI support. The installer checks updates in a temporary directory and attempts to restore the previous installation on failure. Use `--doctor` to check your setup. Reading comparisons preserve Ottoman letter distinctions and flag changed numbers and missing words.
 > - **`v3.2.6`:** F7–F12 security & cross-platform fixes (SQLite `file:` URI escaping, PAGE-XML `DOCTYPE` and IIIF `requiredStatement` guards, `PALEO_TWIN_MAP` / Latin trigram fallback), CI caching (`macos-latest` timeout fix), pure MIT `LICENSE`, `CHANGELOG.md`, and `CITATION.cff` (reuses the unchanged `v3.2.5` open KB asset).
 > - **`v3.2.5`:** Isolated `latin_ibare_frekans` (`5,450`) fallback in `ibare_ara.py` and expanded open statistical/factual KB (`3,034,276` bigrams, `2,024,804` trigrams, `407,268` period freqs, `55,170` unigrams, `1,308` prosopography entries, `2,066` diplomatic formulas; zero raw-text leaks).
@@ -95,3 +96,11 @@ python3 kurulum.py --client codex --uninstall
 - Open-data licenses & attributions: [LICENSE_NOTICES.md](LICENSE_NOTICES.md)
 
 For isolated segmentation, point `OSMANLICA_KRAKEN_YOLO_PYTHON` to the absolute Python executable in the environment containing Kraken or Ultralytics. Set `OSMANLICA_YOLO_LINE_MODEL` to your local YOLO weights.
+
+### Adding a reading to a private archive
+
+The public knowledge base is read-only. To add a reading, use `python osmanlica_sorgula.py --arsiv-db /path/private_archive.db --okuma-ekle reading.json`. Use `--arsiv-db` with `--okumalar` to search that same archive. The archive file and its `dogrulanmis_okumalar` table must already exist.
+
+Siyakat image assets and example data are not included in this package; `siyakat.py test` reports the missing examples.
+
+For Hijri and Rumi dates, three-digit years from 200 through 399 are interpreted as Ottoman archival abbreviations by adding 1000. Check the historical context; missing or approximate days are not converted as exact dates.

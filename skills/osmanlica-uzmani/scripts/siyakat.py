@@ -356,7 +356,7 @@ def gorsel_yolu(isaret: Isaret) -> Path:
 def isaret_katalogu_yukle() -> list:
     katalog_yolu = DATA_KLASORU / "isaretler.json"
     if not katalog_yolu.exists():
-        return []
+        raise FileNotFoundError("Siyâkat işaret kataloğu bu pakete dahil değil: data/isaretler.json")
     veri = json.loads(katalog_yolu.read_text(encoding="utf-8"))
     if isinstance(veri, dict):
         return veri.get("isaretler", [])
@@ -371,7 +371,7 @@ def yaz(n: int) -> dict:
         "okunus": tr_oku_duzgun(n),
         "siyakat_dizisi_sagdan_sola": dizi,
         "soldan_saga_gorunum": list(reversed(dizi)),
-        "gorseller": [f"assets/sayilar/{d}.png" for d in dizi],
+        "gorseller": [str(gorsel_yolu(d)) for d in dizi if gorsel_yolu(d).is_file()],
     }
 
 
@@ -466,7 +466,11 @@ def yekun_dogrula(
 
 
 def _test() -> int:
-    veri = json.loads((DATA_KLASORU / "ornekler.json").read_text(encoding="utf-8"))
+    ornekler_yolu = DATA_KLASORU / "ornekler.json"
+    if not ornekler_yolu.is_file():
+        print("Test verisi bu pakete dahil değil: data/ornekler.json", file=sys.stderr)
+        return 2
+    veri = json.loads(ornekler_yolu.read_text(encoding="utf-8"))
     hata = 0
     for o in veri["ornekler"]:
         n = int(o["sayi"])

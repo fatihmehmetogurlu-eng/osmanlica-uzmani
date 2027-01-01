@@ -24,7 +24,14 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python-version: ["3.12"]
+        python-version: ["3.9", "3.10", "3.11", "3.12"]
+        # Python 3.9 binaries are available for Ubuntu 24.04, not 26.04.
+        exclude:
+          - os: ubuntu-latest
+            python-version: "3.9"
+        include:
+          - os: ubuntu-24.04
+            python-version: "3.9"
 
     steps:
       - name: Disable Git CRLF conversion
@@ -85,7 +92,11 @@ jobs:
           PYTHONIOENCODING: "utf-8"
         run: |
           python - <<'PY'
-          import json, pathlib, subprocess, sys, tempfile, tomllib
+          import json, pathlib, subprocess, sys, tempfile
+          try:
+              import tomllib
+          except ModuleNotFoundError:
+              import tomli as tomllib
 
           db_src = str(pathlib.Path(".ci_cache/osmanlica_public_kb.db.gz").resolve())
 
@@ -169,7 +180,6 @@ jobs:
 
   verify-macos:
     name: macos-latest (py3.12)
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'release' || github.event_name == 'schedule'
     runs-on: macos-latest
     timeout-minutes: 25
     steps:

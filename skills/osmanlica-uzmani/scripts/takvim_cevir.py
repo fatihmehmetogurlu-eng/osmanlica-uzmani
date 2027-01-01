@@ -247,12 +247,18 @@ def parse_date_string(txt, calendar_type="hicri"):
     # YYYY-MM-DD formatı
     m_iso = re.match(r"^(\d{3,4})[\-\/\.](\d{1,2})[\-\/\.](\d{1,2})$", txt)
     if m_iso:
-        return int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3))
+        year = int(m_iso.group(1))
+        if 200 <= year <= 399 and calendar_type in ("hicri", "rumi"):
+            year += 1000
+        return year, int(m_iso.group(2)), int(m_iso.group(3))
 
     # DD-MM-YYYY formatı
     m_dmy = re.match(r"^(\d{1,2})[\-\/\.](\d{1,2})[\-\/\.](\d{3,4})$", txt)
     if m_dmy:
-        return int(m_dmy.group(3)), int(m_dmy.group(2)), int(m_dmy.group(1))
+        year = int(m_dmy.group(3))
+        if 200 <= year <= 399 and calendar_type in ("hicri", "rumi"):
+            year += 1000
+        return year, int(m_dmy.group(2)), int(m_dmy.group(1))
 
     nums = [int(n) for n in re.findall(r"\b\d+\b", txt)]
 
@@ -273,16 +279,8 @@ def parse_date_string(txt, calendar_type="hicri"):
     if day is None:
         if "gurre" in norm_all or "غره" in norm_all:
             day = 1
-        elif "selh" in norm_all or "سلخ" in norm_all:
-            day = 29
-        elif "evail" in norm_all or "اوايل" in norm_all or "اوائل" in norm_all:
-            day = 5
-        elif "evasit" in norm_all or "اواسط" in norm_all:
-            day = 15
-        elif "evahir" in norm_all or "اواخر" in norm_all:
-            day = 25
         else:
-            day = 1
+            raise ValueError(f"Kesin gün belirtilmemiş veya tarih yaklaşık: '{txt}'")
 
     # Önce tüm metin üzerinde ay adını ara (çok kelimeli Rûmî/Hicrî aylar için kritik)
     month = None

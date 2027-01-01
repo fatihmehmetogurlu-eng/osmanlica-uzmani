@@ -2,7 +2,7 @@
 
 Bu belge, uygulamadaki `SiyakatLogic` sınıfının (bkz. `kaynak-uygulama/lib/main.dart`) kurallarını
 kod okumadan uygulanabilecek biçimde anlatır. Python/JS portları (`scripts/`) bu kuralların birebir
-karşılığıdır ve `data/ornekler.json` içindeki 1524 örnekle sınanmıştır.
+karşılığı olarak uyarlanmıştır. Kaynak projedeki 1524 örnek bu pakete dahil değildir; bu pakette test sonucu iddia edilmez.
 
 > **Gösterim:** "dizi" = yazım sırası. **İlk eleman en sağdaki işarettir.** Örneğin `100 + 5 + 20` dizisi
 > kâğıtta sağdan sola `[100] [5] [20]` diye durur; soldan sağa bakıldığında `[20] [5] [100]` görünür.

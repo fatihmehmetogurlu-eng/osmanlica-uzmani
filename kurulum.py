@@ -119,7 +119,7 @@ OPTIONAL_LOCAL_BUNDLE_FILES = (
 
 def _read_version() -> str:
     vp = REPO_ROOT / "VERSION"
-    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "3.2.7"
+    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "3.2.8"
 
 
 def _sha256_file(path: Path) -> str:
@@ -1688,6 +1688,12 @@ def uninstall(
 
     if client == "gemini":
         _guard_gemini_uninstall(install_home, skill_dir, mcp_config_path)
+
+    # Complete ownership checks before removing either the skill or MCP entry.
+    if install_home.exists() and _read_managed_marker(install_home) is None and not force:
+        raise PermissionError(f"Yönetilmeyen kurulum dizini silinmedi: {install_home}")
+    if skill_dir.exists() and not (_is_managed_dir(skill_dir) or force):
+        raise PermissionError(f"Yönetilmeyen skill dizini silinmedi: {skill_dir}")
 
     if skill_dir.exists():
         if _is_managed_dir(skill_dir) or force:
