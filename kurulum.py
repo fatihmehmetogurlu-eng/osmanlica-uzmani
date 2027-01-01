@@ -119,7 +119,7 @@ OPTIONAL_LOCAL_BUNDLE_FILES = (
 
 def _read_version() -> str:
     vp = REPO_ROOT / "VERSION"
-    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "3.2.7"
+    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "3.2.8"
 
 
 def _sha256_file(path: Path) -> str:
