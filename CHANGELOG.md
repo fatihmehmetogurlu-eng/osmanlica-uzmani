@@ -1,39 +1,41 @@
-# Changelog
+# Değişiklik Geçmişi
 
-All notable changes to **Osmanlıca Uzmanı** are documented in this file.
+**Osmanlıca Uzmanı** projesindeki önemli değişiklikler bu dosyada belgelenir.
+
+[English changelog](CHANGELOG.en.md)
 
 ## v3.2.8 (2027-01-02)
 
-- Keep the public KB read-only and require a separate existing private archive for adding readings.
-- Escape FTS5 input; report MCP failures with `isError`; accept Gregorian dates and reject incomplete dates.
-- Preserve unmanaged files during uninstall and exclude private database files and sidecars from Git.
-- Document missing Siyakat resources and evaluation limitations; refresh source checksums.
-- Extend CI coverage across Linux, Windows and macOS, including Python 3.9 on Ubuntu 24.04.
-- Reuse the unchanged v3.2.5 open KB. No new OCR/HTR accuracy claim.
+- Açık bilgi bankası salt okunur tutuldu; yeni okuma kayıtları eklemek için mevcut, ayrı bir özel arşiv kullanılması zorunlu kılındı.
+- FTS5 girişleri güvenli biçimde kaçışlandı; MCP hataları `isError` ile bildiriliyor; Milâdî tarihler kabul ediliyor, eksik tarihler reddediliyor.
+- Kaldırma işlemi sırasında kurulumun yönetmediği dosyalar korunuyor; özel veritabanları ve yardımcı dosyaları Git dışında tutuluyor.
+- Eksik Siyâkat kaynakları ve değerlendirme sınırlamaları belgelendi; kaynak dosyaların sağlama toplamları güncellendi.
+- Linux, Windows ve macOS için sürekli entegrasyon (CI) kapsamı genişletildi; Ubuntu 24.04 üzerinde Python 3.9 da test kapsamına alındı.
+- v3.2.5 açık bilgi bankası değişmeden kullanılıyor. OCR/HTR okuma doğruluğunda yeni bir artış iddia edilmiyor.
 
 ## v3.2.7 (2026-12-31)
 
-- Gemini CLI configuration and skill installation via `--client gemini` on macOS, Windows and Linux; separate from Antigravity settings.
-- Turkish and English Gemini setup guides including manually verified Gemini for Mac Local MCP connection and security limitations.
-- Stage and verify updates before replacing files. Preserve client settings, attempt rollback on failure and retain recovery copies if restoration fails.
-- Add read-only installation diagnostics with `--doctor` and a reproducible source manifest check. Resolve equivalent paths when recording installation ownership for Gemini CLI removal.
-- Preserve Ottoman letter distinctions and detect number changes and omitted words when comparing readings.
-- Run optional Kraken and YOLO line detectors in a separate Python process. Keep OpenCV as the default and report a mismatch if CHURRO was requested but another backend responded.
-- The public knowledge base remains at v3.2.5. This maintenance release makes no claim of improved handwriting recognition accuracy.
+- macOS, Windows ve Linux üzerinde `--client gemini` ile Gemini CLI yapılandırması ve beceri kurulumu eklendi; Antigravity ayarlarından ayrı tutuluyor.
+- Gemini için Türkçe ve İngilizce kurulum kılavuzları eklendi; elle doğrulanan Gemini for Mac yerel MCP bağlantısı ve güvenlik sınırlamaları belgelendi.
+- Güncellemeler dosyalar değiştirilmeden önce hazırlanıp doğrulanıyor. İstemci ayarları korunuyor, hata durumunda geri alma deneniyor ve geri yükleme başarısız olursa kurtarma kopyaları saklanıyor.
+- `--doctor` ile salt okunur kurulum tanılaması ve yeniden üretilebilir kaynak manifestosu denetimi eklendi. Gemini CLI kaldırma işlemi için kurulum sahipliği kaydedilirken eşdeğer dosya yolları çözümleniyor.
+- Okumalar karşılaştırılırken Osmanlıca harf ayrımları korunuyor; sayı değişiklikleri ve atlanan kelimeler tespit ediliyor.
+- İsteğe bağlı Kraken ve YOLO satır tespit araçları ayrı bir Python sürecinde çalıştırılıyor. OpenCV varsayılan olarak korunuyor; CHURRO istendiği hâlde başka bir arka uç yanıt verirse uyumsuzluk bildiriliyor.
+- Açık bilgi bankası v3.2.5 olarak kaldı. Bu bakım sürümü, el yazısı tanıma doğruluğunda artış iddia etmiyor.
 
 ## v3.2.6 (2026-12-30)
 
-- **Security & cross-platform fixes (F7–F12):**
-  - Escaped remaining read-only SQLite `file:` URIs for paths containing `#` (`osmanlica_core.py`, `rasm_ara.py`, `post_ocr_dogrula.py`, `feedback_memory.py`, `scripts/eval_ottoarch_gold.py`).
-  - Rejected `DOCTYPE` declarations beyond the initial 4 KB in `pagexml_iiif.py` XML import (F8) and safely handled `null` `requiredStatement` in IIIF manifests (F9).
-  - Mapped v3.2.4 Unicode variants in `PALEO_TWIN_MAP` (F10) and added Latin `prev2`/`next2` trigram fallback in `rasm_ara.py` scoring (F11).
-  - Fixed `kurulum.py` argparse description to use `_read_version()`.
-- **CI reliability & speed:** Added pip caching, `.ci_cache` caching for `osmanlica_public_kb.db.gz`, single download per runner, and `--db-source` + `--skip-pip` reuse across the 3 client install tests (resolving `macos-latest` 15-minute timeouts).
-- **Repository & licensing hygiene:**
-  - Converted `LICENSE` to pure standard MIT so GitHub detects the license cleanly (data licensing remains documented in `LICENSE_NOTICES.md`).
-  - Added `CHANGELOG.md` and restored `CITATION.cff` (`v3.2.6`).
-  - Synchronized stale `README.md` v3.2.4 statistics to match the v3.2.5 open KB.
-- **Database asset:** Reuses the unchanged `v3.2.5` `osmanlica_public_kb.db.gz` via `db_release_manifest.json`.
+- **Güvenlik ve platformlar arası düzeltmeler (F7–F12):**
+  - Yolunda `#` bulunan dosyalar için kalan salt okunur SQLite `file:` URI'lerinde kaçış işlemi uygulandı (`osmanlica_core.py`, `rasm_ara.py`, `post_ocr_dogrula.py`, `feedback_memory.py`, `scripts/eval_ottoarch_gold.py`).
+  - `pagexml_iiif.py` XML içe aktarımında ilk 4 KB'ın ötesindeki `DOCTYPE` bildirimleri de reddedildi (F8); IIIF manifestolarındaki `null` değerli `requiredStatement` güvenle işlendi (F9).
+  - v3.2.4 Unicode varyantları `PALEO_TWIN_MAP` içinde eşlendi (F10); `rasm_ara.py` puanlamasına Latin `prev2`/`next2` üçlü kelime dizisi yedeği eklendi (F11).
+  - `kurulum.py` argparse açıklaması `_read_version()` kullanacak biçimde düzeltildi.
+- **CI güvenilirliği ve hızı:** pip önbelleği, `osmanlica_public_kb.db.gz` için `.ci_cache` önbelleği, her çalıştırıcıda tek indirme ve üç istemci kurulum testinde `--db-source` + `--skip-pip` ile yeniden kullanım eklendi (`macos-latest` 15 dakikalık zaman aşımı sorunları giderildi).
+- **Depo ve lisans düzenlemeleri:**
+  - GitHub'ın lisansı doğru tanıması için `LICENSE` standart MIT metnine dönüştürüldü (veri lisansları `LICENSE_NOTICES.md` dosyasında belgelenmeye devam ediyor).
+  - `CHANGELOG.md` eklendi ve `CITATION.cff` geri yüklendi (`v3.2.6`).
+  - `README.md` dosyasındaki eski v3.2.4 istatistikleri v3.2.5 açık bilgi bankasıyla uyumlu hâle getirildi.
+- **Veritabanı dosyası:** `db_release_manifest.json` üzerinden değişmemiş `v3.2.5` `osmanlica_public_kb.db.gz` dosyası yeniden kullanılıyor.
 
 ## v3.2.5 (2026-12-29)
 

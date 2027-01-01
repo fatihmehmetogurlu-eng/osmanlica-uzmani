@@ -19,7 +19,7 @@
 > - **`v3.2.7`** — Added Gemini CLI support. The installer checks updates in a temporary directory and attempts to restore the previous installation on failure. Use `--doctor` to check your setup. Reading comparisons preserve Ottoman letter distinctions and flag changed numbers and missing words.
 > - **`v3.2.6`:** F7–F12 security & cross-platform fixes (SQLite `file:` URI escaping, PAGE-XML `DOCTYPE` and IIIF `requiredStatement` guards, `PALEO_TWIN_MAP` / Latin trigram fallback), CI caching (`macos-latest` timeout fix), pure MIT `LICENSE`, `CHANGELOG.md`, and `CITATION.cff` (reuses the unchanged `v3.2.5` open KB asset).
 > - **`v3.2.5`:** Isolated `latin_ibare_frekans` (`5,450`) fallback in `ibare_ara.py` and expanded open statistical/factual KB (`3,034,276` bigrams, `2,024,804` trigrams, `407,268` period freqs, `55,170` unigrams, `1,308` prosopography entries, `2,066` diplomatic formulas; zero raw-text leaks).
-> - For full release history, see [CHANGELOG.md](CHANGELOG.md).
+> - For full release history, see [CHANGELOG.en.md](CHANGELOG.en.md) · [Türkçe](CHANGELOG.md).
 
 > **Important tip for long, faded, or dense documents:** Rather than only dragging the image into chat, sharing its **local file path** (e.g., `/Users/.../Desktop/document.webp`) is specifically recommended. This lets `belge_hazirla` and `satir_bol` run at full original resolution without chat-upload downscaling, applying Sauvola background cleanup, curved-line deskewing, and line-by-line zoomed crops for the highest reading accuracy. *(On macOS Finder, right-click the file, hold `Option (⌥)`, and choose **"Copy ... as Pathname"**.)*
 
@@ -89,7 +89,7 @@ python3 kurulum.py --client codex --uninstall
 
 ### Documentation
 - Turkish README: [README.md](README.md)
-- Changelog: [CHANGELOG.md](CHANGELOG.md)
+- Changelog: [CHANGELOG.en.md](CHANGELOG.en.md) · [Türkçe](CHANGELOG.md)
 - Citation metadata: [CITATION.cff](CITATION.cff)
 - ChatGPT desktop with local computer access and MCP support: download the repository, run `python3 kurulum.py --client chatgpt` (Windows: `py -3 kurulum.py --client chatgpt`), then restart the server under Settings → MCP servers and open a new chat. Python 3.9+ is required. This uses the shared Codex configuration; a separate Codex CLI installation is not required. ChatGPT web needs a separate remote connection. See [docs/KURULUM_CHATGPT.md](docs/KURULUM_CHATGPT.md).
 - Usage examples: [docs/ORNEK_KULLANIM.md](docs/ORNEK_KULLANIM.md)

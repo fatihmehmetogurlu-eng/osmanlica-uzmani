@@ -19,7 +19,7 @@
 > - **`v3.2.7`** — Gemini CLI kurulumu eklendi. Kurucu, güncellemeyi geçici dizinde sınar ve hata durumunda önceki kurulumu geri yüklemeyi dener. Kurulumunuzu `--doctor` ile denetleyebilirsiniz. Okuma karşılaştırması Osmanlıca harf ayrımlarını korur, sayı değişikliklerini ve atlanan kelimeleri işaretler.
 > - **`v3.2.6`:** F7–F12 güvenlik/platform düzeltmeleri (SQLite `file:` URI kaçışı, PAGE-XML `DOCTYPE` ve IIIF `requiredStatement` koruması, `PALEO_TWIN_MAP` / Latin trigram fallback), CI önbellekleme (`macos-latest` timeout çözümü), saf MIT `LICENSE`, `CHANGELOG.md` ve `CITATION.cff` eklendi (`v3.2.5` açık bilgi bankası değişmeden kullanılır).
 > - **`v3.2.5`:** `ibare_ara.py` için izole `latin_ibare_frekans` (`5.450`) yedeği ve genişletilmiş istatistiksel/olgusal bilgi bankası (`3.034.276` bigram, `2.024.804` trigram, `407.268` dönem frekansı, `55.170` unigram, `1.308` ricâl, `2.066` diplomatik kalıp; sıfır ham-metin sızıntısı).
-> - Tüm sürüm geçmişi için bkz. [CHANGELOG.md](CHANGELOG.md).
+> - Tüm sürüm geçmişi için bkz. [CHANGELOG.md](CHANGELOG.md) · [English](CHANGELOG.en.md).
 
 > **Ek ücretli API gerekmez:** Kendi yapay zekâ uygulamanızın mevcut modelini kullanır. Tüm sözlük, rasm, yer adı, siyâkat, ebced ve takvim doğrulamaları **bilgisayarınızda tamamen çevrimdışı** çalışır.
 
@@ -169,7 +169,7 @@ Güncelleme, tanılama ve kaldırma için kurulumda seçtiğiniz istemciyi belir
 ## Lisans, Atıf ve Açık Veri Bildirimleri
 
 - **Yazılım Kodu:** [LICENSE](LICENSE) (MIT Lisansı).
-- **Sürüm Notları:** [CHANGELOG.md](CHANGELOG.md).
+- **Sürüm Notları:** [CHANGELOG.md](CHANGELOG.md) · [English](CHANGELOG.en.md).
 - **Akademik Atıf:** [CITATION.cff](CITATION.cff).
 - **Açık Bilgi Bankası (`osmanlica_public_kb.db.gz`):** Ayrı veri lisanslarına tabidir (CC BY-SA 4.0, Apache-2.0, MIT ve tarihî yer adları / HisTR için **CC BY-NC 4.0 — Ticari Olmayan Kullanım**). Ayrıntılar ve atıf bildirimleri için [LICENSE_NOTICES.md](LICENSE_NOTICES.md) dosyasına bakın.
 
