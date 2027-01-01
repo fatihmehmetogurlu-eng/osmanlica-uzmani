@@ -10,14 +10,14 @@ Bir yapay zekâ modeli veya araştırmacı, arşivdeki bitişik bir siyakat grub
 
 Uygulamanın kendi görsel veri setinde bile bu durumun doğrudan örnekleri mevcuttur. Aşağıdaki tabloda sağda müstakil parçalar, solda ise bunların arşiv usulü bitişik yazılmış hâlleri görülmektedir:
 
-![Müstakil ve Bitişik Örnekler](../assets/tablo/bitisik-ornekler.png)
+[Görsel bu pakete dahil değil]
 
 Çok basamaklı bir sayıda (`125.125 = 100 + 5 + 20000 + 100 + 5 + 20`) müstakil dizilim ile kalem kaldırmadan ufak çizgilerle bitiştirilmiş dizilim arasındaki fark şöyledir:
 
 - **Müstakil görünüm (uygulama):**
-  ![125.125 müstakil](../assets/tablo/ornek_125125_mustakil.png)
+  [Görsel bu pakete dahil değil]
 - **Ufak bağlantı çizgisiyle bitiştirilmiş görünüm (simülasyon):**
-  ![125.125 bitişik](../assets/tablo/ornek_125125_bitisik.png)
+  [Görsel bu pakete dahil değil]
 
 ---
 
@@ -85,8 +85,8 @@ Uygulamada **`60`** (`60.png`) yüksek ve geniş bir `ح` harfi görünümünded
 - **Ayırt etme kuralı:** Kısa/eğik arşiv **`60`** işaretinde **üst-sol yatay çizgi sola doğru belirgin biçimde uzun** çıkar ve keskin bir köşeyle aşağı-sağa kırılır (`ح` başı korunur). **`80`** (*semânûn*) ise üst-sol çıkıntısı çok kısa, gövdesi daha dik ve yuvarlak bir `U` çanağıdır.
 - **Kesin sağlama:** Yekûn sağlamasında onlar basamağında `20` veya `40` fark (`80 - 60 = 20`) görülüyorsa `60 ↔ 80` eğik yazım varyantını mutlaka sınayın.
 
-![Arşivde Yazım Eğikliği Varyantları: 2 ↔ 8 ve 60 ↔ 80](../assets/tablo/egik-yazim-varyantlari.png)
-*(Tekil kesitler: `assets/arsiv-varyantlari/2_arsiv_egik.png`, `60_arsiv_kisa_1.png`, `60_arsiv_kisa_2.png`)*
+[Görsel bu pakete dahil değil]
+*(Tekil kesitler bu pakete dahil değildir.)*
 
 ---
 

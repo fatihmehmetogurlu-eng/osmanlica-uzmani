@@ -25,7 +25,7 @@ Rakamı okumaya başlamadan hemen önce belgenin türünü ve rakamın bağlı o
 Python (Pillow / OpenCV) çalıştırabiliyorsanız, görüntüyü tam sayfa üzerinden uzaktan okumaya çalışmayın:
 1. Siyakat sayısının bulunduğu bölgeyi yüksek çözünürlüklü olarak kırpın (`crop`) ve `2x–3x` büyütün.
 2. Kontrastı artırın (gerekirse gri tonlama + hafif eşikleme uygulayın, ancak **ince bağlantı çizgilerini yok edecek aşırı sert ikili eşiklemeden kaçının** — bağlantı çizgisinin gövdeden daha soluk olması bölütlemede en önemli ipucudur!).
-3. Referans tablolarını (`assets/tablo/siyakat-tablosu-temel.png`, `siyakat-tablosu-buyuk.png` ve `bitisik-ornekler.png`) yan yana açarak şekil eşleştirmesi yapın.
+3. Erişiminiz olan lisanslı referans tablolarını kullanarak şekil eşleştirmesi yapın; görseller bu pakete dahil değildir.
 
 ---
 
@@ -34,7 +34,7 @@ Python (Pillow / OpenCV) çalıştırabiliyorsanız, görüntüyü tam sayfa üz
 `references/bitisik-yazim.md` kurallarına göre:
 1. Zinciri **en sağdan en sola** doğru tarayın.
 2. Varsa `merre mie elf` (`×100.000`) ve `elf` (`×1000` bin formları) çapalarını işaretleyin.
-3. İnce bağlantı çizgilerinden (vasl) ayırarak her parçayı `assets/sayilar/<değer>.png` kataloğundaki bir işarete eşleyin.
+3. İnce bağlantı çizgilerinden (vasl) ayırarak her parçayı kullandığınız lisanslı görsel katalogdaki bir işarete eşleyin; görseller bu pakette bulunmaz.
 4. Belirsiz veya mürekkebi dağılmış/silik parçalar için en yakın **2 veya 3 aday işareti** not alın (ör. `5` vs `4`, `30` vs `40`, `200` vs `500`, `7000` vs `4000`).
 
 ---

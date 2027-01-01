@@ -11,7 +11,7 @@ Bu şema, uzman onaylı ve sızıntısız Osmanlıca belge/satır test kümeleri
 | `fon_kodu` | `string` | Hayır | BOA fon kodu (ör. `ŞD`, `BEO`, `DH.MKT`) |
 | `script` | `string` | Evet | Hat türü: `rika`, `divani`, `talik`, `siyakat`, `nesih`, `matbu` |
 | `image_path` | `string` | Evet | Orijinal veya temiz kırpılmış belge/satır görsel yolu |
-| `image_sha256` | `string` | Evet | Görsel dosyasının SHA-256 özeti (`import_sd_gold.py` otomatik üretir) |
+| `image_sha256` | `string` | Evet | Görsel dosyasının SHA-256 özeti; veri kümesini hazırlayan tarafından sağlanır |
 | `image_phash` | `string` | Evet | Görselin algısal dHash özeti (bölünme/sızıntı kontrolü için) |
 | `orientation_deg` | `number` | Hayır | Görsel yönü (varsayılan `0`; 90° dikey taranmış belgeler işaretlenmelidir) |
 | `reference_latin` | `string` | Evet | Uzman onaylı akademik Latin transkripsiyon |

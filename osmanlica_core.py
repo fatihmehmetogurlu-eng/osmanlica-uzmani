@@ -85,7 +85,7 @@ def get_version(base_dir: Optional[Path] = None) -> str:
         vp = cand / "VERSION"
         if vp.is_file():
             return vp.read_text(encoding="utf-8").strip()
-    return "2.4.2.3"
+    return "unknown"
 
 
 def lugatim_url(word: str) -> str:

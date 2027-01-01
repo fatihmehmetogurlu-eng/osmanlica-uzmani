@@ -95,3 +95,11 @@ python3 kurulum.py --client codex --uninstall
 - Open-data licenses & attributions: [LICENSE_NOTICES.md](LICENSE_NOTICES.md)
 
 For isolated segmentation, point `OSMANLICA_KRAKEN_YOLO_PYTHON` to the absolute Python executable in the environment containing Kraken or Ultralytics. Set `OSMANLICA_YOLO_LINE_MODEL` to your local YOLO weights.
+
+### Adding a reading to a private archive
+
+The public knowledge base is read-only. To add a reading, use `python osmanlica_sorgula.py --arsiv-db /path/private_archive.db --okuma-ekle reading.json`. Use `--arsiv-db` with `--okumalar` to search that same archive. The archive file and its `dogrulanmis_okumalar` table must already exist.
+
+Siyakat image assets and example data are not included in this package; `siyakat.py test` reports the missing examples.
+
+For Hijri and Rumi dates, three-digit years from 200 through 399 are interpreted as Ottoman archival abbreviations by adding 1000. Check the historical context; missing or approximate days are not converted as exact dates.

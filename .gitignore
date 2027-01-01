@@ -13,3 +13,15 @@ __pycache__/
 # OS metadata
 .DS_Store
 Thumbs.db
+
+# Local data, documents and SQLite sidecars must never be committed by accident.
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.db.gz
+crops/
+work/
+.osmanlica_public_managed.json

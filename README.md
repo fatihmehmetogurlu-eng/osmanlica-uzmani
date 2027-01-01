@@ -173,3 +173,11 @@ Güncelleme, tanılama ve kaldırma için kurulumda seçtiğiniz istemciyi belir
 - **Açık Bilgi Bankası (`osmanlica_public_kb.db.gz`):** Ayrı veri lisanslarına tabidir (CC BY-SA 4.0, Apache-2.0, MIT ve tarihî yer adları / HisTR için **CC BY-NC 4.0 — Ticari Olmayan Kullanım**). Ayrıntılar ve atıf bildirimleri için [LICENSE_NOTICES.md](LICENSE_NOTICES.md) dosyasına bakın.
 
 Yalıtılmış satır bölütleme için `OSMANLICA_KRAKEN_YOLO_PYTHON` değişkenini Kraken veya Ultralytics kurulu ortamdaki Python çalıştırılabilir dosyasının tam yoluna ayarlayın. `OSMANLICA_YOLO_LINE_MODEL` yerel YOLO ağırlık dosyasını göstermelidir.
+
+### Özel arşive okuma ekleme
+
+Açık bilgi bankası salt okunurdur. Mevcut özel arşiv veritabanınıza okuma eklemek için `python osmanlica_sorgula.py --arsiv-db /yol/ozel_arsiv.db --okuma-ekle okuma.json` kullanın. `--okumalar` ile aynı arşivi sorgulamak için de `--arsiv-db` belirtin. Arşiv dosyası önceden mevcut olmalı ve `dogrulanmis_okumalar` tablosunu içermelidir.
+
+Siyâkat görsel ve örnek veri dosyaları bu pakete dahil değildir; bu nedenle `siyakat.py test` örnek verisi bulunmadığını bildirir.
+
+Takvim aracında Hicrî ve Rûmî 200–399 arası üç haneli yıllar Osmanlı arşiv geleneği varsayılarak 1000 eklenerek yorumlanır. Tarihî bağlamı ayrıca kontrol edin; kesin günü belirtilmeyen veya yaklaşık tarih ifadeleri kesin güne çevrilmez.
