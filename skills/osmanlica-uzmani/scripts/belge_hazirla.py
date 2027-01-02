@@ -64,15 +64,18 @@ def load_image(input_path, page_num=0):
         try:
             import fitz
             doc = fitz.open(resolved)
-            if len(doc) == 0:
+            try:
+                if len(doc) == 0:
+                    raise ValueError(f"PDF belgesi boş (0 sayfa): {resolved}")
+                if page_num < 0 or page_num >= len(doc):
+                    raise ValueError(
+                        f"Geçersiz PDF sayfa numarası: {page_num} (toplam {len(doc)} sayfa, 0 tabanlı)."
+                    )
+                page = doc[page_num]
+                pix = page.get_pixmap(dpi=220)
+                img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+            finally:
                 doc.close()
-                raise ValueError(f"PDF belgesi boş (0 sayfa): {resolved}")
-            if page_num < 0 or page_num >= len(doc):
-                page_num = 0
-            page = doc[page_num]
-            pix = page.get_pixmap(dpi=220)
-            img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-            doc.close()
             return img
         except ImportError:
             raise RuntimeError("PDF okumak için PyMuPDF (fitz) gerekli; .venv içinde pymupdf kurulu olmalıdır.")
@@ -145,14 +148,14 @@ def extract_red_ink_surh(img, min_ratio: float = 0.0015):
         ((H <= 12) | (H >= 168))
         & (S >= 65)
         & (V >= 35)
-        & (V <= 235)
+        & (V <= 255)
         & (a_ch >= 145)
     ).astype(np.uint8)
 
-    # Tekil 1-2 px gürültüyü temizle
+    # Tekil 1 px tuz-biber gürültüsünü temizle; >=2 px kırmızı noktaları koru
     num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(red_mask, connectivity=8)
     for lbl in range(1, num_labels):
-        if stats[lbl, cv2.CC_STAT_AREA] <= 2:
+        if stats[lbl, cv2.CC_STAT_AREA] <= 1:
             red_mask[labels == lbl] = 0
 
     surh_px = int(np.count_nonzero(red_mask))
@@ -420,7 +423,7 @@ def segment_document_lines(
     stamp_regions = detect_page_stamp_regions(img)
     curved_meta = detect_curved_text_lines(img, backend=backend, detect_columns=detect_columns)
     lines = [(m["y_top"], m["y_merkez"], m["y_bot"]) for m in curved_meta]
-    annotated, _ = create_numbered_lines_image(img, lines)
+    annotated, _ = create_numbered_lines_image(img, lines, curved_meta=curved_meta)
 
     guide_path = os.path.join(outdir, "00_numarali_satir_kilavuzu.jpg")
     annotated.save(guide_path, "JPEG", quality=92)
@@ -624,12 +627,10 @@ def detect_and_deskew(img):
     for c in contours:
         area = cv2.contourArea(c)
         if area > 1000:
-            rect = cv2.minAreaRect(c)
-            angle = rect[-1]
-            if angle < -45:
-                angle = -(90 + angle)
-            else:
-                angle = -angle
+            (_, _), (rw, rh), angle = cv2.minAreaRect(c)
+            # OpenCV 3 ([-90, 0)) ve OpenCV 4.5+ ((0, 90]) uyumlu uzun eksen eğimi
+            if rw < rh:
+                angle = angle - 90.0 if angle > 0 else angle + 90.0
             if abs(angle) < 25:
                 angles.append(angle)
 

@@ -365,13 +365,21 @@ def isaret_katalogu_yukle() -> list:
 
 def yaz(n: int) -> dict:
     dizi = siyakat_parcala(n)
+    harita = [
+        {"isaret": d, "dosya": str(gorsel_yolu(d)) if gorsel_yolu(d).is_file() else None}
+        for d in dizi
+    ]
+    eksik = [h["isaret"] for h in harita if h["dosya"] is None]
+    herhangi_biri_var = any(h["dosya"] is not None for h in harita)
     return {
         "sayi": n,
         "sayi_noktali": f"{n:,}".replace(",", "."),
         "okunus": tr_oku_duzgun(n),
         "siyakat_dizisi_sagdan_sola": dizi,
         "soldan_saga_gorunum": list(reversed(dizi)),
-        "gorseller": [str(gorsel_yolu(d)) for d in dizi if gorsel_yolu(d).is_file()],
+        "gorseller": [h["dosya"] for h in harita] if herhangi_biri_var else [],
+        "gorsel_haritasi": harita,
+        "eksik_gorseller": eksik,
     }
 
 

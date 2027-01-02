@@ -55,11 +55,10 @@ def _str_to_points(pts_str: str) -> List[List[int]]:
     return out
 
 
-def _line_geometry(line: Dict[str, Any], w: int, h: int) -> Tuple[List[List[int]], List[List[int]]]:
-    """Satır metadata'sından (coords_polygon, baseline_points) üretir ve sınırlar içine kırpar."""
+def _line_geometry(line: Dict[str, Any], w: int, h: int) -> Tuple[List[List[int]], Optional[List[List[int]]]]:
+    """Satır metadata'sından (coords_polygon, baseline_points_or_None) üretir; gerçek baseline yoksa uydurmaz."""
     y_top = float(line.get("y_top", 0))
     y_bot = float(line.get("y_bot", max(y_top + 10, min(h - 1, y_top + 40))))
-    y_mid = float(line.get("y_merkez", (y_top + y_bot) / 2.0))
     x0 = float(line.get("x_left", line.get("x0", 0)))
     x1 = float(line.get("x_right", line.get("x1", w - 1)))
 
@@ -76,12 +75,10 @@ def _line_geometry(line: Dict[str, Any], w: int, h: int) -> Tuple[List[List[int]
 
     raw_base = line.get("baseline") or line.get("curve_points")
     if isinstance(raw_base, list) and len(raw_base) >= 2:
-        baseline = [list(_clamp_pt(p[0], p[1], w, h)) for p in raw_base if len(p) >= 2]
+        pts = [list(_clamp_pt(p[0], p[1], w, h)) for p in raw_base if len(p) >= 2]
+        baseline: Optional[List[List[int]]] = pts if len(pts) >= 2 else None
     else:
-        baseline = [
-            list(_clamp_pt(x0, y_mid, w, h)),
-            list(_clamp_pt(x1, y_mid, w, h)),
-        ]
+        baseline = None
     return coords, baseline
 
 
@@ -125,7 +122,8 @@ def export_pagexml(
         coords, baseline = _line_geometry(line, w, h)
         tl = ET.SubElement(region, f"{{{PAGE_NS}}}TextLine", {"id": line_id})
         ET.SubElement(tl, f"{{{PAGE_NS}}}Coords", {"points": _points_to_str(coords, w, h)})
-        ET.SubElement(tl, f"{{{PAGE_NS}}}Baseline", {"points": _points_to_str(baseline, w, h)})
+        if baseline:
+            ET.SubElement(tl, f"{{{PAGE_NS}}}Baseline", {"points": _points_to_str(baseline, w, h)})
 
         text_val = (
             trans.get(line_id)
@@ -197,6 +195,7 @@ def import_pagexml(xml_path: Union[str, Path]) -> Dict[str, Any]:
             "id": lid,
             "coords": coords,
             "baseline": baseline,
+            "has_baseline": len(baseline) >= 2,
             "text": text,
             "bbox": bbox,
         })

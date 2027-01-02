@@ -4,6 +4,19 @@
 
 [English changelog](CHANGELOG.en.md)
 
+## v3.2.9 (2027-01-02)
+
+- Ölçülemeyen HTR token olasılıklarında sahte `0.70` güven skoru kaldırıldı (`None`); `gate_ocr_prior` ölçülmemiş güveni zorunlu incelemeye alır (`unmeasured_confidence_count`).
+- `run_azra` anti-loop kurtarmasında `loop_recovered` yalnız döngü gerçekten çözüldüğünde `True` döner, `loop_unresolved` ve FIFO güven kuyruğu eklendi; `osmanlica_mcp_server.py` döngü/sıkışma bayraklarını istemciye iletir. `_azra_line` ölü `512/h` hesabı temizlendi ve aşırı yatay boş kenar kırpması eklendi.
+- `satir_bol.py`: OpenCV yokken `backend="fallback_grid"` etiketi ve `h < 4` koruması; poligon maskesinde satır yüksekliğine duyarlı dikey i’câm/nokta genişletme; YOLO çıktısında sağdan sola (RTL) çok sütunlu sıralama.
+- `post_ocr_dogrula.py`: Sıfır/negatif ağırlık düzeltmesi, tek kaynakta `konsensus_yuzde=None` ve `needs_zoom=True`, 2/3 çoğunluk eşiği (`2/3`), silme (`<bos>`) oyu kazandığında pivot kelimenin geri eklenmemesi ve karışık Arap/Latin alfabe koruması.
+- `belge_hazirla.py`: Aralık dışı PDF sayfa numarasında `ValueError`, OpenCV 4.5+ uyumlu `minAreaRect` eğim hesabı ve sürh maskesinde parlak kırmızı (`V <= 255`) ile küçük nokta koruması.
+- `neural_lm.py`: Kelime sınırı (`\b`) tabanlı hukuk/kadı sicili model yönlendirmesi (`"eser"` / `"askeri"` / `"serasker"` yanlış tetiklenmez).
+- `feedback_memory.py`: `uzman_onayi` sütunu olmayan eski şemada fail-closed `{}`, boş `rasm_iskelet` kayıtlarının eşleşen kayıtları ilk 100'den itmemesi ve DB hatalarının gizlenmemesi.
+- `muhur_eslestir.py`: JSON katalogda `--ekle-etiket` eklemeden önce benzerlik sıralaması; `pagexml_iiif.py`: gerçek baseline yoksa `<Baseline>` uydurulmaz (`has_baseline`).
+- `v3.2.8` kenar düzeltmeleri: `takvim_cevir.py` 4 haneli `0287` yılını korur ve geçersiz ay/günü (artık yıl dahil) reddeder; `osmanlica_sorgula.py` yalnız `--arsiv-db` işleminde ana KB gerektirmez ve `--okuma-ekle`'yi `--okumalar`'dan önce çalıştırır; `siyakat.py` kısmi görsel dizininde indeks kaymasını önler (`gorsel_haritasi`, `eksik_gorseller`); `.gitignore` bağımsız `.jsonl`/okuma çıktılarını ve ham görsel dökümlerini hariç tutar.
+- v3.2.5 açık bilgi bankası değişmeden kullanılıyor. Yeni bir OCR/HTR CER/WER ölçümü veya doğruluk artışı iddia edilmiyor.
+
 ## v3.2.8 (2027-01-02)
 
 - Açık bilgi bankası salt okunur tutuldu; yeni okuma kayıtları eklemek için mevcut, ayrı bir özel arşiv kullanılması zorunlu kılındı.

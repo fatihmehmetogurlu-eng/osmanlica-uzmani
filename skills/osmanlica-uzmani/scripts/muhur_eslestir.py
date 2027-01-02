@@ -220,17 +220,17 @@ def main() -> int:
             out["en_yakin_muhurler"] = search_seal_parquet_catalog(fp, kat_p, top_k=5)
         else:
             items = json.loads(kat_p.read_text(encoding="utf-8")) if kat_p.exists() else []
-            if args.ekle_etiket:
-                items.append({"etiket": args.ekle_etiket, "gorsel": args.gorsel, "backend": used_backend, "vec": fp})
-                kat_p.parent.mkdir(parents=True, exist_ok=True)
-                kat_p.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
-                out["eklendi"] = args.ekle_etiket
             scored = [
                 {"etiket": it["etiket"], "benzerlik": round(cosine_sim(fp, it["vec"]), 4), "gorsel": it.get("gorsel", "")}
                 for it in items if len(it.get("vec", [])) == len(fp)
             ]
             scored.sort(key=lambda x: x["benzerlik"], reverse=True)
             out["en_yakin_muhurler"] = scored[:5]
+            if args.ekle_etiket:
+                items.append({"etiket": args.ekle_etiket, "gorsel": args.gorsel, "backend": used_backend, "vec": fp})
+                kat_p.parent.mkdir(parents=True, exist_ok=True)
+                kat_p.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+                out["eklendi"] = args.ekle_etiket
 
     print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0

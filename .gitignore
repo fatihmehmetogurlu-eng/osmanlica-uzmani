@@ -24,4 +24,16 @@ Thumbs.db
 *.db.gz
 crops/
 work/
+ciktilar/
+outputs/
+local_images/
+scans/
+belgeler/
+*.jsonl
+*_okuma.json
+*_reading.json
+*.ocr.json
+*.tif
+*.tiff
+*.webp
 .osmanlica_public_managed.json

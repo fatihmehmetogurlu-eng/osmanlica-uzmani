@@ -1,4 +1,4 @@
-# Osmanlıca Uzmanı (v3.2.8) — Ottoman Turkish Archival Reading Skill & Local MCP Suite
+# Osmanlıca Uzmanı (v3.2.9) — Ottoman Turkish Archival Reading Skill & Local MCP Suite
 
 **Osmanlıca Uzmanı** is an open-source skill and local Model Context Protocol (MCP) toolset that works with **your own AI model** (Antigravity, Codex, Claude Code, or other MCP-compatible clients) to read, transcribe, and historically verify Ottoman Turkish archival documents and printed texts.
 
@@ -15,6 +15,7 @@
 > This package provides image preprocessing (`belge_hazirla`), curved-line segmentation (`satir_bol`), 17 local MCP tools for rasm/lexicon/prosopography/diplomatic verification, and the reading workflow. **Raw character accuracy (CER/WER) depends primarily on the multimodal (vision) model chosen in your client (Gemini / Claude / GPT) or the optional local HTR model installed with `--with-htr` (`Azra-1-Mini-0.8b` / `CHURRO-3B`).** For best results, pair a strong vision model with the local file path and (optionally) `--with-htr`.
 
 > **Recent releases**
+> - **`v3.2.9`** — Core accuracy & audit fixes: unmeasured HTR confidence stays `None` (no fake `0.70`), honest anti-loop flags forwarded via MCP, dot-preserving polygon padding and YOLO RTL column sorting, consensus voting/mixed-script guards, deskew/sürh/PDF-page validation, word-boundary legal LM routing, fail-closed feedback boosts, seal catalog ordering, no fabricated PAGE-XML baselines, and calendar/archive/Siyakat edge-case fixes. The v3.2.5 public KB is unchanged; no new CER/WER claim.
 > - **`v3.2.8`** — Audit fixes: safe reading entries in a separate private archive, FTS searches, MCP error reporting, exact-date validation and safer uninstall. The v3.2.5 public KB is unchanged.
 > - **`v3.2.7`** — Added Gemini CLI support. The installer checks updates in a temporary directory and attempts to restore the previous installation on failure. Use `--doctor` to check your setup. Reading comparisons preserve Ottoman letter distinctions and flag changed numbers and missing words.
 > - **`v3.2.6`:** F7–F12 security & cross-platform fixes (SQLite `file:` URI escaping, PAGE-XML `DOCTYPE` and IIIF `requiredStatement` guards, `PALEO_TWIN_MAP` / Latin trigram fallback), CI caching (`macos-latest` timeout fix), pure MIT `LICENSE`, `CHANGELOG.md`, and `CITATION.cff` (reuses the unchanged `v3.2.5` open KB asset).
