@@ -840,10 +840,26 @@ def _normalize_consensus_tok(tok: str) -> str:
     return "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in value)
 
 
+_AR_LETTER_RE = re.compile(r"[\u0621-\u064A\u066E-\u06D3\u06D5\u06EE-\u06EF\u06FA-\u06FC\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFC]")
+_LAT_LETTER_RE = re.compile(r"[A-Za-zÇĞİÖŞÜçğıöşüÂÎÛâîûÊÔêô]")
+
+
+def _detect_reading_script(tokens: Sequence[str]) -> str:
+    has_ar = any(_AR_LETTER_RE.search(t) for t in tokens)
+    has_lat = any(_LAT_LETTER_RE.search(t) for t in tokens)
+    if has_ar and has_lat:
+        return "mixed"
+    if has_ar:
+        return "arabic"
+    if has_lat:
+        return "latin"
+    return "none"
+
+
 def align_multi_readings(
     readings: List[Any],
     weights: Optional[List[float]] = None,
-    agreement_threshold: float = 0.67,
+    agreement_threshold: float = 2.0 / 3.0,
 ) -> Dict[str, Any]:
     """
     N-yönlü (2..N model) çoklu okuma konsensüs oylayıcısı (medoid pivot + ağırlıklı oy).
@@ -856,15 +872,29 @@ def align_multi_readings(
         if isinstance(item, dict):
             txt = str(item.get("metin") or item.get("text") or "").strip()
             src = str(item.get("kaynak") or item.get("source") or f"model_{i+1}")
-            wt = float(item.get("agirlik", weights[i] if weights and i < len(weights) else 1.0) or 1.0)
+            raw_wt = item.get("agirlik")
+            if raw_wt is None and weights and i < len(weights):
+                raw_wt = weights[i]
+            wt = 1.0 if raw_wt is None else float(raw_wt)
         else:
             txt = str(item or "").strip()
             src = f"model_{i+1}"
-            wt = float(weights[i]) if weights and i < len(weights) else 1.0
+            wt = float(weights[i]) if weights and i < len(weights) and weights[i] is not None else 1.0
+        if not math.isfinite(wt) or wt < 0.0:
+            raise ValueError(f"Geçersiz okuma ağırlığı ({src}): {wt}")
+        if wt == 0.0:
+            continue
         if txt or len(readings) > 1:
             toks = _consensus_tokens(txt)
             norms = [_normalize_consensus_tok(t) for t in toks]
-            normalized_inputs.append({"kaynak": src, "metin": txt, "agirlik": max(0.01, wt), "toks": toks, "norms": norms})
+            normalized_inputs.append({
+                "kaynak": src,
+                "metin": txt,
+                "agirlik": wt,
+                "toks": toks,
+                "norms": norms,
+                "script": _detect_reading_script(toks),
+            })
 
     if not normalized_inputs:
         return {"model_sayisi": 0, "konsensus_orani": 0.0, "konsensus_yuzde": 0.0, "ortak_metin": "", "kelimeler": [], "uyusmazlik_sayisi": 0}
@@ -872,12 +902,30 @@ def align_multi_readings(
         only = normalized_inputs[0]
         return {
             "model_sayisi": 1,
+            "tek_kaynak": True,
             "pivot_kaynak": only["kaynak"],
-            "konsensus_orani": 1.0,
-            "konsensus_yuzde": 100.0,
+            "konsensus_orani": None,
+            "konsensus_yuzde": None,
             "ortak_metin": " ".join(only["toks"]),
-            "uyusmazlik_sayisi": 0,
-            "kelimeler": [{"text": t, "status": "single_source", "agreement": 1.0, "needs_zoom": False, "variants": [t]} for t in only["toks"]],
+            "uyusmazlik_sayisi": len(only["toks"]),
+            "uyari": "Tek kaynakla konsensüs hesaplanamaz; en az 2 bağımsız okuma gerekir.",
+            "kelimeler": [
+                {"index": idx, "text": t, "status": "single_source", "agreement": None, "needs_zoom": True, "variants": [t]}
+                for idx, t in enumerate(only["toks"])
+            ],
+        }
+
+    scripts_seen = {m["script"] for m in normalized_inputs if m["script"] != "none"}
+    if ("arabic" in scripts_seen and "latin" in scripts_seen):
+        return {
+            "model_sayisi": len(normalized_inputs),
+            "alfabe_uyusmazligi": True,
+            "konsensus_orani": 0.0,
+            "konsensus_yuzde": 0.0,
+            "ortak_metin": "",
+            "uyusmazlik_sayisi": max(1, sum(len(m["toks"]) for m in normalized_inputs)),
+            "uyari": "Farklı alfabeler (Arap ve Latin) doğrudan tek oylamada birleştirilemez.",
+            "kelimeler": [],
         }
 
     # Medoid pivot seç: diğer okumalara en yüksek ortalama benzerliğe sahip okuma
@@ -964,11 +1012,13 @@ def align_multi_readings(
         ranked = sorted(votes.items(), key=lambda x: x[1], reverse=True)
         top_norm, top_w = ranked[0]
         is_tie = len(ranked) > 1 and abs(ranked[1][1] - top_w) < 1e-6
-        agr = round(top_w / max(1e-6, total_weight), 4)
-        top_text = slot_forms[k].get(top_norm, pivot_tokens[k]) if top_norm != "<bos>" else ""
+        raw_agr = top_w / max(1e-9, total_weight)
+        agr = round(raw_agr, 4)
+        delete_won = top_norm == "<bos>"
+        top_text = "" if delete_won else slot_forms[k].get(top_norm, pivot_tokens[k])
         variants = [slot_forms[k][nm] for nm, _ in ranked if nm != "<bos>" and slot_forms[k].get(nm)]
 
-        if agr >= agreement_threshold and not is_tie and top_norm != "<bos>":
+        if (raw_agr + 1e-9) >= agreement_threshold and not is_tie and not delete_won:
             status = "confident"
             needs_zoom = False
             confident_count += 1
@@ -979,19 +1029,23 @@ def align_multi_readings(
 
         if top_text:
             merged_tokens.append(top_text)
-        elif pivot_tokens[k]:
-            merged_tokens.append(pivot_tokens[k])
 
-        kelimeler.append({
+        tok_rec: Dict[str, Any] = {
             "index": k,
-            "text": top_text or pivot_tokens[k],
+            "text": top_text if not delete_won else "",
             "status": status,
             "agreement": agr,
             "needs_zoom": needs_zoom,
             "is_tie": is_tie,
             "variants": variants,
-            "lugatim_url": lugatim_url(top_text or pivot_tokens[k]) if status == "uncertain" else "",
-        })
+            "lugatim_url": lugatim_url(top_text or pivot_tokens[k]) if status == "uncertain" and (top_text or pivot_tokens[k]) else "",
+        }
+        if delete_won:
+            tok_rec["silme_oyu_kazandi"] = True
+            dropped = pivot_tokens[k] or (variants[0] if variants else "")
+            if dropped:
+                tok_rec["silinen_aday"] = dropped
+        kelimeler.append(tok_rec)
 
     cons_ratio = round(confident_count / max(1, p_len), 4)
     return {
@@ -1259,6 +1313,19 @@ def _is_sensitive_entity_token(tok_text: str, is_first_token: bool = False) -> b
     return False
 
 
+def _parse_optional_confidence(entry: Dict[str, Any]) -> Optional[float]:
+    raw = entry.get("confidence", entry.get("prob"))
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(val):
+        return None
+    return max(0.0, min(1.0, val))
+
+
 def gate_ocr_prior(
     token_entries: List[Dict[str, Any]],
     threshold: float = 0.65,
@@ -1272,15 +1339,15 @@ def gate_ocr_prior(
     import rasm_ara
 
     gated_tokens: List[Dict[str, Any]] = []
-    anchor_count = gated_count = sensitive_count = 0
+    anchor_count = gated_count = sensitive_count = unmeasured_count = 0
     for idx, entry in enumerate(token_entries or []):
         tok_text = str(entry.get("text") or entry.get("token") or "").strip()
-        conf = float(entry.get("confidence", entry.get("prob", 0.0)) or 0.0)
+        conf = _parse_optional_confidence(entry)
         prev_txt = str(token_entries[idx - 1].get("text") or "").strip() if idx > 0 else None
         next_txt = str(token_entries[idx + 1].get("text") or "").strip() if idx + 1 < len(token_entries) else None
         is_sensitive = _is_sensitive_entity_token(tok_text, is_first_token=(idx == 0))
 
-        if conf >= threshold and tok_text and not is_sensitive:
+        if conf is not None and conf >= threshold and tok_text and not is_sensitive:
             anchor_count += 1
             gated_tokens.append({
                 "index": idx,
@@ -1306,7 +1373,10 @@ def gate_ocr_prior(
                 },
             })
         else:
-            if is_sensitive and conf >= threshold and tok_text:
+            is_unmeasured = conf is None
+            if is_unmeasured:
+                unmeasured_count += 1
+            if is_sensitive and conf is not None and conf >= threshold and tok_text:
                 sensitive_count += 1
             gated_count += 1
             cands: List[str] = []
@@ -1321,15 +1391,22 @@ def gate_ocr_prior(
                     cands = [r["kelime_latin"] for r in (res.get("sonuclar") or [])[:max_candidates]]
                 except Exception:
                     cands = []
-            status = "sensitive_entity_review" if (is_sensitive and conf >= threshold and tok_text) else "uncertain_gated"
-            etiket = "hassas_varlik_uzman_onayi_gerekli" if status == "sensitive_entity_review" else "dusuk_htr_olasiligi_inceleme"
-            gated_tokens.append({
+            if is_unmeasured:
+                status = "uncertain_gated"
+                etiket = "olculmemis_htr_guveni_inceleme"
+            elif is_sensitive and conf >= threshold and tok_text:
+                status = "sensitive_entity_review"
+                etiket = "hassas_varlik_uzman_onayi_gerekli"
+            else:
+                status = "uncertain_gated"
+                etiket = "dusuk_htr_olasiligi_inceleme"
+            tok_out: Dict[str, Any] = {
                 "index": idx,
                 "status": status,
                 "etiket": etiket,
                 "raw_suppressed": tok_text,
                 "locked_text": None,
-                "confidence": round(conf, 4),
+                "confidence": None if conf is None else round(conf, 4),
                 "needs_zoom": True,
                 "hassas_varlik": bool(is_sensitive),
                 "rasm_candidates": cands,
@@ -1337,7 +1414,7 @@ def gate_ocr_prior(
                 "kanit_katmani": {
                     "ham_htr_ciktisi": {
                         "ham_htr": tok_text,
-                        "ham_olasilik": round(conf, 4),
+                        "ham_olasilik": None if conf is None else round(conf, 4),
                         "kalibre_edildi": False,
                         "insan_dogrulamasi_degildir": True,
                     },
@@ -1347,7 +1424,10 @@ def gate_ocr_prior(
                         "sozluk_onayi_gorsel_kanit_degildir": True,
                     },
                 },
-            })
+            }
+            if is_unmeasured:
+                tok_out["guven_olculmedi"] = True
+            gated_tokens.append(tok_out)
     return {
         "schema_version": "2.0",
         "legacy_compat_notice": (
@@ -1360,6 +1440,7 @@ def gate_ocr_prior(
         "anchor_count": anchor_count,
         "gated_count": gated_count,
         "sensitive_review_count": sensitive_count,
+        "unmeasured_confidence_count": unmeasured_count,
         "needs_zoom_any": gated_count > 0,
         "kalibre_edildi": False,
         "hassas_varlik_kapsam_notu": (

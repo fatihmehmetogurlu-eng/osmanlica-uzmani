@@ -235,6 +235,37 @@ def rumi_to_miladi(year, month, day):
     return jdn_to_gregorian(jdn)
 
 
+def _validate_calendar_date(year, month, day, calendar_type="hicri"):
+    if not (1 <= month <= 12):
+        raise ValueError(f"Geçersiz ay ({calendar_type}): {month}")
+    if year < 1:
+        raise ValueError(f"Geçersiz yıl ({calendar_type}): {year}")
+    if calendar_type == "hicri":
+        max_day = 30
+    elif calendar_type == "miladi":
+        try:
+            datetime.date(year, month, day)
+        except ValueError as exc:
+            raise ValueError(f"Geçersiz Milâdî tarih: {year:04d}-{month:02d}-{day:02d}") from exc
+        return
+    elif calendar_type == "rumi":
+        if year > 1333 or (year == 1333 and month >= 1):
+            m_miladi = month + 2 if month <= 10 else month - 10
+            y_miladi = year + 584 if month <= 10 else year + 585
+            try:
+                datetime.date(y_miladi, m_miladi, day)
+            except ValueError as exc:
+                raise ValueError(f"Geçersiz Rûmî tarih: {year}-{month}-{day}") from exc
+            return
+        max_day = RUMI_AYLAR[month - 1]["gun"]
+        if month == 12 and (year + 585) % 4 == 0:
+            max_day = 29
+    else:
+        max_day = 31
+    if not (1 <= day <= max_day):
+        raise ValueError(f"Geçersiz gün ({calendar_type}): {year}-{month}-{day} (1-{max_day})")
+
+
 def parse_date_string(txt, calendar_type="hicri"):
     """
     '12 Rebîülevvel 1327', '19 Kânûn-ı Evvel 1301', '1327-03-12',
@@ -247,31 +278,38 @@ def parse_date_string(txt, calendar_type="hicri"):
     # YYYY-MM-DD formatı
     m_iso = re.match(r"^(\d{3,4})[\-\/\.](\d{1,2})[\-\/\.](\d{1,2})$", txt)
     if m_iso:
-        year = int(m_iso.group(1))
-        if 200 <= year <= 399 and calendar_type in ("hicri", "rumi"):
+        y_str = m_iso.group(1)
+        year, month, day = int(y_str), int(m_iso.group(2)), int(m_iso.group(3))
+        if len(y_str) == 3 and 200 <= year <= 399 and calendar_type in ("hicri", "rumi"):
             year += 1000
-        return year, int(m_iso.group(2)), int(m_iso.group(3))
+        _validate_calendar_date(year, month, day, calendar_type)
+        return year, month, day
 
     # DD-MM-YYYY formatı
     m_dmy = re.match(r"^(\d{1,2})[\-\/\.](\d{1,2})[\-\/\.](\d{3,4})$", txt)
     if m_dmy:
-        year = int(m_dmy.group(3))
-        if 200 <= year <= 399 and calendar_type in ("hicri", "rumi"):
+        y_str = m_dmy.group(3)
+        year, month, day = int(y_str), int(m_dmy.group(2)), int(m_dmy.group(1))
+        if len(y_str) == 3 and 200 <= year <= 399 and calendar_type in ("hicri", "rumi"):
             year += 1000
-        return year, int(m_dmy.group(2)), int(m_dmy.group(1))
+        _validate_calendar_date(year, month, day, calendar_type)
+        return year, month, day
 
-    nums = [int(n) for n in re.findall(r"\b\d+\b", txt)]
+    raw_nums = re.findall(r"\b\d+\b", txt)
+    nums = [int(n) for n in raw_nums]
 
     day = None
     year = None
-    for n in nums:
+    year_str = None
+    for n_str, n in zip(raw_nums, nums):
         if n >= 200:
             year = n
+            year_str = n_str
         elif 1 <= n <= 31 and day is None:
             day = n
 
-    # 3 haneli kısaltılmış Osmanlı arşiv yılları (ör. 287 -> 1287, 311 -> 1311)
-    if year is not None and 200 <= year <= 399 and calendar_type in ("hicri", "rumi"):
+    # 3 haneli kısaltılmış Osmanlı arşiv yılları (ör. 287 -> 1287, 311 -> 1311; 0287 korunur)
+    if year is not None and year_str is not None and len(year_str) == 3 and 200 <= year <= 399 and calendar_type in ("hicri", "rumi"):
         year += 1000
 
     # Özel gün tabirleri (Gurre, Selh, Evâil, Evâsıt, Evâhir)
@@ -307,15 +345,18 @@ def parse_date_string(txt, calendar_type="hicri"):
 
     if year is None:
         if nums:
-            year = nums[-1] + 1000 if nums[-1] < 400 and calendar_type in ("hicri", "rumi") else nums[-1]
+            last_str, last_val = raw_nums[-1], nums[-1]
+            year = last_val + 1000 if (len(last_str) == 3 and 200 <= last_val <= 399 and calendar_type in ("hicri", "rumi")) else last_val
         else:
             raise ValueError(f"Yıl bilgisi bulunamadı: '{txt}'")
 
+    _validate_calendar_date(year, month, day, calendar_type)
     return year, month, day
 
 
 def convert_all(year, month, day, source_type="hicri"):
     """Kaynak takvimden diğer tüm takvimlere dönüşüm yapar ve detaylı rapor döner."""
+    _validate_calendar_date(year, month, day, source_type)
     res = {}
     if source_type == "hicri":
         jdn = hijri_to_jdn(year, month, day)

@@ -14,7 +14,9 @@ izole `.venv_htr` (veya OSMANLICA_HTR_PYTHON) üzerinden alt-süreç olarak ça�
 from __future__ import annotations
 
 import argparse
+from collections import deque
 import json
+import math
 import os
 import re
 import subprocess
@@ -118,37 +120,51 @@ def _trim_repetition_tail(text: str) -> str:
     return res
 
 
+def _clean_prob(value: Any, fallback: Optional[float]) -> Optional[float]:
+    if value is None or isinstance(value, bool):
+        return fallback
+    try:
+        p = float(value)
+    except (TypeError, ValueError):
+        return fallback
+    if not math.isfinite(p):
+        return fallback
+    return max(0.0, min(1.0, p))
+
+
 def align_token_probs_to_words(
     token_texts: Sequence[str],
-    token_probs: Sequence[float],
-    fallback_conf: float = 0.70,
+    token_probs: Sequence[Optional[float]],
+    fallback_conf: Optional[float] = None,
 ) -> List[Dict[str, Any]]:
     """
     Üretilen alt-kelime (subword) metinlerini ve olasılıklarını boşlukla ayrılan
     kelimelere hizalar; her kelime için ortalama token güven puanını hesaplar.
+    Ölçülemeyen olasılıklar sahte varsayılan skor yerine None döndürür.
     """
     if not token_texts:
         return []
+    clean_fb = _clean_prob(fallback_conf, None)
     full_text = "".join(token_texts)
-    char_probs: List[float] = []
+    char_probs: List[Optional[float]] = []
     for idx, t in enumerate(token_texts):
-        p = float(token_probs[idx]) if idx < len(token_probs) else float(fallback_conf)
-        p = max(0.0, min(1.0, p))
+        raw_p = token_probs[idx] if idx < len(token_probs) else None
+        p = _clean_prob(raw_p, clean_fb)
         char_probs.extend([p] * len(t))
 
     entries: List[Dict[str, Any]] = []
     for m in re.finditer(r"\S+", full_text):
         word = m.group(0)
-        sl = char_probs[m.start():m.end()]
-        conf = (sum(sl) / len(sl)) if sl else float(fallback_conf)
-        entries.append({"text": word, "confidence": round(conf, 4)})
+        sl = [p for p in char_probs[m.start():m.end()] if p is not None]
+        conf = round(sum(sl) / len(sl), 4) if sl else clean_fb
+        entries.append({"text": word, "confidence": conf})
     return entries
 
 
 def align_qwen_tagged_token_probs(
     token_texts: Sequence[str],
-    token_probs: Sequence[float],
-    fallback_conf: float = 0.70,
+    token_probs: Sequence[Optional[float]],
+    fallback_conf: Optional[float] = None,
 ) -> Dict[str, List[Dict[str, Any]]]:
     """
     Qwen çıktısındaki `<arab>...</arab>` ve `<latn>...</latn>` etiketlerini kelime olasılıklarından
@@ -157,11 +173,12 @@ def align_qwen_tagged_token_probs(
     if not token_texts:
         return {"primary": [], "arabic": [], "latin": []}
 
+    clean_fb = _clean_prob(fallback_conf, None)
     full_text = "".join(token_texts)
-    char_probs: List[float] = []
+    char_probs: List[Optional[float]] = []
     for idx, t in enumerate(token_texts):
-        p = float(token_probs[idx]) if idx < len(token_probs) else float(fallback_conf)
-        p = max(0.0, min(1.0, p))
+        raw_p = token_probs[idx] if idx < len(token_probs) else None
+        p = _clean_prob(raw_p, clean_fb)
         char_probs.extend([p] * len(t))
 
     def _slice_words(start: int, end: int) -> List[Dict[str, Any]]:
@@ -170,9 +187,9 @@ def align_qwen_tagged_token_probs(
         for m in re.finditer(r"\S+", seg):
             w_start = start + m.start()
             w_end = start + m.end()
-            sl = char_probs[w_start:w_end]
-            conf = (sum(sl) / len(sl)) if sl else float(fallback_conf)
-            out.append({"text": m.group(0), "confidence": round(conf, 4)})
+            sl = [p for p in char_probs[w_start:w_end] if p is not None]
+            conf = round(sum(sl) / len(sl), 4) if sl else clean_fb
+            out.append({"text": m.group(0), "confidence": conf})
         return out
 
     m_ar = re.search(r"<arab>(.*?)</arab>", full_text, flags=re.S)
@@ -192,17 +209,19 @@ def align_qwen_tagged_token_probs(
             ws, we = m.start(), m.end()
             # Token içinde kalan etiket karakterlerini temizle
             keep_chars = []
-            keep_probs = []
+            keep_probs: List[float] = []
             for ci in range(ws, we):
                 if any(ts <= ci < te for ts, te in tag_spans):
                     continue
                 keep_chars.append(full_text[ci])
-                keep_probs.append(char_probs[ci] if ci < len(char_probs) else float(fallback_conf))
+                cp = char_probs[ci] if ci < len(char_probs) else clean_fb
+                if cp is not None:
+                    keep_probs.append(cp)
             word = "".join(keep_chars).strip()
             if not word:
                 continue
-            conf = (sum(keep_probs) / len(keep_probs)) if keep_probs else float(fallback_conf)
-            primary.append({"text": word, "confidence": round(conf, 4)})
+            conf = round(sum(keep_probs) / len(keep_probs), 4) if keep_probs else clean_fb
+            primary.append({"text": word, "confidence": conf})
 
     return {"primary": primary, "arabic": ar_entries, "latin": lat_entries}
 
@@ -278,23 +297,70 @@ def _azra_profile(model_id: str) -> str:
     return choice or ("line" if model_id == DEFAULT_AZRA_MODEL else "legacy")
 
 
-def _azra_line(image_path: Path):
+def _trim_excess_horizontal_margins(im, pad_px: int = 24):
+    """Gerçek metin satırındaki aşırı sol/sağ boş kenarı daraltır; düz/boş görsele dokunmaz."""
+    w, h = im.size
+    if w < 128 or h < 8:
+        return im
+    gray = im.convert("L")
+    extrema = gray.getextrema()
+    if extrema is None or (extrema[1] - extrema[0]) < 15:
+        return im
+    px = gray.load()
+    step_x = max(1, w // 32)
+    step_y = max(1, h // 32)
+    edge_samples = [px[x, 0] for x in range(0, w, step_x)]
+    edge_samples.extend(px[x, h - 1] for x in range(0, w, step_x))
+    edge_samples.extend(px[0, y] for y in range(0, h, step_y))
+    edge_samples.extend(px[w - 1, y] for y in range(0, h, step_y))
+    edge_samples.sort()
+    bg_l = int(edge_samples[len(edge_samples) // 2])
+    thr = 22
+    left = right = None
+    scan_step_y = max(1, h // 64)
+    for x in range(w):
+        if any(abs(px[x, y] - bg_l) > thr for y in range(0, h, scan_step_y)):
+            left = x
+            break
+    if left is None:
+        return im
+    for x in range(w - 1, -1, -1):
+        if any(abs(px[x, y] - bg_l) > thr for y in range(0, h, scan_step_y)):
+            right = x
+            break
+    if right is None or right <= left:
+        return im
+    new_l = max(0, left - pad_px)
+    new_r = min(w, right + pad_px + 1)
+    if (w - (new_r - new_l)) >= max(64, int(w * 0.10)):
+        return im.crop((new_l, 0, new_r, h))
+    return im
+
+
+def _azra_line_with_meta(image_path: Path):
     """Preserve line proportions and align the canvas with visual patches."""
-    height = 128
+    target_height = 128
     from PIL import Image
     with Image.open(image_path) as source:
         im = source.convert("RGB")
+    im = _trim_excess_horizontal_margins(im, pad_px=24)
     w, h = im.size
-    scale = min(height / h, 4096 / w, 512 / h)
+    scale = min(target_height / max(1, h), 4096 / max(1, w))
     size = (max(1, round(w * scale)), max(1, round(h * scale)))
     if size != im.size:
         im = im.resize(size, Image.Resampling.LANCZOS)
     width, height = (64 * ((n + 63) // 64) for n in size)
     if (width, height) == size:
-        return im
+        return im, size[1]
     background = im.resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
     canvas = Image.new("RGB", (width, height), background)
     canvas.paste(im, ((width - size[0]) // 2, (height - size[1]) // 2))
+    return canvas, size[1]
+
+
+def _azra_line(image_path: Path):
+    """Preserve line proportions and align the canvas with visual patches."""
+    canvas, _ = _azra_line_with_meta(image_path)
     return canvas
 
 
@@ -327,7 +393,11 @@ def run_azra(
 
     results: List[Dict[str, Any]] = []
     for img_path in image_paths:
-        im = _round64_image(img_path) if legacy else _azra_line(img_path)
+        if legacy:
+            im = _round64_image(img_path)
+            content_h = im.height
+        else:
+            im, content_h = _azra_line_with_meta(img_path)
         messages = [
             {
                 "role": "user",
@@ -372,23 +442,23 @@ def run_azra(
             raw_local = processor.decode(seq_ids_local, skip_special_tokens=True, clean_up_tokenization_spaces=False).strip()
             eos_id_local = processor.tokenizer.eos_token_id
             t_texts: List[str] = []
-            t_probs: List[float] = []
+            t_probs: List[Optional[float]] = []
             for idx_t, tid in enumerate(seq_ids_local.tolist()):
                 if eos_id_local is not None and tid == eos_id_local:
                     break
                 piece = processor.tokenizer.decode([tid], skip_special_tokens=True, clean_up_tokenization_spaces=False)
-                prob = 0.70
+                prob: Optional[float] = None
                 if idx_t < len(scores_local):
                     try:
                         probs = torch.softmax(scores_local[idx_t][0].float(), dim=-1)
-                        prob = float(probs[tid].item())
+                        prob = _clean_prob(probs[tid].item(), None)
                     except Exception:
-                        prob = 0.70
+                        prob = None
                 t_texts.append(piece)
                 t_probs.append(prob)
-            entries_local = align_token_probs_to_words(t_texts, t_probs, fallback_conf=0.70)
+            entries_local = align_token_probs_to_words(t_texts, t_probs, fallback_conf=None)
             if not entries_local and raw_local:
-                entries_local = [{"text": w, "confidence": 0.70} for w in raw_local.split()]
+                entries_local = [{"text": w, "confidence": None} for w in raw_local.split()]
             return raw_local, t_texts, entries_local, dt_local
 
         raw_text, tok_texts, token_entries, dt = _generate_once(
@@ -397,22 +467,28 @@ def run_azra(
         )
         loop_detected = _has_repetition_loop(raw_text, len(tok_texts), max_new_tokens)
         loop_recovered = False
+        loop_unresolved = False
         if loop_detected and not legacy:
             raw2, tok2, ent2, dt2 = _generate_once(rep_penalty=1.25, no_repeat_ngram=4)
             dt += dt2
             raw_text, tok_texts, token_entries = raw2, tok2, ent2
-            if _has_repetition_loop(raw_text, len(tok_texts), max_new_tokens):
+            still_looping = _has_repetition_loop(raw_text, len(tok_texts), max_new_tokens)
+            if still_looping:
                 trimmed = _trim_repetition_tail(raw_text)
                 if trimmed and trimmed != raw_text:
-                    conf_by_word: Dict[str, float] = {}
+                    conf_queues: Dict[str, deque] = {}
                     for e in token_entries:
-                        conf_by_word.setdefault(str(e.get("text", "")), float(e.get("confidence", 0.70)))
+                        conf_queues.setdefault(str(e.get("text", "")), deque()).append(e.get("confidence"))
                     raw_text = trimmed
-                    token_entries = [
-                        {"text": w, "confidence": round(conf_by_word.get(w, 0.70), 4)}
-                        for w in trimmed.split()
-                    ]
-            loop_recovered = True
+                    new_entries: List[Dict[str, Any]] = []
+                    for w in trimmed.split():
+                        q = conf_queues.get(w)
+                        c_val = _clean_prob(q.popleft(), None) if q else None
+                        new_entries.append({"text": w, "confidence": None if c_val is None else round(c_val, 4)})
+                    token_entries = new_entries
+                still_looping = _has_repetition_loop(raw_text, len(token_entries), max_new_tokens)
+            loop_recovered = not still_looping
+            loop_unresolved = still_looping
 
         results.append(
             {
@@ -424,6 +500,9 @@ def run_azra(
                 "hit_token_limit": len(tok_texts) >= max_new_tokens,
                 "loop_detected": bool(loop_detected),
                 "loop_recovered": bool(loop_recovered),
+                "loop_unresolved": bool(loop_unresolved),
+                "scaled_image_size": [im.width, im.height],
+                "aspect_squashed": bool(content_h < 96),
             }
         )
 
@@ -525,26 +604,26 @@ def run_qwen_lora(
 
         eos_id = processor.tokenizer.eos_token_id
         tok_texts: List[str] = []
-        tok_probs: List[float] = []
+        tok_probs: List[Optional[float]] = []
         for idx, tid in enumerate(seq_ids.tolist()):
             if eos_id is not None and tid == eos_id:
                 break
             piece = processor.tokenizer.decode([tid], skip_special_tokens=True, clean_up_tokenization_spaces=False)
-            prob = 0.70
+            prob: Optional[float] = None
             if idx < len(scores):
                 try:
                     probs = torch.softmax(scores[idx][0].float(), dim=-1)
-                    prob = float(probs[tid].item())
+                    prob = _clean_prob(probs[tid].item(), None)
                 except Exception:
-                    prob = 0.70
+                    prob = None
             tok_texts.append(piece)
             tok_probs.append(prob)
-        tagged_entries = align_qwen_tagged_token_probs(tok_texts, tok_probs, fallback_conf=0.70)
+        tagged_entries = align_qwen_tagged_token_probs(tok_texts, tok_probs, fallback_conf=None)
         token_entries = tagged_entries["primary"]
         token_entries_ar = tagged_entries["arabic"]
         token_entries_lat = tagged_entries["latin"]
         if not token_entries and ham_metin:
-            token_entries = [{"text": w, "confidence": 0.70} for w in ham_metin.split()]
+            token_entries = [{"text": w, "confidence": None} for w in ham_metin.split()]
 
         results.append(
             {
@@ -592,14 +671,18 @@ def run_kraken(image_paths: Sequence[Path], model_path: str) -> Dict[str, Any]:
         for p in preds:
             pred_text = getattr(p, "prediction", "") or ""
             confs = list(getattr(p, "confidences", None) or [])
-            line_avg = float(sum(confs) / len(confs)) if confs else 0.70
+            valid_confs = [c for c in (_clean_prob(x, None) for x in confs) if c is not None]
+            line_avg: Optional[float] = float(sum(valid_confs) / len(valid_confs)) if valid_confs else None
             for m in re.finditer(r"\S+", pred_text):
                 if len(confs) == len(pred_text) and m.end() > m.start():
-                    sc = confs[m.start():m.end()]
-                    tok_conf = float(sum(sc) / len(sc))
+                    sc = [c for c in (_clean_prob(x, None) for x in confs[m.start():m.end()]) if c is not None]
+                    tok_conf: Optional[float] = float(sum(sc) / len(sc)) if sc else None
                 else:
                     tok_conf = line_avg
-                token_entries.append({"text": m.group(0), "confidence": round(tok_conf, 4)})
+                token_entries.append({
+                    "text": m.group(0),
+                    "confidence": None if tok_conf is None else round(tok_conf, 4),
+                })
         dt = time.perf_counter() - t0
         results.append(
             {
@@ -770,14 +853,17 @@ def run_churro(
         raw_text = processor.tokenizer.decode(out_ids, skip_special_tokens=True).strip()
         text = _clean_churro_text(raw_text)
         tok_texts = [processor.tokenizer.decode([tid], skip_special_tokens=True) for tid in out_ids.tolist()]
-        tok_probs: List[float] = []
+        tok_probs: List[Optional[float]] = []
         if getattr(gen, "scores", None):
             for step_idx, sc in enumerate(gen.scores):
                 if step_idx >= len(out_ids):
                     break
-                pr = torch.softmax(sc[0].float(), dim=-1)[int(out_ids[step_idx])].item()
-                tok_probs.append(float(pr))
-        words = align_token_probs_to_words(tok_texts, tok_probs)
+                try:
+                    pr = _clean_prob(torch.softmax(sc[0].float(), dim=-1)[int(out_ids[step_idx])].item(), None)
+                except Exception:
+                    pr = None
+                tok_probs.append(pr)
+        words = align_token_probs_to_words(tok_texts, tok_probs, fallback_conf=None)
         elapsed = round(time.perf_counter() - ti, 3)
         results.append({
             "dosya": p.name,

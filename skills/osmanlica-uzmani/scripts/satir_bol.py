@@ -133,8 +133,10 @@ def detect_text_lines(pil_img):
     """
     w, h = pil_img.size
     if not HAS_CV2:
-        step = h // 16
-        return [(max(0, y - step // 2), y, min(h, y + step // 2)) for y in range(step, h - step // 2, step)]
+        if h < 4:
+            return []
+        step = max(1, h // 16)
+        return [(max(0, y - step // 2), y, min(h, y + step // 2)) for y in range(step, max(step + 1, h - step // 2), step)]
 
     curved = detect_curved_text_lines(pil_img)
     return [(m["y_top"], m["y_merkez"], m["y_bot"]) for m in curved]
@@ -581,6 +583,98 @@ def _detect_curved_lines_in_region(thresh, x_off, y_h, w_full, num_strips=12, su
 _detect_columns_fn = detect_columns
 
 
+def _sort_lines_rtl_columns(parsed, page_w):
+    """Çok sütunlu satırları x-aralığı boşluğuna (gutter) göre sağdan sola (RTL) sütunlayıp sıralar."""
+    if not parsed:
+        return parsed
+    if len(parsed) < 2 or page_w < 80:
+        parsed.sort(key=lambda it: it["y_merkez"])
+        for idx, item in enumerate(parsed, start=1):
+            item["sutun_no"] = 1
+            item["satir_no"] = idx
+        return parsed
+
+    spans = []
+    widths = []
+    for it in parsed:
+        pts = it.get("boundary") or it.get("curve_points") or []
+        if pts:
+            xs = [p[0] for p in pts]
+            x0, x1 = max(0, int(min(xs))), min(int(page_w) - 1, int(max(xs)))
+        else:
+            x0, x1 = 0, max(0, int(page_w) - 1)
+        spans.append((x0, x1))
+        widths.append(max(1, x1 - x0))
+
+    med_w = float(sorted(widths)[len(widths) // 2])
+    if med_w > 0.55 * float(page_w):
+        parsed.sort(key=lambda it: it["y_merkez"])
+        for idx, item in enumerate(parsed, start=1):
+            item["sutun_no"] = 1
+            item["satir_no"] = idx
+        return parsed
+
+    pw = int(page_w)
+    occ = [0] * pw
+    for x0, x1 in spans:
+        for x in range(max(0, x0), min(pw, x1 + 1)):
+            occ[x] += 1
+
+    active_xs = [x for x, v in enumerate(occ) if v > 0]
+    if not active_xs:
+        parsed.sort(key=lambda it: it["y_merkez"])
+        for idx, item in enumerate(parsed, start=1):
+            item["sutun_no"] = 1
+            item["satir_no"] = idx
+        return parsed
+
+    min_gutter = max(12, int(pw * 0.02))
+    splits = []
+    run_start = None
+    for x in range(active_xs[0], active_xs[-1] + 1):
+        if occ[x] == 0:
+            if run_start is None:
+                run_start = x
+        else:
+            if run_start is not None:
+                if (x - run_start) >= min_gutter:
+                    splits.append((run_start + x) // 2)
+                run_start = None
+
+    if not splits:
+        parsed.sort(key=lambda it: it["y_merkez"])
+        for idx, item in enumerate(parsed, start=1):
+            item["sutun_no"] = 1
+            item["satir_no"] = idx
+        return parsed
+
+    edges = [0] + sorted(splits) + [pw]
+    n_cols = len(edges) - 1
+
+    def _col_index_ltr(cx):
+        for ci in range(n_cols):
+            if edges[ci] <= cx < edges[ci + 1]:
+                return ci
+        return n_cols - 1
+
+    tagged = []
+    for it, (x0, x1) in zip(parsed, spans):
+        cx = (x0 + x1) * 0.5
+        col_ltr = _col_index_ltr(cx)
+        tagged.append((col_ltr, it["y_merkez"], it))
+
+    # RTL: en büyük col_ltr (en sağ sütun) = sutun_no 1
+    used_cols_rtl = sorted({t[0] for t in tagged}, reverse=True)
+    col_map = {cltr: idx + 1 for idx, cltr in enumerate(used_cols_rtl)}
+    tagged.sort(key=lambda t: (-t[0], t[1]))
+    out = []
+    for idx, (col_ltr, _, it) in enumerate(tagged, start=1):
+        it["sutun_no"] = col_map[col_ltr]
+        it["satir_no"] = idx
+        out.append(it)
+    return out
+
+
 def _detect_lines_yolo_inproc(pil_img, model_path=None):
     """
     İsteğe bağlı YOLO-Seg / OBB Osmanlıca satır bölütleme arka ucu (süreç içi).
@@ -670,10 +764,7 @@ def _detect_lines_yolo_inproc(pil_img, model_path=None):
                 "boundary": [(x0, y0), (x1, y0), (x1, y1), (x0, y1)],
                 "backend": "yolo",
             })
-    parsed.sort(key=lambda it: it["y_merkez"])
-    for idx, item in enumerate(parsed, start=1):
-        item["satir_no"] = idx
-    return parsed
+    return _sort_lines_rtl_columns(parsed, w)
 
 
 def _detect_lines_yolo(pil_img, model_path=None):
@@ -710,7 +801,9 @@ def detect_curved_text_lines(pil_img, num_strips=12, backend="auto", detect_colu
             ) from exc
 
     if not HAS_CV2:
-        step = h // 16
+        if h < 4:
+            return []
+        step = max(1, h // 16)
         return [
             {
                 "satir_no": idx + 1,
@@ -722,9 +815,10 @@ def detect_curved_text_lines(pil_img, num_strips=12, backend="auto", detect_colu
                 "sefine_kivrimi_px": 0,
                 "genel_egim_derece": 0.0,
                 "curve_points": [(int(w * 0.08), y), (int(w * 0.92), y)],
-                "backend": "opencv",
+                "backend": "fallback_grid",
+                "uyari": "OpenCV (cv2) yok; sabit ızgara şeritleri kullanıldı.",
             }
-            for idx, y in enumerate(range(step, h - step // 2, step))
+            for idx, y in enumerate(range(step, max(step + 1, h - step // 2), step))
         ]
 
     _, thresh = _build_clean_binary(pil_img)
@@ -765,17 +859,38 @@ def _apply_polygon_mask(pil_img, line_meta, pad=8, feather_px=1):
     boundary = line_meta.get("boundary") or []
     pts = line_meta.get("curve_points") or []
 
+    line_h = max(18, int(line_meta.get("y_bot", 0)) - int(line_meta.get("y_top", 0)))
+    v_pad = min(18, max(int(pad), int(round(line_h * 0.18)), 6))
+    h_pad = max(2, int(pad) // 2)
+
     if len(boundary) >= 3:
         poly = np.array(boundary, dtype=np.int32).reshape((-1, 1, 2))
         cv2.fillPoly(mask, [poly], 255)
         if pad > 0:
-            k = max(3, int(pad) | 1)
-            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, max(3, k // 2 | 1)))
-            mask = cv2.dilate(mask, kernel, iterations=1)
+            kw = max(3, int(2 * h_pad + 1) | 1)
+            kh = max(3, int(2 * v_pad + 1) | 1)
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kw, kh))
+            dilated = cv2.dilate(mask, kernel, iterations=1)
+            # Genişletilmiş kuşaktaki (i'câm noktaları dahil) izole koyu bileşenleri koru.
+            band_extra = cv2.bitwise_and(dilated, cv2.bitwise_not(mask))
+            if np.any(band_extra):
+                ink = (gray < max(120.0, q65 - 28.0)).astype(np.uint8)
+                n_lbl, labels, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+                max_dot_area = max(36, int(line_h * line_h * 0.12))
+                for lbl in range(1, n_lbl):
+                    area = int(stats[lbl, cv2.CC_STAT_AREA])
+                    if area == 0 or area > max_dot_area:
+                        continue
+                    comp = labels == lbl
+                    if np.any(band_extra[comp]):
+                        # Bileşen dikey genişletilmiş poligon içinde tamamen kalıyorsa koru
+                        if np.all(dilated[comp] > 0):
+                            dilated[comp] = 255
+            mask = dilated
     elif len(pts) >= 2:
-        raw_h = max(18, int(line_meta.get("y_bot", 0)) - int(line_meta.get("y_top", 0)))
+        raw_h = line_h
         span_y = max(p[1] for p in pts) - min(p[1] for p in pts)
-        half_corridor = max(12, int(round((raw_h - span_y) * 0.46)) + max(2, pad // 2))
+        half_corridor = max(12, int(round((raw_h - span_y) * 0.46)) + max(4, int(pad) // 2))
         upper = [(int(p[0]), max(0, int(p[1]) - half_corridor)) for p in pts]
         lower = [(int(p[0]), min(h - 1, int(p[1]) + half_corridor)) for p in reversed(pts)]
         poly = np.array(upper + lower, dtype=np.int32).reshape((-1, 1, 2))

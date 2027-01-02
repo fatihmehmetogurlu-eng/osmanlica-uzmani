@@ -21,6 +21,7 @@ import argparse
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -37,15 +38,18 @@ DEFAULT_MODEL_REVISIONS = {
 }
 MAX_NEURAL_LM_BONUS = 6.0
 
-_LEGAL_HINTS = ("kadı", "kadi", "sicil", "şer", "ser", "ilam", "ilâm", "fetva", "hüccet", "huccet", "mahkeme")
+_LEGAL_HINT_RE = re.compile(
+    r"\b(?:kadı|kadi|sicil|ilam|ilâm|fetva|hüccet|huccet|mahkeme|"
+    r"şer['’‘`]?i(?:yye|ye)?|ser['’‘`]?i(?:yye|ye)?|şeriat|seriat)\b"
+)
 
 
 def select_mlm_model(belge_turu: str = "", fon_kodu: str = "") -> str:
     env_m = os.environ.get("OSMANLICA_LM_MODEL", "").strip()
     if env_m:
         return env_m
-    probe = f"{belge_turu or ''} {fon_kodu or ''}".lower()
-    if any(k in probe for k in _LEGAL_HINTS):
+    probe = f"{belge_turu or ''} {fon_kodu or ''}".replace("İ", "i").replace("I", "ı").lower().replace("\u0307", "")
+    if _LEGAL_HINT_RE.search(probe):
         return DEFAULT_MLM_KADI
     return DEFAULT_MLM_GENERAL
 

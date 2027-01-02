@@ -444,43 +444,52 @@ def main():
         parser.error("Arşiv veritabanı bulunamadı; mevcut bir dosya belirtin.")
     if args.okuma_ekle and os.path.exists(DB_PATH) and os.path.samefile(args.arsiv_db, DB_PATH):
         parser.error("Açık bilgi bankasına yazılamaz; ayrı bir özel arşiv veritabanı kullanın.")
-    if not os.path.exists(DB_PATH):
+    needs_main_db = any([
+        args.kelime, args.yer, args.kitap, args.video, args.ibare,
+        args.siyakat, args.diplomatik, args.fon, args.olcu, args.rical,
+        args.kamus_harf,
+        (args.okumalar is not None and not args.arsiv_db),
+    ])
+    if needs_main_db and not os.path.exists(DB_PATH):
         print(f"Hata: Veritabanı bulunamadı ({DB_PATH}). Önce kurulum.py çalıştırın.")
         sys.exit(1)
 
-    conn = _open_kb_readonly(profile=None, base_dir=Path(__file__).resolve().parent)
-    if args.kelime:
-        query_dictionary(conn, args.kelime, args.limit)
-    if args.yer:
-        query_places(conn, args.yer, args.limit)
-    if args.kitap:
-        query_books(conn, args.kitap, args.limit)
-    if args.video:
-        query_videos(conn, args.video, args.limit)
-    if args.ibare:
-        query_ibareler(conn, args.ibare, args.limit)
-    if args.siyakat:
-        query_siyakat(conn, args.siyakat, args.limit)
-    if args.diplomatik:
-        query_diplomatik(conn, args.diplomatik, args.limit)
-    if args.fon:
-        query_fon_elkab(conn, args.fon, args.limit)
-    if args.olcu:
-        query_olcu_sikke(conn, args.olcu, args.limit)
-    if args.rical:
-        query_rical(conn, args.rical, devlet=args.devlet, limit=args.limit)
-    if args.okumalar is not None:
-        if args.arsiv_db:
-            with sqlite3.connect(f"{args.arsiv_db.resolve().as_uri()}?mode=ro", uri=True) as archive:
-                query_okumalar(archive, args.okumalar, args.limit)
-        else:
-            query_okumalar(conn, args.okumalar, args.limit)
-    if args.okuma_ekle:
-        with sqlite3.connect(f"{args.arsiv_db.resolve().as_uri()}?mode=rw", uri=True) as archive:
-            add_okuma_from_json(archive, args.okuma_ekle)
-    if args.kamus_harf:
-        query_kamus_letter(conn, args.kamus_harf)
-    conn.close()
+    conn = _open_kb_readonly(profile=None, base_dir=Path(__file__).resolve().parent) if needs_main_db else None
+    try:
+        if args.kelime:
+            query_dictionary(conn, args.kelime, args.limit)
+        if args.yer:
+            query_places(conn, args.yer, args.limit)
+        if args.kitap:
+            query_books(conn, args.kitap, args.limit)
+        if args.video:
+            query_videos(conn, args.video, args.limit)
+        if args.ibare:
+            query_ibareler(conn, args.ibare, args.limit)
+        if args.siyakat:
+            query_siyakat(conn, args.siyakat, args.limit)
+        if args.diplomatik:
+            query_diplomatik(conn, args.diplomatik, args.limit)
+        if args.fon:
+            query_fon_elkab(conn, args.fon, args.limit)
+        if args.olcu:
+            query_olcu_sikke(conn, args.olcu, args.limit)
+        if args.rical:
+            query_rical(conn, args.rical, devlet=args.devlet, limit=args.limit)
+        if args.okuma_ekle:
+            with sqlite3.connect(f"{args.arsiv_db.resolve().as_uri()}?mode=rw", uri=True) as archive:
+                add_okuma_from_json(archive, args.okuma_ekle)
+        if args.okumalar is not None:
+            if args.arsiv_db:
+                with sqlite3.connect(f"{args.arsiv_db.resolve().as_uri()}?mode=ro", uri=True) as archive:
+                    query_okumalar(archive, args.okumalar, args.limit)
+            else:
+                query_okumalar(conn, args.okumalar, args.limit)
+        if args.kamus_harf:
+            query_kamus_letter(conn, args.kamus_harf)
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 if __name__ == "__main__":

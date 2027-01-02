@@ -750,6 +750,11 @@ def tool_satir_htr_oku(args: Dict[str, Any]) -> Any:
         **({"ham_arapca": first.get("ham_arapca")} if first.get("ham_arapca") else {}),
         **({"ham_latin": first.get("ham_latin")} if first.get("ham_latin") else {}),
         **({"ham_cikti": first.get("ham_cikti")} if first.get("ham_cikti") else {}),
+        **{
+            k: first[k]
+            for k in ("loop_detected", "loop_recovered", "loop_unresolved", "hit_token_limit", "aspect_squashed", "scaled_image_size")
+            if k in first
+        },
         "gorsel_kanit_ayrimi": {
             "ham_htr_metni": raw_text,
             "gorsel_kesit_yolu": str(src_path),

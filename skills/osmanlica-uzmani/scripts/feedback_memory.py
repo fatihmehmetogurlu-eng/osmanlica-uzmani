@@ -649,31 +649,60 @@ def lookup_feedback_boosts(
     if conn is None:
         return {}
     try:
+        tbl = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='corrections'"
+        ).fetchone()
+        if not tbl:
+            return {}
         cols = {r[1] for r in conn.execute("PRAGMA table_info(corrections)").fetchall()}
-        onay_filter = "AND COALESCE(uzman_onayi, 0) = 1" if "uzman_onayi" in cols else ""
+        # Fail-closed: uzman_onayi sütunu olmayan eski şema kayıtları boost olarak kullanılmaz.
+        if "uzman_onayi" not in cols:
+            return {}
         hat = _norm_key(hat_turu) or "genel"
         p_lat = _norm_key(prev_latin)
         n_lat = _norm_key(next_latin)
         rasm = (rasm_iskelet or "").strip()
 
         if rasm:
-            rows = conn.execute(
-                f"""
-                SELECT dogru_latin, hat_turu, prev_latin, next_latin, frekans
-                FROM corrections
-                WHERE (rasm_iskelet = ? OR rasm_iskelet = '') {onay_filter}
-                ORDER BY frekans DESC
-                LIMIT 100
-                """,
-                (rasm,),
-            ).fetchall()
+            rows = list(
+                conn.execute(
+                    """
+                    SELECT dogru_latin, hat_turu, prev_latin, next_latin, frekans
+                    FROM corrections
+                    WHERE rasm_iskelet = ? AND COALESCE(uzman_onayi, 0) = 1
+                    ORDER BY frekans DESC
+                    LIMIT 100
+                    """,
+                    (rasm,),
+                ).fetchall()
+            )
+            if p_lat or n_lat:
+                ctx_clauses = []
+                ctx_params: List[Any] = []
+                if p_lat:
+                    ctx_clauses.append("LOWER(TRIM(COALESCE(prev_latin, ''))) = ?")
+                    ctx_params.append(p_lat)
+                if n_lat:
+                    ctx_clauses.append("LOWER(TRIM(COALESCE(next_latin, ''))) = ?")
+                    ctx_params.append(n_lat)
+                ctx_rows = conn.execute(
+                    f"""
+                    SELECT dogru_latin, hat_turu, prev_latin, next_latin, frekans
+                    FROM corrections
+                    WHERE COALESCE(rasm_iskelet, '') = '' AND COALESCE(uzman_onayi, 0) = 1
+                      AND ({' OR '.join(ctx_clauses)})
+                    ORDER BY frekans DESC
+                    LIMIT 50
+                    """,
+                    ctx_params,
+                ).fetchall()
+                rows.extend(ctx_rows)
         else:
-            where = "WHERE COALESCE(uzman_onayi, 0) = 1" if "uzman_onayi" in cols else ""
             rows = conn.execute(
-                f"""
+                """
                 SELECT dogru_latin, hat_turu, prev_latin, next_latin, frekans
                 FROM corrections
-                {where}
+                WHERE COALESCE(uzman_onayi, 0) = 1
                 ORDER BY frekans DESC
                 LIMIT 100
                 """
@@ -695,8 +724,6 @@ def lookup_feedback_boosts(
             if score > boosts.get(key, 0.0):
                 boosts[key] = round(score, 2)
         return boosts
-    except Exception:
-        return {}
     finally:
         conn.close()
 

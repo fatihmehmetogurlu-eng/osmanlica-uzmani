@@ -4,6 +4,19 @@ All notable changes to **Osmanlıca Uzmanı** are documented in this file.
 
 [Türkçe değişiklik geçmişi](CHANGELOG.md)
 
+## v3.2.9 (2027-01-02)
+
+- Removed fabricated `0.70` fallback confidence for unmeasured HTR token scores (now `None`); `gate_ocr_prior` routes unmeasured confidences to mandatory review (`unmeasured_confidence_count`).
+- Fixed `run_azra` anti-loop recovery flags (`loop_recovered`, `loop_unresolved`) and FIFO confidence mapping after tail trimming; forwarded loop/token-limit/squash diagnostics through `osmanlica_mcp_server.py`. Cleaned up dead `512/h` scaling and trimmed excess blank horizontal margins in `_azra_line`.
+- `satir_bol.py`: label non-OpenCV fallback grid as `fallback_grid` with `h < 4` guard; scale vertical polygon mask padding to line height to preserve diacritics/dots; cluster YOLO lines right-to-left (RTL) for multi-column pages.
+- `post_ocr_dogrula.py`: honor zero/reject negative voting weights, return `None` consensus with `needs_zoom=True` for single-source input, default threshold to `2/3`, do not re-insert deleted pivot tokens when `<bos>` wins, and reject mixed Arabic+Latin letter voting.
+- `belge_hazirla.py`: raise `ValueError` on out-of-range PDF pages, fix OpenCV 4.5+ `minAreaRect` skew angle handling, and keep bright red ink (`V <= 255`) and >=2 px dots in the *sürh* mask.
+- `neural_lm.py`: use word-boundary regex for legal/kadı sicili model routing (avoiding false triggers on words like `"eser"` or `"serasker"`).
+- `feedback_memory.py`: fail closed (`{}`) on legacy schemas missing `uzman_onayi`, prevent empty-`rasm_iskelet` rows from crowding out exact rasm matches, and stop swallowing unexpected SQLite errors.
+- `muhur_eslestir.py`: score JSON seal catalog entries before appending `--ekle-etiket`; `pagexml_iiif.py`: omit `<Baseline>` instead of fabricating a midline when no baseline/curve exists (`has_baseline`).
+- `v3.2.8` edge-case fixes: `takvim_cevir.py` preserves 4-digit zero-padded years (`0287`) and validates month/day bounds (including leap years); `osmanlica_sorgula.py` skips main KB lookup for `--arsiv-db`-only commands and runs `--okuma-ekle` before `--okumalar`; `siyakat.py` prevents index drift on partial image directories (`gorsel_haritasi`, `eksik_gorseller`); `.gitignore` ignores standalone `.jsonl`/reading outputs and raw image folders.
+- Reuse the unchanged v3.2.5 open KB. No new OCR/HTR CER/WER measurement or accuracy claim.
+
 ## v3.2.8 (2027-01-02)
 
 - Keep the public KB read-only and require a separate existing private archive for adding readings.
